@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.passerelle.client.core.designsystem.component.PasserellePullToRefreshBox
+import fr.passerelle.client.core.designsystem.component.PlatformBackHandler
 import fr.passerelle.client.core.designsystem.component.SvgQrCodeView
 import fr.passerelle.client.core.designsystem.error.resolveMessage
 import fr.passerelle.client.core.designsystem.resources.Res
@@ -110,6 +111,7 @@ fun FilesRoute(
     FilesScreenContent(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
+        onNavigateBack = { viewModel.navigateUp() },
         onBreadcrumbClick = { viewModel.loadDirectory(it.path) },
         onSearchQueryChanged = viewModel::onSearchQueryChanged,
         onClearSearch = viewModel::onClearSearch,
@@ -142,6 +144,7 @@ fun FilesRoute(
 fun FilesScreenContent(
     uiState: FilesUiState,
     snackbarHostState: SnackbarHostState,
+    onNavigateBack: () -> Unit,
     onBreadcrumbClick: (Breadcrumb) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
     onClearSearch: () -> Unit,
@@ -170,6 +173,12 @@ fun FilesScreenContent(
     val searchFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var customPanelWidth by rememberSaveable { mutableStateOf<Float?>(null) }
+
+    PlatformBackHandler(
+        enabled = uiState.canHandleBack,
+        backDepth = uiState.backDepth,
+        onBack = onNavigateBack,
+    )
 
     Scaffold(
         modifier = modifier

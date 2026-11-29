@@ -42,6 +42,7 @@ data class CreateShareFormState(
 
 data class FilesUiState(
     val currentPath: String = "",
+    val parentPath: String? = null,
     val breadcrumbs: List<Breadcrumb> = listOf(Breadcrumb("Racine", "")),
     val entries: List<FileItem> = emptyList(),
     val searchQuery: String = "",
@@ -61,7 +62,27 @@ data class FilesUiState(
     val thumbnails: Map<String, ByteArray> = emptyMap(),
     val qrSvgForModal: String? = null,
     val qrShareTitle: String? = null,
-)
+) {
+    val backDepth: Int
+        get() = currentPath.split('/').count { it.isNotEmpty() } +
+            (if (isSearchActive) 1 else 0) +
+            (if (qrSvgForModal != null) 1 else 0)
+
+    val canHandleBack: Boolean
+        get() = backDepth > 0
+}
+
+fun resolveParentPath(
+    currentPath: String,
+    parentPath: String?,
+    breadcrumbs: List<Breadcrumb>,
+): String? {
+    val normalizedCurrent = currentPath.trim('/')
+    if (normalizedCurrent.isEmpty()) return null
+    if (parentPath != null) return parentPath.trim('/')
+    if (breadcrumbs.size > 1) return breadcrumbs[breadcrumbs.lastIndex - 1].path.trim('/')
+    return normalizedCurrent.substringBeforeLast('/', missingDelimiterValue = "")
+}
 
 sealed interface FilesEvent {
     data class ShowMessage(val type: MessageType) : FilesEvent {

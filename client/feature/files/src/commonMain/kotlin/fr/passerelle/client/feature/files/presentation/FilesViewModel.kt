@@ -100,6 +100,7 @@ class FilesViewModel(
             _uiState.update {
                 it.copy(
                     currentPath = path,
+                    parentPath = null,
                     isSearchActive = false,
                     searchQuery = "",
                     isLoading = true,
@@ -117,6 +118,7 @@ class FilesViewModel(
                 _uiState.update {
                     it.copy(
                         currentPath = content.currentPath,
+                        parentPath = content.parentPath,
                         breadcrumbs = content.breadcrumbs,
                         entries = content.entries,
                         isLoading = false,
@@ -136,6 +138,28 @@ class FilesViewModel(
                 }
             }
         }
+    }
+
+    fun navigateUp(): Boolean {
+        val state = _uiState.value
+        if (state.qrSvgForModal != null) {
+            dismissQrModal()
+            return true
+        }
+        if (state.isSearchActive) {
+            onClearSearch()
+            return true
+        }
+        val parent = resolveParentPath(
+            currentPath = state.currentPath,
+            parentPath = state.parentPath,
+            breadcrumbs = state.breadcrumbs,
+        )
+        if (parent != null) {
+            loadDirectory(parent)
+            return true
+        }
+        return false
     }
 
     fun refresh(fromPullToRefresh: Boolean = false) {

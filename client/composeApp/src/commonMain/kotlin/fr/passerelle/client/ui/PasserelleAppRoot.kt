@@ -55,6 +55,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import fr.passerelle.client.core.designsystem.component.PasserelleBrandMark
 import fr.passerelle.client.core.designsystem.component.PasserelleReadOnlyPill
+import fr.passerelle.client.core.designsystem.component.PlatformBackHandler
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_logout
@@ -269,6 +270,9 @@ fun PasserelleAppRoot() {
                                     )
                                 }
                                 composable<AppDestination.Shares> {
+                                    PlatformBackHandler(enabled = true, backDepth = 1) {
+                                        navController.popBackStack()
+                                    }
                                     val sharesViewModel: SharesViewModel = koinViewModel()
                                     SharesRoute(viewModel = sharesViewModel)
                                 }

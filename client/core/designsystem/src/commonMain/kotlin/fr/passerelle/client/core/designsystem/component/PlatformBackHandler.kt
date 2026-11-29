@@ -1,0 +1,118 @@
+package fr.passerelle.client.core.designsystem.component
+
+import androidx.compose.runtime.Composable
+
+/**
+ * Abstraction over browser session history for multiplatform unit testing.
+ */
+interface BrowserHistoryAdapter {
+    fun pushState()
+    fun go(delta: Int)
+}
+
+/**
+ * Coordinates browser history entries for active [PlatformBackHandler] registrations in LIFO order.
+ */
+class WebBackHistoryCoordinator(
+    private val history: BrowserHistoryAdapter,
+) {
+    private data class Entry(
+        val id: String,
+        var enabled: Boolean,
+        var backDepth: Int,
+        var onBack: () -> Unit,
+    )
+
+    private val entries = mutableListOf<Entry>()
+
+    var pushedEntries: Int = 0
+        private set
+
+    private var pendingIgnoredPopStates: Int = 0
+
+    fun register(
+        id: String,
+        enabled: Boolean,
+        backDepth: Int,
+        onBack: () -> Unit,
+    ) {
+        val existing = entries.firstOrNull { it.id == id }
+        if (existing != null) {
+            existing.enabled = enabled
+            existing.backDepth = backDepth
+            existing.onBack = onBack
+        } else {
+            entries.add(Entry(id = id, enabled = enabled, backDepth = backDepth, onBack = onBack))
+        }
+        sync()
+    }
+
+    fun update(
+        id: String,
+        enabled: Boolean,
+        backDepth: Int,
+        onBack: () -> Unit,
+    ) {
+        val existing = entries.firstOrNull { it.id == id }
+        if (existing != null) {
+            existing.enabled = enabled
+            existing.backDepth = backDepth
+            existing.onBack = onBack
+            sync()
+        } else {
+            register(id = id, enabled = enabled, backDepth = backDepth, onBack = onBack)
+        }
+    }
+
+    fun unregister(id: String) {
+        val removed = entries.removeAll { it.id == id }
+        if (removed) {
+            sync()
+        }
+    }
+
+    fun onPopState() {
+        if (pendingIgnoredPopStates > 0) {
+            pendingIgnoredPopStates -= 1
+            return
+        }
+        if (pushedEntries > 0) {
+            pushedEntries -= 1
+        }
+        val target = entries.lastOrNull { it.enabled } ?: return
+        target.onBack()
+    }
+
+    private fun sync() {
+        val targetDepth = entries
+            .filter { it.enabled }
+            .sumOf { it.backDepth.coerceAtLeast(1) }
+
+        if (targetDepth > pushedEntries) {
+            val toPush = targetDepth - pushedEntries
+            repeat(toPush) {
+                history.pushState()
+            }
+            pushedEntries = targetDepth
+        } else if (targetDepth < pushedEntries) {
+            val delta = pushedEntries - targetDepth
+            pushedEntries = targetDepth
+            pendingIgnoredPopStates += 1
+            history.go(-delta)
+        }
+    }
+}
+
+/**
+ * Multiplatform back navigation handler.
+ *
+ * On Android, delegates to `androidx.activity.compose.BackHandler`.
+ * On Web (`wasmJs`), synchronizes synthetic browser history entries with [backDepth] so the
+ * browser Back button invokes [onBack] in LIFO order.
+ */
+@Composable
+expect fun PlatformBackHandler(
+    enabled: Boolean = true,
+    backDepth: Int = 1,
+    onBack: () -> Unit,
+)
