@@ -1,4 +1,4 @@
-const CACHE_NAME = 'passerelle-pwa-v2';
+const CACHE_NAME = 'passerelle-pwa-v3';
 const APP_SHELL_PATHS = [
   './',
   'index.html',
@@ -48,13 +48,19 @@ function shouldBypassCache(request) {
   return false;
 }
 
+function isNetworkFirstRequest(request) {
+  if (request.mode === 'navigate') return true;
+  const pathname = new URL(request.url).pathname;
+  return pathname.endsWith('.js') || pathname.endsWith('.wasm') || pathname.endsWith('.html');
+}
+
 self.addEventListener('fetch', (event) => {
   if (shouldBypassCache(event.request)) {
     return;
   }
 
-  // Network-first for HTML navigations so deployments immediately pick up updated shells
-  if (event.request.mode === 'navigate') {
+  // Network-first for HTML/JS/Wasm so deployments immediately pick up updated app shells
+  if (isNetworkFirstRequest(event.request)) {
     event.respondWith(
       fetch(event.request)
         .then((networkResponse) => {
