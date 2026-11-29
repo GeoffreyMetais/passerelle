@@ -34,6 +34,7 @@ BEGIN { ORS = "" }
 
 mkdir -p "$(dirname "$OUTPUT_PATH")"
 printf '{\n  "apiBaseUrl": "%s"\n}\n' "$ESCAPED_URL" > "$OUTPUT_PATH"
+chmod 0644 "$OUTPUT_PATH"
 
 # Normalize WEB_BASE_PATH: "" or "/" -> "", "passerelle" / "/passerelle/" -> "/passerelle"
 TRIMMED_WEB_PATH="$(printf '%s' "$RAW_WEB_BASE_PATH" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//' -e 's:^/*::' -e 's:/*$::')"
@@ -265,3 +266,5 @@ server {
 }
 EOF
 fi
+
+chmod 0644 "$NGINX_CONF_OUT"

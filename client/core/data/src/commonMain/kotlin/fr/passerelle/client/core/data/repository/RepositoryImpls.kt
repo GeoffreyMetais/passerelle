@@ -2,6 +2,7 @@ package fr.passerelle.client.core.data.repository
 
 import fr.passerelle.client.core.data.mapper.toDomain
 import fr.passerelle.client.core.data.mapper.toDto
+import fr.passerelle.client.core.data.remote.clearCachedBearerTokens
 import fr.passerelle.client.core.data.remote.dto.AuthSessionDto
 import fr.passerelle.client.core.data.remote.dto.DirectoryContentDto
 import fr.passerelle.client.core.data.remote.dto.LoginRequestDto
@@ -81,6 +82,7 @@ internal class AuthRepositoryImpl(
                     publicBaseUrl = session.publicBaseUrl,
                 )
             )
+            httpClient.clearCachedBearerTokens()
         }
     }
 
@@ -94,6 +96,7 @@ internal class AuthRepositoryImpl(
             Resource.Success(Unit)
         }
         sessionStore.clear()
+        httpClient.clearCachedBearerTokens()
         return when (result) {
             is Resource.Success -> Resource.Success(Unit)
             is Resource.Error -> if (result.error is AppError.Unauthorized || result.error is AppError.TokenExpired) {

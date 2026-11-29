@@ -17,6 +17,8 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.ResponseException
 import io.ktor.client.plugins.ServerResponseException
 import io.ktor.client.plugins.auth.Auth
+import io.ktor.client.plugins.auth.authProvider
+import io.ktor.client.plugins.auth.providers.BearerAuthProvider
 import io.ktor.client.plugins.auth.providers.BearerTokens
 import io.ktor.client.plugins.auth.providers.bearer
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
@@ -65,8 +67,8 @@ internal fun createPasserelleHttpClient(
             }
 
             refreshTokens {
-                val refreshToken = oldTokens?.refreshToken
-                    ?: sessionStore.current()?.refreshToken
+                val refreshToken = sessionStore.current()?.refreshToken
+                    ?: oldTokens?.refreshToken
                     ?: return@refreshTokens null
                 val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
                 if (baseUrl.isEmpty()) return@refreshTokens null
@@ -89,6 +91,7 @@ internal fun createPasserelleHttpClient(
                 } catch (e: ClientRequestException) {
                     if (e.response.status == HttpStatusCode.Unauthorized) {
                         sessionStore.clear()
+                        client.clearCachedBearerTokens()
                     }
                     null
                 } catch (_: Throwable) {
@@ -104,6 +107,10 @@ internal fun createPasserelleHttpClient(
             }
         }
     }
+}
+
+internal fun HttpClient.clearCachedBearerTokens() {
+    authProvider<BearerAuthProvider>()?.clearToken()
 }
 
 internal suspend fun <T> safeApiCall(block: suspend () -> T): Resource<T> {

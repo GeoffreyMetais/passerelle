@@ -53,7 +53,9 @@ COPY --from=builder /workspace/client/composeApp/build/dist/wasmJs/productionExe
 # Copy Nginx site config and dynamic config.json entrypoint script
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY deploy/40-generate-config.sh /docker-entrypoint.d/40-generate-config.sh
-RUN chmod +x /docker-entrypoint.d/40-generate-config.sh
+RUN chmod -R a+rX /usr/share/nginx/html && \
+    chmod 0644 /etc/nginx/conf.d/default.conf && \
+    chmod +x /docker-entrypoint.d/40-generate-config.sh
 
 EXPOSE 80
 
