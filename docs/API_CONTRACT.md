@@ -153,8 +153,26 @@ Query params:
 - Returns `200 OK` with `Content-Type: image/webp` (thumbnail max 256x256) + `Cache-Control: private, max-age=86400` + `ETag`.
 - Accepts `Authorization: Bearer <token>` header authentication (supported by Coil 3 via a Ktor interceptor).
 
+### `POST /api/v1/files/download-ticket`
+Issues a short-lived (60s), path-scoped HMAC download ticket so browser-initiated downloads (Web PWA / Android `ACTION_VIEW`) can stream `/api/v1/files/download` without exposing the admin Bearer JWT in query parameters.
+
+Request:
+```json
+{
+  "path": "Photos/Holidays/beach.jpg"
+}
+```
+Response (`200 OK`):
+```json
+{
+  "ticket": "1732700060.a1b2c3...",
+  "expiresInSeconds": 60
+}
+```
+
 ### `GET /api/v1/files/download?path=...`
 - Direct file download for the administrator (`Content-Disposition: attachment`, or `inline` if `?inline=true`).
+- Accepts either `Authorization: Bearer <accessToken>` header or a valid `?ticket=<ticket>` issued by `POST /api/v1/files/download-ticket` for the same `path`.
 
 ---
 

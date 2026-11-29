@@ -104,6 +104,12 @@ pub trait TokenService: Send + Sync {
     fn hash_refresh_token(&self, token: &str) -> String;
     fn sign_unlock_cookie(&self, slug: &str, ttl_seconds: i64) -> Result<String, DomainError>;
     fn verify_unlock_cookie(&self, cookie_value: &str, expected_slug: &str) -> bool;
+    fn sign_download_ticket(
+        &self,
+        relative_path: &str,
+        ttl_seconds: i64,
+    ) -> Result<String, DomainError>;
+    fn verify_download_ticket(&self, ticket: &str, expected_path: &str) -> bool;
 }
 
 #[async_trait]

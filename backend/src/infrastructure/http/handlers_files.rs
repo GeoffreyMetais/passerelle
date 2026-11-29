@@ -119,18 +119,66 @@ pub async fn get_thumbnail(
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct DownloadTicketRequest {
+    pub path: String,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadTicketResponse {
+    pub ticket: String,
+    pub expires_in_seconds: i64,
+}
+
+pub async fn create_download_ticket(
+    State(state): State<AppState>,
+    _auth: AdminAuth,
+    Json(body): Json<DownloadTicketRequest>,
+) -> Result<Json<DownloadTicketResponse>, ApiError> {
+    let meta = state.files.resolve_download(&body.path).await?;
+    let (ticket, expires_in_seconds) = state
+        .auth
+        .issue_download_ticket(meta.relative_path.as_str())?;
+    Ok(Json(DownloadTicketResponse {
+        ticket,
+        expires_in_seconds,
+    }))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct AdminDownloadQuery {
     pub path: String,
     #[serde(default)]
     pub inline: bool,
+    pub ticket: Option<String>,
 }
 
 pub async fn download_admin_file(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    headers: HeaderMap,
     Query(query): Query<AdminDownloadQuery>,
     req: Request,
 ) -> Result<Response, ApiError> {
+    if let Some(auth_header) = headers.get(header::AUTHORIZATION) {
+        let token = auth_header
+            .to_str()
+            .ok()
+            .and_then(|v| v.strip_prefix("Bearer "))
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+            .ok_or(ApiError(DomainError::Unauthorized))?;
+        state.auth.verify_access_token(token).map_err(ApiError)?;
+    } else if let Some(ticket) = query.ticket.as_deref() {
+        let rel_path = crate::domain::value_objects::RelativeFilePath::parse(&query.path)
+            .map_err(|_| ApiError(DomainError::Unauthorized))?;
+        if !state.auth.verify_download_ticket(ticket, rel_path.as_str()) {
+            return Err(ApiError(DomainError::Unauthorized));
+        }
+    } else {
+        return Err(ApiError(DomainError::Unauthorized));
+    }
+
     let meta = state.files.resolve_download(&query.path).await?;
     let abs_path = state.path_guard.resolve(&meta.relative_path)?;
 

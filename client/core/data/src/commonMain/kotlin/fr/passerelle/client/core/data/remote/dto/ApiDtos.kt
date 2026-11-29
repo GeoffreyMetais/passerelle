@@ -61,6 +61,17 @@ internal data class SearchResponseDto(
 )
 
 @Serializable
+internal data class DownloadTicketRequestDto(
+    val path: String,
+)
+
+@Serializable
+internal data class DownloadTicketResponseDto(
+    val ticket: String,
+    val expiresInSeconds: Long,
+)
+
+@Serializable
 internal data class ShareDto(
     val id: String,
     val slug: String,

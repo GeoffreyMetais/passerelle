@@ -113,8 +113,8 @@ class FakeFileRepository : FileRepository {
     override suspend fun getThumbnail(path: String): Resource<ByteArray> =
         Resource.Error(AppError.NotFound)
 
-    override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): String =
-        "http://localhost:8080/api/v1/files/download?path=$path"
+    override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> =
+        Resource.Success("http://localhost:8080/api/v1/files/download?path=$path&ticket=fake-ticket")
 }
 
 class FakeShareRepository : ShareRepository {

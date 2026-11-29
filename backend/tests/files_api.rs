@@ -107,3 +107,62 @@ async fn files_listing_breadcrumbs_hidden_search_thumbnails_and_path_traversal_b
         assert_eq!(err["code"], "FORBIDDEN_PATH");
     }
 }
+
+#[tokio::test]
+async fn admin_download_ticket_allows_browser_download_without_auth_header() {
+    let env = TestEnv::new().await;
+    let (access, _) = env.login().await;
+
+    // 1. Unauthenticated download without ticket -> 401 UNAUTHORIZED
+    let req = Request::builder()
+        .uri("/api/v1/files/download?path=Photos/Vacances/Japon/kyoto.txt")
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, bytes) = env.send(req).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(err["code"], "UNAUTHORIZED");
+
+    // 2. Request a short-lived download ticket with Bearer auth
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/download-ticket")
+        .header(header::AUTHORIZATION, format!("Bearer {access}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"path":"Photos/Vacances/Japon/kyoto.txt"}"#))
+        .unwrap();
+    let (status, _, bytes) = env.send(req).await;
+    assert_eq!(status, StatusCode::OK);
+    let ticket_json: Value = serde_json::from_slice(&bytes).unwrap();
+    let ticket = ticket_json["ticket"].as_str().unwrap();
+    assert!(ticket_json["expiresInSeconds"].as_i64().unwrap() > 0);
+
+    // 3. Download using the ticket without Authorization header -> 200 OK
+    let req = Request::builder()
+        .uri(format!(
+            "/api/v1/files/download?path=Photos/Vacances/Japon/kyoto.txt&ticket={ticket}"
+        ))
+        .body(Body::empty())
+        .unwrap();
+    let (status, headers, bytes) = env.send(req).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        headers
+            .get(header::CONTENT_DISPOSITION)
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .contains("attachment")
+    );
+    assert!(!bytes.is_empty());
+
+    // 4. Using the same ticket for a different file path -> 401 UNAUTHORIZED
+    let req = Request::builder()
+        .uri(format!(
+            "/api/v1/files/download?path=Photos/Vacances/plage.png&ticket={ticket}"
+        ))
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, _) = env.send(req).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}

@@ -424,8 +424,13 @@ class FilesViewModel(
 
     fun downloadDirect(item: FileItem) {
         viewModelScope.launch {
-            val url = fileRepository.getDirectDownloadUrl(item.path, inline = false)
-            _events.emit(FilesEvent.OpenUrl(url))
+            fileRepository.getDirectDownloadUrl(item.path, inline = false)
+                .onSuccess { url ->
+                    _events.emit(FilesEvent.OpenUrl(url))
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(error = err.toFilesUiError()) }
+                }
         }
     }
 
