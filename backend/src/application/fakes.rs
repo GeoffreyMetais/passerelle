@@ -337,6 +337,18 @@ impl TokenService for FakeTokenService {
     fn verify_unlock_cookie(&self, cookie_value: &str, expected_slug: &str) -> bool {
         cookie_value == format!("cookie:{expected_slug}")
     }
+
+    fn sign_download_ticket(
+        &self,
+        relative_path: &str,
+        _ttl_seconds: i64,
+    ) -> Result<String, DomainError> {
+        Ok(format!("ticket:{relative_path}"))
+    }
+
+    fn verify_download_ticket(&self, ticket: &str, expected_path: &str) -> bool {
+        ticket == format!("ticket:{expected_path}")
+    }
 }
 
 pub struct FakeThumbnailer;

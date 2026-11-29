@@ -104,8 +104,30 @@ impl TokenService for JwtTokenService {
     }
 
     fn sign_unlock_cookie(&self, slug: &str, ttl_seconds: i64) -> Result<String, DomainError> {
+        self.sign_hmac_token(&format!("unlock:{slug}"), ttl_seconds)
+    }
+
+    fn verify_unlock_cookie(&self, cookie_value: &str, expected_slug: &str) -> bool {
+        self.verify_hmac_token(cookie_value, &format!("unlock:{expected_slug}"))
+    }
+
+    fn sign_download_ticket(
+        &self,
+        relative_path: &str,
+        ttl_seconds: i64,
+    ) -> Result<String, DomainError> {
+        self.sign_hmac_token(&format!("dl:{relative_path}"), ttl_seconds)
+    }
+
+    fn verify_download_ticket(&self, ticket: &str, expected_path: &str) -> bool {
+        self.verify_hmac_token(ticket, &format!("dl:{expected_path}"))
+    }
+}
+
+impl JwtTokenService {
+    fn sign_hmac_token(&self, subject: &str, ttl_seconds: i64) -> Result<String, DomainError> {
         let exp = Utc::now().timestamp() + ttl_seconds;
-        let payload = format!("{slug}:{exp}");
+        let payload = format!("{subject}:{exp}");
         let mut mac = HmacSha256::new_from_slice(&self.secret)
             .map_err(|e| DomainError::Internal(format!("HMAC init error: {e}")))?;
         mac.update(payload.as_bytes());
@@ -113,8 +135,8 @@ impl TokenService for JwtTokenService {
         Ok(format!("{exp}.{sig}"))
     }
 
-    fn verify_unlock_cookie(&self, cookie_value: &str, expected_slug: &str) -> bool {
-        let Some((exp_str, sig_hex)) = cookie_value.split_once('.') else {
+    fn verify_hmac_token(&self, token: &str, expected_subject: &str) -> bool {
+        let Some((exp_str, sig_hex)) = token.split_once('.') else {
             return false;
         };
         let Ok(exp) = exp_str.parse::<i64>() else {
@@ -126,7 +148,7 @@ impl TokenService for JwtTokenService {
         let Ok(sig_bytes) = hex::decode(sig_hex) else {
             return false;
         };
-        let payload = format!("{expected_slug}:{exp}");
+        let payload = format!("{expected_subject}:{exp}");
         let Ok(mut mac) = HmacSha256::new_from_slice(&self.secret) else {
             return false;
         };

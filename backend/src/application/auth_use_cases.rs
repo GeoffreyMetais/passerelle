@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 pub const ACCESS_TOKEN_TTL_SECONDS: i64 = 900;
 pub const REFRESH_TOKEN_TTL_DAYS: i64 = 30;
+pub const DOWNLOAD_TICKET_TTL_SECONDS: i64 = 60;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -139,6 +140,18 @@ impl AuthUseCases {
 
     pub fn verify_access_token(&self, token: &str) -> Result<(Uuid, String), DomainError> {
         self.token_service.verify_access_token(token)
+    }
+
+    pub fn issue_download_ticket(&self, relative_path: &str) -> Result<(String, i64), DomainError> {
+        let ticket = self
+            .token_service
+            .sign_download_ticket(relative_path, DOWNLOAD_TICKET_TTL_SECONDS)?;
+        Ok((ticket, DOWNLOAD_TICKET_TTL_SECONDS))
+    }
+
+    pub fn verify_download_ticket(&self, ticket: &str, relative_path: &str) -> bool {
+        self.token_service
+            .verify_download_ticket(ticket, relative_path)
     }
 }
 

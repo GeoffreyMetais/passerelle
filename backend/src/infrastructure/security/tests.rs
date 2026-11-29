@@ -22,4 +22,10 @@ fn jwt_and_unlock_cookie_roundtrip() {
     let cookie = svc.sign_unlock_cookie("my-slug", 3600).unwrap();
     assert!(svc.verify_unlock_cookie(&cookie, "my-slug"));
     assert!(!svc.verify_unlock_cookie(&cookie, "other-slug"));
+    assert!(!svc.verify_download_ticket(&cookie, "my-slug"));
+
+    let ticket = svc.sign_download_ticket("Photos/plage.jpg", 60).unwrap();
+    assert!(svc.verify_download_ticket(&ticket, "Photos/plage.jpg"));
+    assert!(!svc.verify_download_ticket(&ticket, "Photos/autre.jpg"));
+    assert!(!svc.verify_unlock_cookie(&ticket, "Photos/plage.jpg"));
 }

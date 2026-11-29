@@ -151,14 +151,26 @@ internal class FileRepositoryImpl(
         }
     }
 
-    override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): String {
+    override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> {
         val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
-        return URLBuilder("$baseUrl/api/v1/files/download").apply {
-            parameters.append("path", path)
-            if (inline) {
-                parameters.append("inline", "true")
-            }
-        }.buildString()
+        return safeApiCall {
+            val ticketResponse = httpClient.post("$baseUrl/api/v1/files/download-ticket") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    fr.passerelle.client.core.data.remote.dto.DownloadTicketRequestDto(
+                        path = path,
+                    )
+                )
+            }.body<fr.passerelle.client.core.data.remote.dto.DownloadTicketResponseDto>()
+
+            URLBuilder("$baseUrl/api/v1/files/download").apply {
+                parameters.append("path", path)
+                parameters.append("ticket", ticketResponse.ticket)
+                if (inline) {
+                    parameters.append("inline", "true")
+                }
+            }.buildString()
+        }
     }
 }
 

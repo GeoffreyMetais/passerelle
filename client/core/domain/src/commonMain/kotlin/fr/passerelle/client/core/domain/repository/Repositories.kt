@@ -39,7 +39,7 @@ interface FileRepository {
 
     suspend fun getThumbnail(path: String): Resource<ByteArray>
 
-    suspend fun getDirectDownloadUrl(path: String, inline: Boolean = false): String
+    suspend fun getDirectDownloadUrl(path: String, inline: Boolean = false): Resource<String>
 }
 
 interface ShareRepository {
