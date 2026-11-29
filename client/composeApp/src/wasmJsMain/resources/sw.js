@@ -1,4 +1,4 @@
-const CACHE_NAME = 'passerelle-pwa-v3';
+const CACHE_NAME = 'passerelle-pwa-v4';
 const APP_SHELL_PATHS = [
   './',
   'index.html',
@@ -62,7 +62,7 @@ self.addEventListener('fetch', (event) => {
   // Network-first for HTML/JS/Wasm so deployments immediately pick up updated app shells
   if (isNetworkFirstRequest(event.request)) {
     event.respondWith(
-      fetch(event.request)
+      fetch(event.request, { cache: 'no-cache' })
         .then((networkResponse) => {
           if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
             const responseClone = networkResponse.clone();
