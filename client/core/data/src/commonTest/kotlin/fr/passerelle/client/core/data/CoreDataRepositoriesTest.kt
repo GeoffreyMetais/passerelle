@@ -255,6 +255,11 @@ class CoreDataRepositoriesTest {
                     status = HttpStatusCode.OK,
                     headers = headersOf(HttpHeaders.ContentType, "image/webp"),
                 )
+                "/api/v1/files/download-ticket" -> respond(
+                    content = """{"ticket":"dl-ticket-123","expiresInSeconds":60}""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
                 else -> respond("not found", HttpStatusCode.NotFound)
             }
         }
@@ -273,8 +278,11 @@ class CoreDataRepositoriesTest {
         val thumb = assertIs<Resource.Success<ByteArray>>(repo.getThumbnail("Photos/Vacances/plage.jpg"))
         assertEquals(4, thumb.data.size)
 
-        val downloadUrl = repo.getDirectDownloadUrl("Photos/Vacances/plage.jpg", inline = true)
+        val downloadUrl = assertIs<Resource.Success<String>>(
+            repo.getDirectDownloadUrl("Photos/Vacances/plage.jpg", inline = true)
+        ).data
         assertTrue(downloadUrl.contains("/api/v1/files/download"))
+        assertTrue(downloadUrl.contains("ticket=dl-ticket-123"))
         assertTrue(downloadUrl.contains("inline=true"))
     }
 

@@ -32,6 +32,10 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
             get(handlers_files::download_admin_file),
         )
         .route(
+            "/api/v1/files/download-ticket",
+            post(handlers_files::create_download_ticket),
+        )
+        .route(
             "/api/v1/shares",
             post(handlers_shares::create_share).get(handlers_shares::list_shares),
         )

@@ -74,8 +74,8 @@ private class FakeFileRepositoryForVm : FileRepository {
     override suspend fun getThumbnail(path: String): Resource<ByteArray> =
         Resource.Success(byteArrayOf(7, 8, 9))
 
-    override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): String =
-        "https://s.domaine.fr/api/v1/files/download?path=$path"
+    override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> =
+        Resource.Success("https://s.domaine.fr/api/v1/files/download?path=$path&ticket=test-ticket")
 }
 
 private class FakeShareRepositoryForFilesVm : ShareRepository {
@@ -415,6 +415,6 @@ private class SlowFileRepositoryForVm(
     override suspend fun getThumbnail(path: String): Resource<ByteArray> =
         Resource.Success(byteArrayOf(7, 8, 9))
 
-    override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): String =
-        "https://s.domaine.fr/api/v1/files/download?path=$path"
+    override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> =
+        Resource.Success("https://s.domaine.fr/api/v1/files/download?path=$path&ticket=test-ticket")
 }
