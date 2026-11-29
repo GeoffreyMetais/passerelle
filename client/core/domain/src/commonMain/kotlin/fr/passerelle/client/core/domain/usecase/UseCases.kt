@@ -24,12 +24,8 @@ class LoginUseCase(
         password: String,
         deviceName: String,
     ): Resource<AuthSession> {
-        val normalizedUrl = serverUrl.trim().trimEnd('/')
-        if (normalizedUrl.isEmpty() ||
-            (!normalizedUrl.startsWith("http://") && !normalizedUrl.startsWith("https://"))
-        ) {
-            return Resource.Error(AppError.ValidationError("serverUrl", "Invalid URL scheme"))
-        }
+        val normalizedUrl = normalizeServerUrl(serverUrl)
+            ?: return Resource.Error(AppError.ValidationError("serverUrl", "Invalid URL scheme"))
         val normalizedUser = username.trim()
         if (normalizedUser.isEmpty()) {
             return Resource.Error(AppError.ValidationError("username", "Username is required"))
@@ -43,6 +39,29 @@ class LoginUseCase(
             password = password,
             deviceName = deviceName,
         )
+    }
+
+    companion object {
+        fun normalizeServerUrl(raw: String): String? {
+            val trimmed = raw.trim()
+            if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) {
+                return null
+            }
+            val withScheme = when {
+                trimmed.startsWith("https://", ignoreCase = true) ->
+                    "https://" + trimmed.substring("https://".length)
+                trimmed.startsWith("http://", ignoreCase = true) ->
+                    "http://" + trimmed.substring("http://".length)
+                trimmed.contains("://") -> return null
+                trimmed.startsWith("/") || trimmed.startsWith(":") -> return null
+                else -> "https://$trimmed"
+            }.trimEnd('/')
+            val hostPart = withScheme.substringAfter("://", missingDelimiterValue = "")
+            if (hostPart.isEmpty() || hostPart.startsWith("/")) {
+                return null
+            }
+            return withScheme
+        }
     }
 }
 

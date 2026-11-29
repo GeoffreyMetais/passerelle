@@ -63,10 +63,17 @@ class AuthViewModel(
         if (current.isLoading) return
 
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
             val resolvedUrl = current.serverUrl.ifBlank { serverUrlProvider.getServerUrl() }
+            val normalizedUrl = LoginUseCase.normalizeServerUrl(resolvedUrl)
+            _uiState.update {
+                it.copy(
+                    serverUrl = normalizedUrl ?: it.serverUrl,
+                    isLoading = true,
+                    error = null,
+                )
+            }
             loginUseCase(
-                serverUrl = resolvedUrl,
+                serverUrl = normalizedUrl ?: resolvedUrl,
                 username = current.username,
                 password = current.password,
                 deviceName = platformActions.deviceName,
