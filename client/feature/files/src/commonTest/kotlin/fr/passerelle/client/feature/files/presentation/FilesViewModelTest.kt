@@ -18,6 +18,7 @@ import fr.passerelle.client.core.domain.usecase.BrowseDirectoryUseCase
 import fr.passerelle.client.core.domain.usecase.CreateShareUseCase
 import fr.passerelle.client.core.domain.usecase.GetShareQrSvgUseCase
 import fr.passerelle.client.core.domain.usecase.GetSharesUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveSharesUseCase
 import fr.passerelle.client.core.domain.usecase.SearchFilesUseCase
 import fr.passerelle.client.core.platform.PlatformActions
 import fr.passerelle.client.core.platform.ShareOutcome
@@ -79,7 +80,10 @@ private class FakeFileRepositoryForVm : FileRepository {
 
 private class FakeShareRepositoryForFilesVm : ShareRepository {
     val shares = mutableListOf<ShareLink>()
+    private val sharesFlow = kotlinx.coroutines.flow.MutableStateFlow<List<ShareLink>>(emptyList())
     var nextError: AppError? = null
+
+    override fun observeShares(): kotlinx.coroutines.flow.Flow<List<ShareLink>> = sharesFlow
 
     override suspend fun createShare(params: CreateShareParams): Resource<ShareLink> {
         nextError?.let { return Resource.Error(it) }
@@ -100,17 +104,22 @@ private class FakeShareRepositoryForFilesVm : ShareRepository {
             createdAt = SAMPLE_DATE,
             lastAccessedAt = null,
         )
-        shares.add(link)
+        shares.add(0, link)
+        sharesFlow.value = shares.toList()
         return Resource.Success(link)
     }
 
     override suspend fun getShares(path: String?, activeOnly: Boolean): Resource<List<ShareLink>> =
-        Resource.Success(shares.filter { path == null || it.relativePath == path })
+        Resource.Success(shares.filter { (path == null || it.relativePath == path) && (!activeOnly || it.isActive) })
 
     override suspend fun updateShare(params: UpdateShareParams): Resource<ShareLink> =
         Resource.Error(AppError.NotFound)
 
-    override suspend fun deleteShare(id: String): Resource<Unit> = Resource.Success(Unit)
+    override suspend fun deleteShare(id: String): Resource<Unit> {
+        shares.removeAll { it.id == id }
+        sharesFlow.value = shares.toList()
+        return Resource.Success(Unit)
+    }
 
     override suspend fun getShareQrSvg(id: String): Resource<String> =
         Resource.Success("<svg viewBox=\"0 0 21 21\"><rect x=\"0\" y=\"0\" width=\"1\" height=\"1\"/></svg>")
@@ -146,6 +155,7 @@ class FilesViewModelTest {
             searchFilesUseCase = SearchFilesUseCase(fileRepo),
             createShareUseCase = CreateShareUseCase(shareRepo),
             getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
             getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
             fileRepository = fileRepo,
             platformActions = platform,
@@ -228,6 +238,7 @@ class FilesViewModelTest {
             searchFilesUseCase = SearchFilesUseCase(slowRepo),
             createShareUseCase = CreateShareUseCase(shareRepo),
             getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
             getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
             fileRepository = slowRepo,
             platformActions = platform,
@@ -263,6 +274,7 @@ class FilesViewModelTest {
             searchFilesUseCase = SearchFilesUseCase(fastRepo),
             createShareUseCase = CreateShareUseCase(shareRepo),
             getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
             getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
             fileRepository = fastRepo,
             platformActions = platform,
@@ -288,6 +300,7 @@ class FilesViewModelTest {
             searchFilesUseCase = SearchFilesUseCase(slowRepo),
             createShareUseCase = CreateShareUseCase(shareRepo),
             getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
             getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
             fileRepository = slowRepo,
             platformActions = platform,
@@ -321,6 +334,7 @@ class FilesViewModelTest {
             searchFilesUseCase = SearchFilesUseCase(slowRepo),
             createShareUseCase = CreateShareUseCase(shareRepo),
             getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
             getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
             fileRepository = slowRepo,
             platformActions = platform,
@@ -350,6 +364,24 @@ class FilesViewModelTest {
         testScheduler.advanceUntilIdle()
         assertFalse(vm.uiState.value.isLoading)
         assertFalse(vm.uiState.value.isPullToRefreshVisible)
+    }
+
+    @Test
+    fun `external share deletion immediately updates activeShareCount and selectedItemShares`() = runTest {
+        viewModel.onInspectItem(fileRepo.file)
+        viewModel.onCustomSlugChanged("plage-ete")
+        viewModel.createShare()
+
+        val createdId = viewModel.uiState.value.lastCreatedShare?.id
+        assertNotNull(createdId)
+        assertEquals(1, viewModel.uiState.value.selectedItemShares.size)
+        assertEquals(1, viewModel.uiState.value.entries.first { it.path == fileRepo.file.path }.activeShareCount)
+
+        shareRepo.deleteShare(createdId)
+
+        assertTrue(viewModel.uiState.value.selectedItemShares.isEmpty())
+        assertEquals(0, viewModel.uiState.value.entries.first { it.path == fileRepo.file.path }.activeShareCount)
+        assertEquals(0, viewModel.uiState.value.selectedItem?.activeShareCount)
     }
 }
 

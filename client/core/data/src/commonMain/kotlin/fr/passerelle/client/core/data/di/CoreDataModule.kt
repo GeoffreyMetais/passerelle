@@ -15,6 +15,7 @@ import fr.passerelle.client.core.domain.usecase.GetSharesUseCase
 import fr.passerelle.client.core.domain.usecase.LoginUseCase
 import fr.passerelle.client.core.domain.usecase.LogoutUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveAuthStateUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveSharesUseCase
 import fr.passerelle.client.core.domain.usecase.SearchFilesUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateShareUseCase
 import org.koin.dsl.module
@@ -38,6 +39,7 @@ val coreDataModule = module {
     factory { SearchFilesUseCase(get()) }
     factory { CreateShareUseCase(get()) }
     factory { GetSharesUseCase(get()) }
+    factory { ObserveSharesUseCase(get()) }
     factory { UpdateShareUseCase(get()) }
     factory { DeleteShareUseCase(get()) }
     factory { GetShareQrSvgUseCase(get()) }

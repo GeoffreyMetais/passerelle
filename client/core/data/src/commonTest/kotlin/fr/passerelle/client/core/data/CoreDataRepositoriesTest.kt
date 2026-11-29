@@ -338,17 +338,24 @@ class CoreDataRepositoriesTest {
         assertEquals("vacances-ete", created.slug)
         assertTrue(created.isDirectory)
 
+        val observedAfterCreate = (repo.observeShares() as kotlinx.coroutines.flow.StateFlow<List<fr.passerelle.client.core.domain.model.ShareLink>>).value
+        assertEquals(listOf(created), observedAfterCreate)
+
         val list = assertIs<Resource.Success<*>>(repo.getShares(path = "Photos/Vacances", activeOnly = true)).data as List<*>
         assertEquals(1, list.size)
 
         val updated = assertIs<Resource.Success<*>>(repo.updateShare(UpdateShareParams(created.id, isRevoked = true))).data as fr.passerelle.client.core.domain.model.ShareLink
         assertFalse(updated.isActive)
+        val observedAfterUpdate = (repo.observeShares() as kotlinx.coroutines.flow.StateFlow<List<fr.passerelle.client.core.domain.model.ShareLink>>).value
+        assertFalse(observedAfterUpdate.first().isActive)
 
         val qr = assertIs<Resource.Success<String>>(repo.getShareQrSvg(created.id))
         assertTrue(qr.data.contains("<svg"))
 
         val deleted = repo.deleteShare(created.id)
         assertIs<Resource.Success<Unit>>(deleted)
+        val observedAfterDelete = (repo.observeShares() as kotlinx.coroutines.flow.StateFlow<List<fr.passerelle.client.core.domain.model.ShareLink>>).value
+        assertTrue(observedAfterDelete.isEmpty())
     }
 
     @Test

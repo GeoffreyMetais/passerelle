@@ -7,6 +7,7 @@ import org.koin.dsl.module
 val sharesModule = module {
     viewModel {
         SharesViewModel(
+            observeSharesUseCase = get(),
             getSharesUseCase = get(),
             updateShareUseCase = get(),
             deleteShareUseCase = get(),

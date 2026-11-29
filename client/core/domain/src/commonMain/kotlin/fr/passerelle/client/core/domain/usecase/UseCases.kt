@@ -145,6 +145,12 @@ class GetSharesUseCase(
     )
 }
 
+class ObserveSharesUseCase(
+    private val shareRepository: ShareRepository,
+) {
+    operator fun invoke(): Flow<List<ShareLink>> = shareRepository.observeShares()
+}
+
 class UpdateShareUseCase(
     private val shareRepository: ShareRepository,
 ) {

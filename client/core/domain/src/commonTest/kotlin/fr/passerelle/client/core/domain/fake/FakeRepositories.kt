@@ -119,10 +119,13 @@ class FakeFileRepository : FileRepository {
 
 class FakeShareRepository : ShareRepository {
     val shares = mutableListOf<ShareLink>()
+    private val sharesFlow = MutableStateFlow<List<ShareLink>>(emptyList())
     var nextCreateError: AppError? = null
     var lastCreateParams: CreateShareParams? = null
     var lastUpdateParams: UpdateShareParams? = null
     var lastDeletedId: String? = null
+
+    override fun observeShares(): Flow<List<ShareLink>> = sharesFlow
 
     override suspend fun createShare(params: CreateShareParams): Resource<ShareLink> {
         lastCreateParams = params
@@ -145,7 +148,8 @@ class FakeShareRepository : ShareRepository {
             createdAt = Instant.parse("2026-11-27T09:30:00Z"),
             lastAccessedAt = null,
         )
-        shares.add(created)
+        shares.add(0, created)
+        sharesFlow.value = shares.toList()
         return Resource.Success(created)
     }
 
@@ -170,12 +174,16 @@ class FakeShareRepository : ShareRepository {
             hasPassword = if (params.clearPassword) false else if (params.newPassword != null) true else existing.hasPassword,
         )
         shares[index] = updated
+        sharesFlow.value = shares.toList()
         return Resource.Success(updated)
     }
 
     override suspend fun deleteShare(id: String): Resource<Unit> {
         lastDeletedId = id
         val removed = shares.removeAll { it.id == id }
+        if (removed) {
+            sharesFlow.value = shares.toList()
+        }
         return if (removed) Resource.Success(Unit) else Resource.Error(AppError.NotFound)
     }
 

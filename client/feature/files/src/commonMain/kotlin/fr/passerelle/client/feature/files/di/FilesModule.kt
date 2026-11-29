@@ -11,6 +11,7 @@ val filesModule = module {
             searchFilesUseCase = get(),
             createShareUseCase = get(),
             getSharesUseCase = get(),
+            observeSharesUseCase = get(),
             getShareQrSvgUseCase = get(),
             fileRepository = get(),
             platformActions = get(),

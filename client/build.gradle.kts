@@ -6,3 +6,22 @@ plugins {
     alias(libs.plugins.kotlin.multiplatform) apply false
     alias(libs.plugins.kotlin.serialization) apply false
 }
+
+// Workaround for AGP 8.7.3 + Kotlin 2.1.21 lint crash in NonNullableMutableLiveDataDetector
+// (KaCallableMemberCall IncompatibleClassChangeError on generated ActualResourceCollectors.kt).
+subprojects {
+    pluginManager.withPlugin("com.android.application") {
+        extensions.configure<com.android.build.api.dsl.ApplicationExtension> {
+            lint {
+                disable += "NullSafeMutableLiveData"
+            }
+        }
+    }
+    pluginManager.withPlugin("com.android.library") {
+        extensions.configure<com.android.build.api.dsl.LibraryExtension> {
+            lint {
+                disable += "NullSafeMutableLiveData"
+            }
+        }
+    }
+}
