@@ -40,7 +40,10 @@ import io.ktor.http.ContentType
 import io.ktor.http.URLBuilder
 import io.ktor.http.contentType
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 
 internal class AuthRepositoryImpl(
     private val httpClient: HttpClient,
@@ -164,6 +167,10 @@ internal class ShareRepositoryImpl(
     private val serverUrlProvider: ServerUrlProvider,
 ) : ShareRepository {
 
+    private val _shares = MutableStateFlow<List<ShareLink>>(emptyList())
+
+    override fun observeShares(): Flow<List<ShareLink>> = _shares.asStateFlow()
+
     override suspend fun createShare(params: CreateShareParams): Resource<ShareLink> {
         val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
         return safeApiCall {
@@ -171,6 +178,10 @@ internal class ShareRepositoryImpl(
                 contentType(ContentType.Application.Json)
                 setBody(params.toDto())
             }.body<ShareDto>().toDomain()
+        }.onSuccess { created ->
+            _shares.update { current ->
+                listOf(created) + current.filterNot { it.id == created.id }
+            }
         }
     }
 
@@ -181,6 +192,10 @@ internal class ShareRepositoryImpl(
                 if (path != null) parameter("path", path)
                 parameter("activeOnly", activeOnly)
             }.body<SharesResponseDto>().shares.map { it.toDomain() }
+        }.onSuccess { shares ->
+            if (path == null && !activeOnly) {
+                _shares.value = shares
+            }
         }
     }
 
@@ -191,6 +206,10 @@ internal class ShareRepositoryImpl(
                 contentType(ContentType.Application.Json)
                 setBody(params.toDto())
             }.body<ShareDto>().toDomain()
+        }.onSuccess { updated ->
+            _shares.update { current ->
+                current.map { if (it.id == updated.id) updated else it }
+            }
         }
     }
 
@@ -199,6 +218,8 @@ internal class ShareRepositoryImpl(
         return safeApiCall {
             httpClient.delete("$baseUrl/api/v1/shares/$id")
             Unit
+        }.onSuccess {
+            _shares.update { current -> current.filterNot { it.id == id } }
         }
     }
 

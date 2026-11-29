@@ -43,6 +43,8 @@ interface FileRepository {
 }
 
 interface ShareRepository {
+    fun observeShares(): Flow<List<ShareLink>>
+
     suspend fun createShare(params: CreateShareParams): Resource<ShareLink>
 
     suspend fun getShares(

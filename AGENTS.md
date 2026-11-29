@@ -48,6 +48,9 @@ The project MUST strictly follow **Clean Architecture** principles with a unidir
 - **`:feature:auth`, `:feature:files`, `:feature:shares` (MVI / UDF Presentation Layer)**:
   - Strict unidirectional data flow: `StateFlow<UiState>` (immutable `data class`) + `SharedFlow<UiEvent>` (`replay = 0`) for one-off effects + JetBrains `ViewModel`.
   - Composable screens receive primitive/model data and callbacks; no child Composable depends directly on a `ViewModel`.
+- **Reactive Single Source of Truth (SSOT) Across Features**:
+  - Repositories in `:core:data` that own shared mutable domain state (e.g., `AuthRepository`, `ShareRepository`) MUST act as the **reactive Single Source of Truth**: expose `Flow<T>` (`observe*()`) backed by `StateFlow` (or reactive storage) in `:core:domain`, and update it on every successful mutation (`create`, `update`, `delete`, full `get*`).
+  - `ViewModel`s MUST observe these streams via `Observe*UseCase` rather than relying solely on one-shot `init` fetches or isolated local copies—especially because root navigation uses `saveState` / `restoreState` across tabs. Mutations triggered in one feature (e.g., creating a share in `:feature:files`) must immediately propagate to all other observing features (e.g., `:feature:shares`).
 - **`:composeApp` (Android & Progressive Web App `wasmJs` Entry Point)**:
   - `Koin` DI wiring, adaptive root navigation (`NavigationSuiteScaffold`), Android Edge-to-Edge setup, and **PWA** resources (`manifest.webmanifest`, `sw.js`, installable icons, M3 splash screen).
 

@@ -9,6 +9,7 @@ import fr.passerelle.client.core.domain.model.UpdateShareParams
 import fr.passerelle.client.core.domain.usecase.DeleteShareUseCase
 import fr.passerelle.client.core.domain.usecase.GetShareQrSvgUseCase
 import fr.passerelle.client.core.domain.usecase.GetSharesUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveSharesUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateShareUseCase
 import fr.passerelle.client.core.platform.PlatformActions
 import kotlinx.coroutines.Job
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 class SharesViewModel(
+    private val observeSharesUseCase: ObserveSharesUseCase,
     private val getSharesUseCase: GetSharesUseCase,
     private val updateShareUseCase: UpdateShareUseCase,
     private val deleteShareUseCase: DeleteShareUseCase,
@@ -38,6 +40,16 @@ class SharesViewModel(
     private var loadJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            observeSharesUseCase().collect { shares ->
+                _uiState.update { state ->
+                    state.copy(
+                        allShares = shares,
+                        filteredShares = applyFilter(shares, state.filter, state.searchQuery),
+                    )
+                }
+            }
+        }
         loadShares()
     }
 
@@ -46,15 +58,8 @@ class SharesViewModel(
         loadJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, error = null) }
             getSharesUseCase(path = null, activeOnly = false)
-                .onSuccess { shares ->
-                    _uiState.update { state ->
-                        state.copy(
-                            allShares = shares,
-                            filteredShares = applyFilter(shares, state.filter, state.searchQuery),
-                            isLoading = false,
-                            error = null,
-                        )
-                    }
+                .onSuccess {
+                    _uiState.update { it.copy(isLoading = false, error = null) }
                 }
                 .onError { err ->
                     _uiState.update { it.copy(isLoading = false, error = err.toSharesUiError()) }
@@ -174,15 +179,8 @@ class SharesViewModel(
                     newPassword = if (!edit.clearPassword) edit.newPassword.takeIf { it.isNotEmpty() } else null,
                     clearPassword = edit.clearPassword,
                 )
-            ).onSuccess { updated ->
-                _uiState.update { state ->
-                    val newList = state.allShares.map { if (it.id == updated.id) updated else it }
-                    state.copy(
-                        allShares = newList,
-                        filteredShares = applyFilter(newList, state.filter, state.searchQuery),
-                        editingShare = null,
-                    )
-                }
+            ).onSuccess {
+                _uiState.update { it.copy(editingShare = null) }
                 _events.emit(SharesEvent.ShowMessage(SharesEvent.ShowMessage.MessageType.SHARE_UPDATED))
             }.onError { err ->
                 _uiState.update { it.copy(editingShare = edit.copy(isSubmitting = false, error = err.toSharesUiError())) }
@@ -203,14 +201,7 @@ class SharesViewModel(
         viewModelScope.launch {
             deleteShareUseCase(target.id)
                 .onSuccess {
-                    _uiState.update { state ->
-                        val newList = state.allShares.filterNot { it.id == target.id }
-                        state.copy(
-                            allShares = newList,
-                            filteredShares = applyFilter(newList, state.filter, state.searchQuery),
-                            deletingShare = null,
-                        )
-                    }
+                    _uiState.update { it.copy(deletingShare = null) }
                     _events.emit(SharesEvent.ShowMessage(SharesEvent.ShowMessage.MessageType.SHARE_DELETED))
                 }
                 .onError { err ->

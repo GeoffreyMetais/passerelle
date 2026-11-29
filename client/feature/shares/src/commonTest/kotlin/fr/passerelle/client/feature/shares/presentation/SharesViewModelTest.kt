@@ -10,11 +10,14 @@ import fr.passerelle.client.core.domain.repository.ShareRepository
 import fr.passerelle.client.core.domain.usecase.DeleteShareUseCase
 import fr.passerelle.client.core.domain.usecase.GetShareQrSvgUseCase
 import fr.passerelle.client.core.domain.usecase.GetSharesUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveSharesUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateShareUseCase
 import fr.passerelle.client.core.platform.PlatformActions
 import fr.passerelle.client.core.platform.ShareOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -68,12 +71,39 @@ private class FakeShareRepositoryForSharesVm : ShareRepository {
             lastAccessedAt = NOW,
         ),
     )
+    private val itemsFlow = MutableStateFlow(items.toList())
 
-    override suspend fun createShare(params: CreateShareParams): Resource<ShareLink> =
-        Resource.Error(AppError.UnexpectedError())
+    override fun observeShares(): Flow<List<ShareLink>> = itemsFlow
 
-    override suspend fun getShares(path: String?, activeOnly: Boolean): Resource<List<ShareLink>> =
-        Resource.Success(items.toList())
+    override suspend fun createShare(params: CreateShareParams): Resource<ShareLink> {
+        val slug = params.customSlug ?: "nouveau"
+        val created = ShareLink(
+            id = "s-${items.size + 1}",
+            slug = slug,
+            publicUrl = "https://s.domaine.fr/$slug",
+            directDownloadUrl = "https://s.domaine.fr/d/$slug",
+            targetName = params.relativePath.substringAfterLast('/').ifEmpty { "Racine" },
+            relativePath = params.relativePath,
+            isDirectory = false,
+            hasPassword = !params.password.isNullOrEmpty(),
+            expiresAt = null,
+            maxDownloads = params.maxDownloads,
+            downloadCount = 0,
+            isRevoked = false,
+            isActive = true,
+            createdAt = NOW,
+            lastAccessedAt = null,
+        )
+        items.add(0, created)
+        itemsFlow.value = items.toList()
+        return Resource.Success(created)
+    }
+
+    override suspend fun getShares(path: String?, activeOnly: Boolean): Resource<List<ShareLink>> {
+        val list = items.toList()
+        itemsFlow.value = list
+        return Resource.Success(list)
+    }
 
     override suspend fun updateShare(params: UpdateShareParams): Resource<ShareLink> {
         val index = items.indexOfFirst { it.id == params.id }
@@ -85,11 +115,13 @@ private class FakeShareRepositoryForSharesVm : ShareRepository {
             maxDownloads = if (params.clearMaxDownloads) null else params.maxDownloads ?: old.maxDownloads,
         )
         items[index] = updated
+        itemsFlow.value = items.toList()
         return Resource.Success(updated)
     }
 
     override suspend fun deleteShare(id: String): Resource<Unit> {
         items.removeAll { it.id == id }
+        itemsFlow.value = items.toList()
         return Resource.Success(Unit)
     }
 
@@ -116,6 +148,7 @@ class SharesViewModelTest {
     fun setup() {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         viewModel = SharesViewModel(
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
             getSharesUseCase = GetSharesUseCase(shareRepo),
             updateShareUseCase = UpdateShareUseCase(shareRepo),
             deleteShareUseCase = DeleteShareUseCase(shareRepo),
@@ -188,5 +221,16 @@ class SharesViewModelTest {
             assertEquals(target.publicUrl, platform.copied)
             assertEquals(SharesEvent.ShowMessage(SharesEvent.ShowMessage.MessageType.LINK_COPIED), awaitItem())
         }
+    }
+
+    @Test
+    fun `creating share in repository immediately updates shares list`() = runTest {
+        assertEquals(2, viewModel.uiState.value.allShares.size)
+
+        shareRepo.createShare(CreateShareParams(relativePath = "Docs/rapport.pdf", customSlug = "rapport"))
+
+        assertEquals(3, viewModel.uiState.value.allShares.size)
+        assertEquals("rapport", viewModel.uiState.value.allShares.first().slug)
+        assertEquals(3, viewModel.uiState.value.filteredShares.size)
     }
 }

@@ -17,6 +17,7 @@ import fr.passerelle.client.core.domain.usecase.BrowseDirectoryUseCase
 import fr.passerelle.client.core.domain.usecase.CreateShareUseCase
 import fr.passerelle.client.core.domain.usecase.GetShareQrSvgUseCase
 import fr.passerelle.client.core.domain.usecase.GetSharesUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveSharesUseCase
 import fr.passerelle.client.core.domain.usecase.SearchFilesUseCase
 import fr.passerelle.client.core.platform.PlatformActions
 import kotlinx.coroutines.Job
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -34,6 +36,7 @@ class FilesViewModel(
     private val searchFilesUseCase: SearchFilesUseCase,
     private val createShareUseCase: CreateShareUseCase,
     private val getSharesUseCase: GetSharesUseCase,
+    private val observeSharesUseCase: ObserveSharesUseCase,
     private val getShareQrSvgUseCase: GetShareQrSvgUseCase,
     private val fileRepository: FileRepository,
     private val platformActions: PlatformActions,
@@ -52,7 +55,37 @@ class FilesViewModel(
     private var refreshSpinnerDelayJob: Job? = null
 
     init {
+        viewModelScope.launch {
+            observeSharesUseCase()
+                .drop(1)
+                .collect { allShares ->
+                    _uiState.update { state ->
+                        val activeCountsByPath = allShares
+                            .asSequence()
+                            .filter { it.isActive }
+                            .groupingBy { it.relativePath }
+                            .eachCount()
+                        val updatedEntries = state.entries.map { entry ->
+                            entry.copy(activeShareCount = activeCountsByPath[entry.path] ?: 0)
+                        }
+                        val updatedSelected = state.selectedItem?.let { selected ->
+                            selected.copy(activeShareCount = activeCountsByPath[selected.path] ?: 0)
+                        }
+                        val updatedSelectedShares = updatedSelected?.let { selected ->
+                            allShares.filter { it.relativePath == selected.path && it.isActive }
+                        } ?: state.selectedItemShares
+                        state.copy(
+                            entries = updatedEntries,
+                            selectedItem = updatedSelected,
+                            selectedItemShares = updatedSelectedShares,
+                        )
+                    }
+                }
+        }
         loadDirectory("")
+        viewModelScope.launch {
+            getSharesUseCase(path = null, activeOnly = false)
+        }
     }
 
     fun loadDirectory(
@@ -326,17 +359,8 @@ class FilesViewModel(
                 )
             ).onSuccess { created ->
                 _uiState.update { state ->
-                    val updatedEntries = state.entries.map { entry ->
-                        if (entry.path == selected.path) {
-                            entry.copy(activeShareCount = entry.activeShareCount + 1)
-                        } else {
-                            entry
-                        }
-                    }
                     state.copy(
-                        entries = updatedEntries,
                         lastCreatedShare = created,
-                        selectedItemShares = listOf(created) + state.selectedItemShares,
                         createShareForm = CreateShareFormState(),
                     )
                 }
@@ -357,16 +381,7 @@ class FilesViewModel(
                     expiresInSeconds = ExpiryPreset.SEVEN_DAYS.seconds,
                 )
             ).onSuccess { created ->
-                _uiState.update { state ->
-                    val updatedEntries = state.entries.map { entry ->
-                        if (entry.path == item.path) {
-                            entry.copy(activeShareCount = entry.activeShareCount + 1)
-                        } else {
-                            entry
-                        }
-                    }
-                    state.copy(entries = updatedEntries, lastCreatedShare = created)
-                }
+                _uiState.update { it.copy(lastCreatedShare = created) }
                 val outcome = platformActions.shareLink(created.publicUrl, created.targetName)
                 outcome.toMessageTypeOrNull()?.let { msgType ->
                     _events.emit(FilesEvent.ShowMessage(msgType))
