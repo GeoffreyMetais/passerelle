@@ -60,9 +60,9 @@ The project MUST strictly follow **Clean Architecture** principles with a unidir
 
 - **Minimum tests, focus on a few meaningful tests**:
   - Avoid redundant or trivial tests. Write concise, high-value tests that verify core invariants, security boundaries, and critical behaviors.
-- **TDD Cycle (Red → Green → Refactor)**:
-  1. **RED**: Write a failing test expressing the expected behavior (or reproducing a bug before fixing it).
-  2. **GREEN**: Write the minimum production code needed to make the test pass.
+- **TDD Cycle (Red → Green → Refactor — Strictly Enforced)**:
+  1. **RED**: Write a failing test expressing the expected behavior (or reproducing a bug before fixing it), then **run the test command and observe the failure** before creating or modifying any production code. Never write test and production code back-to-back without executing the RED check.
+  2. **GREEN**: Write the minimum production code needed to make the test pass, then re-run the test command to confirm it passes.
   3. **REFACTOR**: Clean up duplication, enforce SRP and Clean Architecture boundaries, and run linters/checks (`cargo clippy -- -D warnings`, `cargo fmt --check`, `./gradlew check`) while keeping all tests green.
 
 ### Specific Test Rules
@@ -97,3 +97,19 @@ Before working on a technical area, consult the dedicated skills installed in th
 ## 6. Shared API Contract
 
 Any endpoint or JSON payload change between `backend/` and `client/` must update and adhere to [docs/API_CONTRACT.md](file:///home/antigravity/GeoffreyMetais/passerelle/docs/API_CONTRACT.md).
+
+---
+
+## 7. Subagent Delegation Protocol
+
+When delegating implementation work to a subagent (e.g., Flash or any other model), the delegating agent MUST explicitly pass the relevant constraints in the subagent's prompt and verify compliance upon completion:
+
+1. **Mandatory Prompt Checklist**:
+   - Reference `AGENTS.md` and restate the non-negotiable guardrails for the task: English-only comments/docs, Clean Architecture & SRP boundaries, surgical changes, and strict **RED → GREEN → REFACTOR** TDD.
+   - Specify the exact target test command(s) and build/linter command(s) to execute.
+2. **Mandatory Proof of TDD in Subagent Report**:
+   - **RED**: The subagent MUST write the test first, run the test command **before** writing/editing production code, and include the command + observed failure summary in its final report.
+   - **GREEN / REFACTOR**: The subagent MUST then implement the minimal fix, refactor if needed, and report the passing test/build commands and results.
+   - **Changed files**: List all created/modified files.
+3. **Parent Verification**:
+   - Before reporting back to the user, the parent agent MUST inspect the diff (`git status` / file review) and verify that the subagent actually executed and reported both **RED** and **GREEN** phases. If RED was skipped or checks were omitted, flag it explicitly or have the subagent correct it before finishing.
