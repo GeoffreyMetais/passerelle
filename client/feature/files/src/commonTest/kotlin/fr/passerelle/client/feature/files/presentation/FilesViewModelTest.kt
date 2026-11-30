@@ -44,6 +44,7 @@ private class FakeFileRepositoryForVm : FileRepository {
     val dir = FileItem("Photos", "Photos", true, null, SAMPLE_DATE, null, false, 1)
     val file = FileItem("plage.jpg", "Photos/plage.jpg", false, 1024L, SAMPLE_DATE, "image/jpeg", true, 0)
     var lastPath: String = ""
+    var browseCallCount: Int = 0
     var lastSortBy: SortOption = SortOption.NAME
     var lastSortOrder: SortDirection = SortDirection.ASC
     var lastShowHidden: Boolean = false
@@ -54,6 +55,7 @@ private class FakeFileRepositoryForVm : FileRepository {
         sortOrder: SortDirection,
         showHidden: Boolean,
     ): Resource<DirectoryContent> {
+        browseCallCount += 1
         lastPath = path
         lastSortBy = sortBy
         lastSortOrder = sortOrder
@@ -382,6 +384,85 @@ class FilesViewModelTest {
         assertTrue(viewModel.uiState.value.selectedItemShares.isEmpty())
         assertEquals(0, viewModel.uiState.value.entries.first { it.path == fileRepo.file.path }.activeShareCount)
         assertEquals(0, viewModel.uiState.value.selectedItem?.activeShareCount)
+    }
+
+    @Test
+    fun `navigateUp at root returns false and does not reload`() = runTest {
+        val initialCalls = fileRepo.browseCallCount
+        assertEquals("", viewModel.uiState.value.currentPath)
+        assertEquals(0, viewModel.uiState.value.backDepth)
+        assertFalse(viewModel.uiState.value.canHandleBack)
+
+        val handled = viewModel.navigateUp()
+
+        assertFalse(handled)
+        assertEquals(initialCalls, fileRepo.browseCallCount)
+    }
+
+    @Test
+    fun `navigateUp from nested folder navigates to parent step-by-step and updates backDepth`() = runTest {
+        viewModel.loadDirectory("Photos/2025")
+        assertEquals("Photos/2025", viewModel.uiState.value.currentPath)
+        assertEquals(2, viewModel.uiState.value.backDepth)
+        assertTrue(viewModel.uiState.value.canHandleBack)
+
+        assertTrue(viewModel.navigateUp())
+        assertEquals("Photos", viewModel.uiState.value.currentPath)
+        assertEquals(1, viewModel.uiState.value.backDepth)
+        assertTrue(viewModel.uiState.value.canHandleBack)
+
+        assertTrue(viewModel.navigateUp())
+        assertEquals("", viewModel.uiState.value.currentPath)
+        assertEquals(0, viewModel.uiState.value.backDepth)
+        assertFalse(viewModel.uiState.value.canHandleBack)
+
+        assertFalse(viewModel.navigateUp())
+    }
+
+    @Test
+    fun `navigateUp when search is active clears search first without leaving current folder`() = runTest {
+        viewModel.loadDirectory("Photos")
+        viewModel.onSearchQueryChanged("plage")
+        assertTrue(viewModel.uiState.value.isSearchActive)
+        assertEquals(2, viewModel.uiState.value.backDepth)
+
+        assertTrue(viewModel.navigateUp())
+
+        assertFalse(viewModel.uiState.value.isSearchActive)
+        assertEquals("", viewModel.uiState.value.searchQuery)
+        assertEquals("Photos", viewModel.uiState.value.currentPath)
+        assertEquals(1, viewModel.uiState.value.backDepth)
+    }
+
+    @Test
+    fun `navigateUp when QR modal is open dismisses QR modal first without leaving current folder`() = runTest {
+        viewModel.loadDirectory("Photos")
+        val share = ShareLink(
+            id = "s-1",
+            slug = "plage",
+            publicUrl = "https://s.domaine.fr/plage",
+            directDownloadUrl = "https://s.domaine.fr/d/plage",
+            targetName = "plage.jpg",
+            relativePath = "Photos/plage.jpg",
+            isDirectory = false,
+            hasPassword = false,
+            expiresAt = null,
+            maxDownloads = null,
+            downloadCount = 0,
+            isRevoked = false,
+            isActive = true,
+            createdAt = SAMPLE_DATE,
+            lastAccessedAt = null,
+        )
+        viewModel.openQrModal(share)
+        assertNotNull(viewModel.uiState.value.qrSvgForModal)
+        assertEquals(2, viewModel.uiState.value.backDepth)
+
+        assertTrue(viewModel.navigateUp())
+
+        assertNull(viewModel.uiState.value.qrSvgForModal)
+        assertEquals("Photos", viewModel.uiState.value.currentPath)
+        assertEquals(1, viewModel.uiState.value.backDepth)
     }
 }
 

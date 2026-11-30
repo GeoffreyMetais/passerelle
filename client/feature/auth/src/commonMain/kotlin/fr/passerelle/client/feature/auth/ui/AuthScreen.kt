@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -45,7 +46,11 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.platform.LocalAutofillManager
+import androidx.compose.ui.semantics.contentType
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -111,6 +116,14 @@ fun AuthScreenContent(
     onSubmit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val autofillManager = LocalAutofillManager.current
+    val submitForm = {
+        if (uiState.username.isNotBlank() && uiState.password.isNotEmpty()) {
+            autofillManager?.commit()
+        }
+        onSubmit()
+    }
+
     Surface(
         modifier = modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.surface,
@@ -141,7 +154,7 @@ fun AuthScreenContent(
                                 (event.key == Key.Enter || event.key == Key.NumPadEnter) &&
                                 !uiState.isLoading
                             ) {
-                                onSubmit()
+                                submitForm()
                                 true
                             } else {
                                 false
@@ -178,6 +191,8 @@ fun AuthScreenContent(
                             enabled = !uiState.isLoading,
                             shape = MaterialTheme.shapes.small,
                             keyboardOptions = KeyboardOptions(
+                                capitalization = KeyboardCapitalization.None,
+                                autoCorrectEnabled = false,
                                 keyboardType = KeyboardType.Uri,
                                 imeAction = ImeAction.Next,
                             ),
@@ -196,10 +211,14 @@ fun AuthScreenContent(
                         enabled = !uiState.isLoading,
                         shape = MaterialTheme.shapes.small,
                         keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
                             keyboardType = KeyboardType.Text,
                             imeAction = ImeAction.Next,
                         ),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentType = ContentType.Username },
                     )
 
                     OutlinedTextField(
@@ -238,11 +257,15 @@ fun AuthScreenContent(
                         enabled = !uiState.isLoading,
                         shape = MaterialTheme.shapes.small,
                         keyboardOptions = KeyboardOptions(
+                            capitalization = KeyboardCapitalization.None,
+                            autoCorrectEnabled = false,
                             keyboardType = KeyboardType.Password,
                             imeAction = ImeAction.Done,
                         ),
-                        keyboardActions = KeyboardActions(onDone = { onSubmit() }),
-                        modifier = Modifier.fillMaxWidth(),
+                        keyboardActions = KeyboardActions(onDone = { submitForm() }),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .semantics { contentType = ContentType.Password },
                     )
 
                     uiState.error?.let { uiError ->
@@ -263,7 +286,7 @@ fun AuthScreenContent(
                     Spacer(modifier = Modifier.height(Spacing.xs))
 
                     Button(
-                        onClick = onSubmit,
+                        onClick = submitForm,
                         enabled = !uiState.isLoading,
                         shape = CircleShape,
                         modifier = Modifier
