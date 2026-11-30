@@ -480,4 +480,77 @@ class CoreDataRepositoriesTest {
         assertTrue(capturedUrls.any { it == "POST https://partage.exemple.fr/passerelle-api/api/v1/auth/refresh" })
         assertTrue(capturedUrls.any { it == "POST https://partage.exemple.fr/passerelle-api/api/v1/shares" })
     }
+
+    @Test
+    fun `re-login after expired session clears cached bearer tokens so subsequent requests succeed`() = runTest {
+        val observedBrowseAuthHeaders = mutableListOf<String?>()
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            val authHeader = request.headers[HttpHeaders.Authorization]
+            when {
+                path == "/api/v1/files" && authHeader == "Bearer fresh_acc" -> {
+                    observedBrowseAuthHeaders += authHeader
+                    respond(
+                        content = """{"currentPath":"","parentPath":null,"breadcrumbs":[],"entries":[]}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+                path == "/api/v1/files" -> {
+                    observedBrowseAuthHeaders += authHeader
+                    respond(
+                        content = """{"code":"UNAUTHORIZED","message":"Invalid token"}""",
+                        status = HttpStatusCode.Unauthorized,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+                path == "/api/v1/auth/refresh" -> respond(
+                    content = """{"code":"UNAUTHORIZED","message":"Refresh token revoked"}""",
+                    status = HttpStatusCode.Unauthorized,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                path == "/api/v1/auth/login" -> respond(
+                    content = """
+                        {
+                          "accessToken": "fresh_acc",
+                          "refreshToken": "fresh_ref",
+                          "expiresInSeconds": 900,
+                          "publicBaseUrl": "https://s.domaine.fr"
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                else -> respond("not found: $path", HttpStatusCode.NotFound)
+            }
+        }
+
+        val sessionStore = InMemorySessionStore(
+            StoredSession(
+                accessToken = "stale_acc",
+                refreshToken = "stale_ref",
+                publicBaseUrl = "https://s.domaine.fr",
+            )
+        )
+        val urlProvider = FixedServerUrlProvider("https://s.domaine.fr")
+        val client = createPasserelleHttpClient(engine, urlProvider, sessionStore)
+        val authRepo = AuthRepositoryImpl(client, urlProvider, sessionStore)
+        val fileRepo = FileRepositoryImpl(client, urlProvider)
+
+        // 1. Stale session fails browse + refresh and is cleared
+        val staleBrowse = fileRepo.browse("", SortOption.NAME, SortDirection.ASC)
+        assertIs<Resource.Error>(staleBrowse)
+        assertNull(sessionStore.current())
+
+        // 2. User logs in again with valid credentials
+        val loginRes = authRepo.login("https://s.domaine.fr", "admin", "secret", "Android")
+        assertIs<Resource.Success<*>>(loginRes)
+        assertEquals("fresh_acc", sessionStore.current()?.accessToken)
+
+        // 3. Subsequent browse MUST use fresh_acc, not the stale cached token from step 1
+        val freshBrowse = fileRepo.browse("", SortOption.NAME, SortDirection.ASC)
+        assertIs<Resource.Success<*>>(freshBrowse)
+        assertEquals("fresh_acc", sessionStore.current()?.accessToken)
+        assertEquals("Bearer fresh_acc", observedBrowseAuthHeaders.last())
+    }
 }

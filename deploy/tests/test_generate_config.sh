@@ -91,4 +91,22 @@ grep -q "location /passerelle/ {" "${NGINX_SUB}"
 grep -Fq 'location ~ ^/passerelle/(.+\.wasm)$ {' "${NGINX_SUB}"
 grep -q "alias /usr/share/nginx/html/;" "${NGINX_SUB}"
 
+# 7. Generated files must remain world-readable for nginx workers even under a restrictive umask,
+# and Dockerfile.web must normalize permissions on copied static assets.
+OUT_UMASK="${TMP_DIR}/umask.json"
+NGINX_UMASK="${TMP_DIR}/umask.conf"
+(umask 077 && API_BASE_URL="https://s.domaine.fr" OUTPUT_PATH="${OUT_UMASK}" NGINX_CONF_OUT="${NGINX_UMASK}" "${TARGET_SCRIPT}")
+for generated in "${OUT_UMASK}" "${NGINX_UMASK}"; do
+    mode="$(stat -c '%a' "${generated}")"
+    if [[ "${mode}" != "644" ]]; then
+        echo "FAIL: expected mode 644 for ${generated} under umask 077, got ${mode}" >&2
+        exit 1
+    fi
+done
+
+if ! grep -Fq "chmod -R a+rX /usr/share/nginx/html" "${DEPLOY_DIR}/Dockerfile.web"; then
+    echo "FAIL: deploy/Dockerfile.web must normalize permissions on /usr/share/nginx/html with 'chmod -R a+rX /usr/share/nginx/html'" >&2
+    exit 1
+fi
+
 echo "PASS: all 40-generate-config.sh tests succeeded"

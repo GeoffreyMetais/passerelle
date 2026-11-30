@@ -105,6 +105,9 @@ JWT_SECRET=generate-with-openssl-rand-hex-32
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 ```
 
+> [!TIP]
+> To build the Docker images on one machine and deploy them to another server over SSH without a registry, see [docs/REMOTE_DEPLOYMENT.md](docs/REMOTE_DEPLOYMENT.md).
+
 Check the health of both services:
 
 ```bash
