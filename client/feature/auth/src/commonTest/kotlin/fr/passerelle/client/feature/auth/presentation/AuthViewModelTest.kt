@@ -30,6 +30,7 @@ private class FakeAuthRepositoryForVm : AuthRepository {
     var result: Resource<AuthSession> = Resource.Success(
         AuthSession("acc", "ref", 900, "https://s.domaine.fr")
     )
+    var lastLoginServerUrl: String? = null
     var lastLoginUsername: String? = null
 
     override fun observeIsAuthenticated(): Flow<Boolean> = MutableStateFlow(false)
@@ -39,6 +40,7 @@ private class FakeAuthRepositoryForVm : AuthRepository {
         password: String,
         deviceName: String,
     ): Resource<AuthSession> {
+        lastLoginServerUrl = serverUrl
         lastLoginUsername = username
         return result
     }
@@ -108,6 +110,20 @@ class AuthViewModelTest {
             assertFalse(viewModel.uiState.value.isLoading)
             assertNull(viewModel.uiState.value.error)
             assertEquals("admin", authRepo.lastLoginUsername)
+        }
+    }
+
+    @Test
+    fun `submit normalizes domain-only serverUrl with https prefix`() = runTest {
+        viewModel.onServerUrlChanged("passerelle.example.com")
+        viewModel.onUsernameChanged("admin")
+        viewModel.onPasswordChanged("secret")
+
+        viewModel.events.test {
+            viewModel.submit()
+            assertEquals(AuthEvent.LoginSucceeded, awaitItem())
+            assertEquals("https://passerelle.example.com", viewModel.uiState.value.serverUrl)
+            assertEquals("https://passerelle.example.com", authRepo.lastLoginServerUrl)
         }
     }
 

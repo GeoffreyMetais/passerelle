@@ -49,9 +49,50 @@ class AuthUseCasesTest {
     }
 
     @Test
+    fun `login prepends https when server url starts directly with domain`() = runTest {
+        val result = loginUseCase(
+            serverUrl = " s.domaine.fr/ ",
+            username = "admin",
+            password = "secret",
+            deviceName = "Android",
+        )
+
+        assertIs<Resource.Success<*>>(result)
+        assertEquals("https://s.domaine.fr", authRepository.lastLoginCall?.serverUrl)
+    }
+
+    @Test
+    fun `login preserves explicit http scheme and port`() = runTest {
+        val result = loginUseCase(
+            serverUrl = "http://localhost:8080/",
+            username = "admin",
+            password = "secret",
+            deviceName = "Android",
+        )
+
+        assertIs<Resource.Success<*>>(result)
+        assertEquals("http://localhost:8080", authRepository.lastLoginCall?.serverUrl)
+    }
+
+    @Test
     fun `login rejects invalid scheme server url`() = runTest {
         val result = loginUseCase(
             serverUrl = "ftp://s.domaine.fr",
+            username = "admin",
+            password = "secret",
+            deviceName = "Android",
+        )
+
+        val error = assertIs<Resource.Error>(result)
+        val validation = assertIs<AppError.ValidationError>(error.error)
+        assertEquals("serverUrl", validation.field)
+        assertNull(authRepository.lastLoginCall)
+    }
+
+    @Test
+    fun `login rejects server url with empty host`() = runTest {
+        val result = loginUseCase(
+            serverUrl = "https://",
             username = "admin",
             password = "secret",
             deviceName = "Android",
