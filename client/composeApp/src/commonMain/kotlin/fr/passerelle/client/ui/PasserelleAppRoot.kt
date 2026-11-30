@@ -32,6 +32,7 @@ import androidx.window.core.layout.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -102,7 +103,8 @@ fun PasserelleAppRoot() {
     val observeAuthStateUseCase: ObserveAuthStateUseCase = koinInject()
     val logoutUseCase: LogoutUseCase = koinInject()
     val platformActions: PlatformActions = koinInject()
-    val isAuthenticated by observeAuthStateUseCase().collectAsStateWithLifecycle(initialValue = false)
+    val authStateFlow = remember(observeAuthStateUseCase) { observeAuthStateUseCase() }
+    val isAuthenticated by authStateFlow.collectAsStateWithLifecycle(initialValue = false)
     val coroutineScope = rememberCoroutineScope()
     val isRailLayout = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass != WindowWidthSizeClass.COMPACT
 

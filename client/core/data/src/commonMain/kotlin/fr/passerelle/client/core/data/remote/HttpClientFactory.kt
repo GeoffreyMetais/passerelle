@@ -13,6 +13,7 @@ import io.ktor.client.call.body
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.plugins.ClientRequestException
 import io.ktor.client.plugins.HttpRequestTimeoutException
+import io.ktor.client.plugins.HttpResponseValidator
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.ResponseException
 import io.ktor.client.plugins.ServerResponseException
@@ -26,6 +27,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.encodedPath
@@ -39,6 +41,19 @@ internal val PasserelleJson = Json {
     encodeDefaults = true
 }
 
+private fun isProtectedApiPath(encodedPath: String): Boolean =
+    !encodedPath.endsWith("/api/v1/auth/login") &&
+        !encodedPath.endsWith("/api/v1/auth/refresh") &&
+        !encodedPath.endsWith("/health")
+
+private fun invalidateSession(
+    sessionStore: SessionStore,
+    client: HttpClient,
+) {
+    sessionStore.clear()
+    client.clearCachedBearerTokens()
+}
+
 internal expect fun createDefaultHttpClientEngine(): HttpClientEngine
 
 internal fun createPasserelleHttpClient(
@@ -47,6 +62,7 @@ internal fun createPasserelleHttpClient(
     sessionStore: SessionStore,
 ): HttpClient = HttpClient(engine) {
     expectSuccess = true
+    var transientRefreshFailedAccessToken: String? = null
 
     install(ContentNegotiation) {
         json(PasserelleJson)
@@ -58,6 +74,26 @@ internal fun createPasserelleHttpClient(
         socketTimeoutMillis = 30_000
     }
 
+    HttpResponseValidator {
+        handleResponseExceptionWithRequest { cause, request ->
+            if (
+                cause is ClientRequestException &&
+                cause.response.status == HttpStatusCode.Unauthorized &&
+                isProtectedApiPath(request.url.encodedPath)
+            ) {
+                val requestAccessToken = request.headers[HttpHeaders.Authorization]
+                    ?.removePrefix("Bearer ")
+                    ?.trim()
+                val failedTransiently = requestAccessToken != null &&
+                    requestAccessToken == transientRefreshFailedAccessToken
+                if (!failedTransiently) {
+                    transientRefreshFailedAccessToken = null
+                    invalidateSession(sessionStore, cause.response.call.client)
+                }
+            }
+        }
+    }
+
     install(Auth) {
         bearer {
             loadTokens {
@@ -67,11 +103,19 @@ internal fun createPasserelleHttpClient(
             }
 
             refreshTokens {
-                val refreshToken = sessionStore.current()?.refreshToken
-                    ?: oldTokens?.refreshToken
-                    ?: return@refreshTokens null
+                val currentAccessToken = sessionStore.current()?.accessToken ?: oldTokens?.accessToken
+                val refreshToken = (sessionStore.current()?.refreshToken ?: oldTokens?.refreshToken)
+                    ?.takeIf { it.isNotBlank() }
+                if (refreshToken == null) {
+                    transientRefreshFailedAccessToken = null
+                    invalidateSession(sessionStore, client)
+                    return@refreshTokens null
+                }
                 val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
-                if (baseUrl.isEmpty()) return@refreshTokens null
+                if (baseUrl.isEmpty()) {
+                    transientRefreshFailedAccessToken = currentAccessToken
+                    return@refreshTokens null
+                }
 
                 try {
                     val refreshed = client.post("$baseUrl/api/v1/auth/refresh") {
@@ -80,6 +124,7 @@ internal fun createPasserelleHttpClient(
                         setBody(RefreshRequestDto(refreshToken = refreshToken))
                     }.body<AuthSessionDto>()
 
+                    transientRefreshFailedAccessToken = null
                     sessionStore.save(
                         StoredSession(
                             accessToken = refreshed.accessToken,
@@ -88,22 +133,28 @@ internal fun createPasserelleHttpClient(
                         )
                     )
                     BearerTokens(refreshed.accessToken, refreshed.refreshToken)
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (e: ClientRequestException) {
-                    if (e.response.status == HttpStatusCode.Unauthorized) {
-                        sessionStore.clear()
-                        client.clearCachedBearerTokens()
+                    when (e.response.status) {
+                        HttpStatusCode.Unauthorized,
+                        HttpStatusCode.Forbidden,
+                        HttpStatusCode.BadRequest,
+                        -> {
+                            transientRefreshFailedAccessToken = null
+                            invalidateSession(sessionStore, client)
+                        }
+                        else -> transientRefreshFailedAccessToken = currentAccessToken
                     }
                     null
                 } catch (_: Throwable) {
+                    transientRefreshFailedAccessToken = currentAccessToken
                     null
                 }
             }
 
             sendWithoutRequest { request ->
-                val path = request.url.encodedPath
-                !path.endsWith("/api/v1/auth/login") &&
-                    !path.endsWith("/api/v1/auth/refresh") &&
-                    !path.endsWith("/health")
+                isProtectedApiPath(request.url.encodedPath)
             }
         }
     }

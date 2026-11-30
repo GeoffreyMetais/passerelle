@@ -553,4 +553,133 @@ class CoreDataRepositoriesTest {
         assertEquals("fresh_acc", sessionStore.current()?.accessToken)
         assertEquals("Bearer fresh_acc", observedBrowseAuthHeaders.last())
     }
+
+    @Test
+    fun `protected 401 clears session even when WWW-Authenticate bypasses bearer refresh`() = runTest {
+        val engine = MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/api/v1/files" -> respond(
+                    content = """{"code":"UNAUTHORIZED","message":"Invalid token"}""",
+                    status = HttpStatusCode.Unauthorized,
+                    headers = headersOf(
+                        HttpHeaders.ContentType to listOf(ContentType.Application.Json.toString()),
+                        HttpHeaders.WWWAuthenticate to listOf("""Basic realm="proxy""""),
+                    ),
+                )
+                else -> respond("not found", HttpStatusCode.NotFound)
+            }
+        }
+        val sessionStore = InMemorySessionStore(
+            StoredSession("invalid_acc", "invalid_ref", "https://s.domaine.fr")
+        )
+        val urlProvider = FixedServerUrlProvider()
+        val fileRepo = FileRepositoryImpl(
+            createPasserelleHttpClient(engine, urlProvider, sessionStore),
+            urlProvider,
+        )
+
+        val result = fileRepo.browse()
+
+        assertIs<Resource.Error>(result)
+        assertNull(sessionStore.current())
+    }
+
+    @Test
+    fun `protected 401 clears session when retried request after refresh remains unauthorized`() = runTest {
+        val engine = MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/api/v1/files" -> respond(
+                    content = """{"code":"UNAUTHORIZED","message":"Invalid token"}""",
+                    status = HttpStatusCode.Unauthorized,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                "/api/v1/auth/refresh" -> respond(
+                    content = """
+                        {
+                          "accessToken": "still_rejected_token",
+                          "refreshToken": "new_refresh",
+                          "expiresInSeconds": 900,
+                          "publicBaseUrl": "https://s.domaine.fr"
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                else -> respond("not found", HttpStatusCode.NotFound)
+            }
+        }
+        val sessionStore = InMemorySessionStore(
+            StoredSession("stale_acc", "old_ref", "https://s.domaine.fr")
+        )
+        val urlProvider = FixedServerUrlProvider()
+        val fileRepo = FileRepositoryImpl(
+            createPasserelleHttpClient(engine, urlProvider, sessionStore),
+            urlProvider,
+        )
+
+        val result = fileRepo.browse()
+
+        assertIs<Resource.Error>(result)
+        assertNull(sessionStore.current())
+    }
+
+    @Test
+    fun `protected 401 with blank refresh token clears stored session`() = runTest {
+        val engine = MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/api/v1/files" -> respond(
+                    content = """{"code":"TOKEN_EXPIRED","message":"Expired"}""",
+                    status = HttpStatusCode.Unauthorized,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                else -> respond("not found", HttpStatusCode.NotFound)
+            }
+        }
+        val sessionStore = InMemorySessionStore(
+            StoredSession("expired_acc", "", "https://s.domaine.fr")
+        )
+        val urlProvider = FixedServerUrlProvider()
+        val fileRepo = FileRepositoryImpl(
+            createPasserelleHttpClient(engine, urlProvider, sessionStore),
+            urlProvider,
+        )
+
+        val result = fileRepo.browse()
+
+        assertIs<Resource.Error>(result)
+        assertNull(sessionStore.current())
+    }
+
+    @Test
+    fun `transient 503 during token refresh preserves stored session`() = runTest {
+        val engine = MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/api/v1/files" -> respond(
+                    content = """{"code":"TOKEN_EXPIRED","message":"Expired"}""",
+                    status = HttpStatusCode.Unauthorized,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                "/api/v1/auth/refresh" -> respond(
+                    content = """{"code":"INTERNAL_ERROR","message":"Restarting"}""",
+                    status = HttpStatusCode.ServiceUnavailable,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                else -> respond("not found", HttpStatusCode.NotFound)
+            }
+        }
+        val sessionStore = InMemorySessionStore(
+            StoredSession("expired_acc", "valid_ref", "https://s.domaine.fr")
+        )
+        val urlProvider = FixedServerUrlProvider()
+        val fileRepo = FileRepositoryImpl(
+            createPasserelleHttpClient(engine, urlProvider, sessionStore),
+            urlProvider,
+        )
+
+        val result = fileRepo.browse()
+
+        assertIs<Resource.Error>(result)
+        assertNotNull(sessionStore.current())
+        assertEquals("valid_ref", sessionStore.current()?.refreshToken)
+    }
 }
