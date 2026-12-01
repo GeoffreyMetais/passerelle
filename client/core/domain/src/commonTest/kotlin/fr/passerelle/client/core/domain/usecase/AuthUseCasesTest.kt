@@ -124,4 +124,13 @@ class AuthUseCasesTest {
             assertFalse(awaitItem())
         }
     }
+
+    @Test
+    fun `observe auth state exposes synchronous StateFlow value when already authenticated`() {
+        authRepository.setAuthenticated(true)
+
+        val stateFlow: kotlinx.coroutines.flow.StateFlow<Boolean> = observeAuthStateUseCase()
+
+        assertTrue(stateFlow.value)
+    }
 }

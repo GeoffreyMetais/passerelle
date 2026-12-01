@@ -14,6 +14,7 @@ import fr.passerelle.client.core.domain.repository.AuthRepository
 import fr.passerelle.client.core.domain.repository.FileRepository
 import fr.passerelle.client.core.domain.repository.ShareRepository
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 
 class LoginUseCase(
     private val authRepository: AuthRepository,
@@ -74,7 +75,13 @@ class LogoutUseCase(
 class ObserveAuthStateUseCase(
     private val authRepository: AuthRepository,
 ) {
-    operator fun invoke(): Flow<Boolean> = authRepository.observeIsAuthenticated()
+    operator fun invoke(): StateFlow<Boolean> = authRepository.observeIsAuthenticated()
+}
+
+class GetCachedRootDirectoryUseCase(
+    private val fileRepository: FileRepository,
+) {
+    operator fun invoke(): DirectoryContent? = fileRepository.getCachedRootDirectory()
 }
 
 class BrowseDirectoryUseCase(

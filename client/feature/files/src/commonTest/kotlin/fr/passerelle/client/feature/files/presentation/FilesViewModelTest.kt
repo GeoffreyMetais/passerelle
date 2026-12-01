@@ -25,6 +25,7 @@ import fr.passerelle.client.core.platform.ShareOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
@@ -463,6 +464,112 @@ class FilesViewModelTest {
         assertNull(viewModel.uiState.value.qrSvgForModal)
         assertEquals("Photos", viewModel.uiState.value.currentPath)
         assertEquals(1, viewModel.uiState.value.backDepth)
+    }
+
+    @Test
+    fun `cached root directory renders immediately while fresh listing loads in background`() = runTest {
+        val cachedItem = FileItem("CachedDoc.pdf", "CachedDoc.pdf", false, 512L, SAMPLE_DATE, "application/pdf", false, 0)
+        val freshItem = FileItem("FreshDoc.pdf", "FreshDoc.pdf", false, 1024L, SAMPLE_DATE, "application/pdf", false, 0)
+        val networkGate = kotlinx.coroutines.CompletableDeferred<Resource<DirectoryContent>>()
+        val cachedRepo = object : FileRepository {
+            override fun getCachedRootDirectory(): DirectoryContent = DirectoryContent(
+                currentPath = "",
+                parentPath = null,
+                breadcrumbs = listOf(Breadcrumb("Racine", "")),
+                entries = listOf(cachedItem),
+            )
+            override suspend fun browse(
+                path: String,
+                sortBy: SortOption,
+                sortOrder: SortDirection,
+                showHidden: Boolean,
+            ): Resource<DirectoryContent> = networkGate.await()
+            override suspend fun search(query: String, path: String, showHidden: Boolean): Resource<List<FileItem>> =
+                Resource.Success(emptyList())
+            override suspend fun getThumbnail(path: String): Resource<ByteArray> = Resource.Error(AppError.NotFound)
+            override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> =
+                Resource.Success("")
+        }
+
+        val swrVm = FilesViewModel(
+            browseDirectoryUseCase = BrowseDirectoryUseCase(cachedRepo),
+            searchFilesUseCase = SearchFilesUseCase(cachedRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = cachedRepo,
+            platformActions = platform,
+            getCachedRootDirectoryUseCase = fr.passerelle.client.core.domain.usecase.GetCachedRootDirectoryUseCase(cachedRepo),
+        )
+
+        // Immediately visible from cache without blocking loading state
+        assertEquals(listOf("CachedDoc.pdf"), swrVm.uiState.value.entries.map { it.name })
+        assertFalse(swrVm.uiState.value.isLoading)
+
+        // Fresh network response replaces cached entries seamlessly
+        networkGate.complete(
+            Resource.Success(
+                DirectoryContent(
+                    currentPath = "",
+                    parentPath = null,
+                    breadcrumbs = listOf(Breadcrumb("Racine", "")),
+                    entries = listOf(freshItem),
+                )
+            )
+        )
+        assertEquals(listOf("FreshDoc.pdf"), swrVm.uiState.value.entries.map { it.name })
+        assertFalse(swrVm.uiState.value.isLoading)
+    }
+
+    @Test
+    fun `thumbnail prefetch limits concurrent requests to at most 4`() = runTest {
+        var inFlight = 0
+        var maxInFlight = 0
+        val entries = (1..10).map { idx ->
+            FileItem("img_$idx.jpg", "img_$idx.jpg", false, 1024L, SAMPLE_DATE, "image/jpeg", true, 0)
+        }
+        val throttledRepo = object : FileRepository {
+            override suspend fun browse(
+                path: String,
+                sortBy: SortOption,
+                sortOrder: SortDirection,
+                showHidden: Boolean,
+            ): Resource<DirectoryContent> = Resource.Success(
+                DirectoryContent(
+                    currentPath = path,
+                    parentPath = null,
+                    breadcrumbs = listOf(Breadcrumb("Racine", "")),
+                    entries = entries,
+                )
+            )
+            override suspend fun search(query: String, path: String, showHidden: Boolean): Resource<List<FileItem>> =
+                Resource.Success(emptyList())
+            override suspend fun getThumbnail(path: String): Resource<ByteArray> {
+                inFlight += 1
+                if (inFlight > maxInFlight) maxInFlight = inFlight
+                kotlinx.coroutines.delay(50)
+                inFlight -= 1
+                return Resource.Success(byteArrayOf(1, 2, 3))
+            }
+            override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> =
+                Resource.Success("")
+        }
+
+        val vm = FilesViewModel(
+            browseDirectoryUseCase = BrowseDirectoryUseCase(throttledRepo),
+            searchFilesUseCase = SearchFilesUseCase(throttledRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = throttledRepo,
+            platformActions = platform,
+        )
+
+        advanceUntilIdle()
+        assertEquals(10, vm.uiState.value.thumbnails.size)
+        assertTrue(maxInFlight <= 4, "Expected at most 4 concurrent thumbnail fetches, observed $maxInFlight")
     }
 }
 
