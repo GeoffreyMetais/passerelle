@@ -40,9 +40,10 @@ class FilesViewModel(
     private val getShareQrSvgUseCase: GetShareQrSvgUseCase,
     private val fileRepository: FileRepository,
     private val platformActions: PlatformActions,
+    initialPath: String = "",
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(FilesUiState())
+    private val _uiState = MutableStateFlow(FilesUiState(currentPath = initialPath))
     val uiState: StateFlow<FilesUiState> = _uiState.asStateFlow()
 
     private val _events = MutableSharedFlow<FilesEvent>(replay = 0, extraBufferCapacity = 16)
@@ -82,7 +83,7 @@ class FilesViewModel(
                     }
                 }
         }
-        loadDirectory("")
+        loadDirectory(initialPath)
         viewModelScope.launch {
             getSharesUseCase(path = null, activeOnly = false)
         }
@@ -140,7 +141,7 @@ class FilesViewModel(
         }
     }
 
-    fun navigateUp(): Boolean {
+    fun dismissLocalBackOverlay(): Boolean {
         val state = _uiState.value
         if (state.qrSvgForModal != null) {
             dismissQrModal()
@@ -150,6 +151,12 @@ class FilesViewModel(
             onClearSearch()
             return true
         }
+        return false
+    }
+
+    fun navigateUp(): Boolean {
+        if (dismissLocalBackOverlay()) return true
+        val state = _uiState.value
         val parent = resolveParentPath(
             currentPath = state.currentPath,
             parentPath = state.parentPath,

@@ -1,9 +1,5 @@
 package fr.passerelle.client.ui
 
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -58,6 +54,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import fr.passerelle.client.core.designsystem.component.PasserelleBrandMark
 import fr.passerelle.client.core.designsystem.component.PasserelleReadOnlyPill
 import fr.passerelle.client.core.designsystem.component.PlatformNavBackHandler
@@ -87,11 +84,12 @@ import kotlinx.serialization.Serializable
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
+import org.koin.core.parameter.parametersOf
 
 @Serializable
 sealed interface AppDestination {
     @Serializable
-    data object Files : AppDestination
+    data class Files(val path: String = "") : AppDestination
 
     @Serializable
     data object Shares : AppDestination
@@ -142,7 +140,7 @@ fun PasserelleAppRoot() {
                         if (event.type == KeyEventType.KeyDown && (event.isCtrlPressed || event.isMetaPressed)) {
                             when (event.key) {
                                 Key.One -> {
-                                    navigateTo(AppDestination.Files)
+                                    navigateTo(AppDestination.Files())
                                     true
                                 }
                                 Key.Two -> {
@@ -163,7 +161,7 @@ fun PasserelleAppRoot() {
                 navigationSuiteItems = {
                     item(
                         selected = isFilesSelected,
-                        onClick = { navigateTo(AppDestination.Files) },
+                        onClick = { navigateTo(AppDestination.Files()) },
                         icon = { Icon(Icons.Default.Folder, contentDescription = null) },
                         label = {
                             Text(
@@ -266,17 +264,31 @@ fun PasserelleAppRoot() {
                         ) {
                             NavHost(
                                 navController = navController,
-                                startDestination = AppDestination.Files,
-                                enterTransition = { fadeIn() },
-                                exitTransition = { fadeOut() },
-                                popEnterTransition = { fadeIn() + scaleIn(initialScale = 0.96f) },
-                                popExitTransition = { fadeOut() + scaleOut(targetScale = 0.92f) },
+                                startDestination = AppDestination.Files(),
                             ) {
-                                composable<AppDestination.Files> {
-                                    val filesViewModel: FilesViewModel = koinViewModel()
+                                composable<AppDestination.Files> { backStackEntry ->
+                                    val route = backStackEntry.toRoute<AppDestination.Files>()
+                                    PlatformNavBackHandler(enabled = route.path.isNotEmpty()) {
+                                        navController.popBackStack()
+                                    }
+                                    val filesViewModel: FilesViewModel = koinViewModel(
+                                        parameters = { parametersOf(route.path) },
+                                    )
                                     FilesRoute(
                                         viewModel = filesViewModel,
                                         onOpenExternalUrl = platformActions::openExternalUrl,
+                                        onOpenDirectory = { path ->
+                                            navController.navigate(AppDestination.Files(path = path))
+                                        },
+                                        onNavigateToBreadcrumb = { breadcrumb ->
+                                            val popped = navController.popBackStack(
+                                                route = AppDestination.Files(path = breadcrumb.path),
+                                                inclusive = false,
+                                            )
+                                            if (!popped) {
+                                                navController.navigate(AppDestination.Files(path = breadcrumb.path))
+                                            }
+                                        },
                                     )
                                 }
                                 composable<AppDestination.Shares> {

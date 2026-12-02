@@ -56,10 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.passerelle.client.core.designsystem.component.PasserellePullToRefreshBox
-import fr.passerelle.client.core.designsystem.component.PlatformPredictiveBackHandler
-import fr.passerelle.client.core.designsystem.component.PredictiveBackState
+import fr.passerelle.client.core.designsystem.component.PlatformBackHandler
 import fr.passerelle.client.core.designsystem.component.SvgQrCodeView
-import fr.passerelle.client.core.designsystem.component.predictiveBackTransform
 import fr.passerelle.client.core.designsystem.error.resolveMessage
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_close
@@ -88,6 +86,8 @@ import org.jetbrains.compose.resources.stringResource
 fun FilesRoute(
     viewModel: FilesViewModel,
     onOpenExternalUrl: (String) -> Unit,
+    onOpenDirectory: (String) -> Unit = { viewModel.loadDirectory(it) },
+    onNavigateToBreadcrumb: (Breadcrumb) -> Unit = { viewModel.loadDirectory(it.path) },
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -113,8 +113,16 @@ fun FilesRoute(
     FilesScreenContent(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
-        onNavigateBack = { viewModel.navigateUp() },
-        onBreadcrumbClick = { viewModel.loadDirectory(it.path) },
+        onNavigateBack = { viewModel.dismissLocalBackOverlay() },
+        onBreadcrumbClick = { breadcrumb ->
+            if (breadcrumb.path == uiState.currentPath) {
+                if (uiState.isSearchActive) {
+                    viewModel.onClearSearch()
+                }
+            } else {
+                onNavigateToBreadcrumb(breadcrumb)
+            }
+        },
         onSearchQueryChanged = viewModel::onSearchQueryChanged,
         onClearSearch = viewModel::onClearSearch,
         onSortSelected = viewModel::onSortSelected,
@@ -122,7 +130,13 @@ fun FilesRoute(
         onToggleShowHidden = viewModel::onToggleShowHidden,
         onRefresh = { viewModel.refresh(fromPullToRefresh = false) },
         onPullToRefresh = { viewModel.refresh(fromPullToRefresh = true) },
-        onItemClick = viewModel::onItemClicked,
+        onItemClick = { item, openDir ->
+            if (item.isDirectory && openDir) {
+                onOpenDirectory(item.path)
+            } else {
+                viewModel.onInspectItem(item)
+            }
+        },
         onInspectItem = viewModel::onInspectItem,
         onQuickShare = viewModel::createQuickShareAndTriggerNativeShare,
         onDismissSelection = viewModel::onDismissSelection,
@@ -175,12 +189,10 @@ fun FilesScreenContent(
     val searchFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var customPanelWidth by rememberSaveable { mutableStateOf<Float?>(null) }
-    var predictiveBackState by remember { mutableStateOf(PredictiveBackState.Idle) }
 
-    PlatformPredictiveBackHandler(
-        enabled = uiState.canHandleBack,
-        backDepth = uiState.backDepth,
-        onProgress = { predictiveBackState = it },
+    PlatformBackHandler(
+        enabled = uiState.hasLocalBackHandler,
+        backDepth = uiState.localBackDepth,
         onBack = onNavigateBack,
     )
 
@@ -225,8 +237,7 @@ fun FilesScreenContent(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding)
-                .predictiveBackTransform(predictiveBackState),
+                .padding(innerPadding),
         ) {
             val isExpanded = maxWidth >= 840.dp
             val maxPanelWidth = maxWidth.value * 0.80f

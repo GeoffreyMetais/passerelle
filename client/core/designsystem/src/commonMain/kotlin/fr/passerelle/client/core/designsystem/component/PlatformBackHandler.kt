@@ -1,82 +1,6 @@
 package fr.passerelle.client.core.designsystem.component
 
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.unit.dp
-
-/**
- * Edge from which an Android predictive back gesture originated.
- */
-enum class PredictiveBackSwipeEdge {
-    LEFT,
-    RIGHT,
-}
-
-/**
- * Immutable progress snapshot of an ongoing predictive back gesture.
- */
-data class PredictiveBackState(
-    val progress: Float = 0f,
-    val swipeEdge: PredictiveBackSwipeEdge = PredictiveBackSwipeEdge.LEFT,
-) {
-    val isInProgress: Boolean
-        get() = progress > 0f
-
-    companion object {
-        val Idle = PredictiveBackState()
-    }
-}
-
-/**
- * Normalized visual transform derived from [PredictiveBackState].
- */
-data class PredictiveBackTransform(
-    val scale: Float,
-    val translationXFraction: Float,
-    val alpha: Float,
-)
-
-/**
- * Computes Material 3 predictive back visual transform values for [state].
- */
-fun calculatePredictiveBackTransform(state: PredictiveBackState): PredictiveBackTransform {
-    val clampedProgress = state.progress.coerceIn(0f, 1f)
-    if (clampedProgress == 0f) {
-        return PredictiveBackTransform(
-            scale = 1f,
-            translationXFraction = 0f,
-            alpha = 1f,
-        )
-    }
-    val direction = when (state.swipeEdge) {
-        PredictiveBackSwipeEdge.LEFT -> 1f
-        PredictiveBackSwipeEdge.RIGHT -> -1f
-    }
-    return PredictiveBackTransform(
-        scale = 1f - (0.08f * clampedProgress),
-        translationXFraction = direction * 0.05f * clampedProgress,
-        alpha = 1f - (0.12f * clampedProgress),
-    )
-}
-
-/**
- * Applies a smooth, draw-phase-only predictive back transform to a composable container.
- */
-fun Modifier.predictiveBackTransform(state: PredictiveBackState): Modifier {
-    if (!state.isInProgress) return this
-    val transform = calculatePredictiveBackTransform(state)
-    val cornerRadius = (24f * state.progress.coerceIn(0f, 1f)).dp
-    return this.graphicsLayer {
-        scaleX = transform.scale
-        scaleY = transform.scale
-        translationX = size.width * transform.translationXFraction
-        alpha = transform.alpha
-        shape = RoundedCornerShape(cornerRadius)
-        clip = true
-    }
-}
 
 /**
  * Abstraction over browser session history for multiplatform unit testing.
@@ -190,21 +114,6 @@ class WebBackHistoryCoordinator(
 expect fun PlatformBackHandler(
     enabled: Boolean = true,
     backDepth: Int = 1,
-    onBack: () -> Unit,
-)
-
-/**
- * Multiplatform predictive back handler.
- *
- * On Android, delegates to `androidx.activity.compose.PredictiveBackHandler` and reports live
- * gesture progress via [onProgress].
- * On Web (`wasmJs`), falls back to [PlatformBackHandler].
- */
-@Composable
-expect fun PlatformPredictiveBackHandler(
-    enabled: Boolean = true,
-    backDepth: Int = 1,
-    onProgress: (PredictiveBackState) -> Unit,
     onBack: () -> Unit,
 )
 

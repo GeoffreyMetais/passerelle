@@ -63,10 +63,15 @@ data class FilesUiState(
     val qrSvgForModal: String? = null,
     val qrShareTitle: String? = null,
 ) {
-    val backDepth: Int
-        get() = currentPath.split('/').count { it.isNotEmpty() } +
-            (if (isSearchActive) 1 else 0) +
+    val localBackDepth: Int
+        get() = (if (isSearchActive) 1 else 0) +
             (if (qrSvgForModal != null) 1 else 0)
+
+    val hasLocalBackHandler: Boolean
+        get() = localBackDepth > 0
+
+    val backDepth: Int
+        get() = currentPath.split('/').count { it.isNotEmpty() } + localBackDepth
 
     val canHandleBack: Boolean
         get() = backDepth > 0

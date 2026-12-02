@@ -464,6 +464,42 @@ class FilesViewModelTest {
         assertEquals("Photos", viewModel.uiState.value.currentPath)
         assertEquals(1, viewModel.uiState.value.backDepth)
     }
+
+    @Test
+    fun `initialPath loads requested directory immediately for NavHost destination`() = runTest {
+        val nestedVm = FilesViewModel(
+            initialPath = "Photos/2025",
+            browseDirectoryUseCase = BrowseDirectoryUseCase(fileRepo),
+            searchFilesUseCase = SearchFilesUseCase(fileRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = fileRepo,
+            platformActions = platform,
+        )
+
+        assertEquals("Photos/2025", nestedVm.uiState.value.currentPath)
+        assertEquals("Photos/2025", fileRepo.lastPath)
+        assertFalse(nestedVm.uiState.value.hasLocalBackHandler)
+        assertEquals(0, nestedVm.uiState.value.localBackDepth)
+    }
+
+    @Test
+    fun `dismissLocalBackOverlay clears search without leaving current folder`() = runTest {
+        viewModel.loadDirectory("Photos/2025")
+        assertFalse(viewModel.uiState.value.hasLocalBackHandler)
+        assertFalse(viewModel.dismissLocalBackOverlay())
+
+        viewModel.onSearchQueryChanged("plage")
+        assertTrue(viewModel.uiState.value.hasLocalBackHandler)
+        assertEquals(1, viewModel.uiState.value.localBackDepth)
+
+        assertTrue(viewModel.dismissLocalBackOverlay())
+        assertFalse(viewModel.uiState.value.isSearchActive)
+        assertFalse(viewModel.uiState.value.hasLocalBackHandler)
+        assertEquals("Photos/2025", viewModel.uiState.value.currentPath)
+    }
 }
 
 private class SlowFileRepositoryForVm(
