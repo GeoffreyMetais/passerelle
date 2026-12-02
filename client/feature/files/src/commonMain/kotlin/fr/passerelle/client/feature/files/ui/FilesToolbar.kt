@@ -11,14 +11,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ViewList
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.ChevronRight
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -34,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import fr.passerelle.client.core.designsystem.component.PasserelleFilterPill
 import fr.passerelle.client.core.designsystem.component.PasserelleSearchBar
 import fr.passerelle.client.core.designsystem.component.PasserelleToolbarButton
+import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_refresh
 import fr.passerelle.client.core.designsystem.resources.files_clear_search
@@ -99,9 +93,9 @@ internal fun FilesHeaderToolbar(
                     stringResource(Res.string.files_view_list)
                 },
                 icon = if (uiState.viewMode == FilesViewMode.LIST) {
-                    Icons.Default.GridView
+                    PasserelleIcons.GridView
                 } else {
-                    Icons.AutoMirrored.Filled.ViewList
+                    PasserelleIcons.ViewList
                 },
                 onClick = onToggleViewMode,
             )
@@ -128,7 +122,7 @@ internal fun FilesHeaderToolbar(
                     uiState.breadcrumbs.forEachIndexed { index, crumb ->
                         if (index > 0) {
                             Icon(
-                                imageVector = Icons.Default.ChevronRight,
+                                imageVector = PasserelleIcons.ChevronRight,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(16.dp),
@@ -194,7 +188,7 @@ internal fun FilesHeaderToolbar(
                 label = stringResource(Res.string.files_show_hidden),
                 selected = uiState.showHidden,
                 onClick = onToggleShowHidden,
-                leadingIcon = if (uiState.showHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                leadingIcon = if (uiState.showHidden) PasserelleIcons.Visibility else PasserelleIcons.VisibilityOff,
             )
         }
     }
@@ -212,7 +206,7 @@ internal fun SortChip(
         selected = selected,
         onClick = onClick,
         trailingIcon = if (selected) {
-            if (direction == SortDirection.ASC) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward
+            if (direction == SortDirection.ASC) PasserelleIcons.ArrowUpward else PasserelleIcons.ArrowDownward
         } else {
             null
         },
