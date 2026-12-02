@@ -15,6 +15,7 @@ import fr.passerelle.client.core.domain.model.SortOption
 import fr.passerelle.client.core.domain.repository.FileRepository
 import fr.passerelle.client.core.domain.usecase.BrowseDirectoryUseCase
 import fr.passerelle.client.core.domain.usecase.CreateShareUseCase
+import fr.passerelle.client.core.domain.usecase.GetCachedRootDirectoryUseCase
 import fr.passerelle.client.core.domain.usecase.GetShareQrSvgUseCase
 import fr.passerelle.client.core.domain.usecase.GetSharesUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveSharesUseCase
@@ -30,6 +31,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 class FilesViewModel(
     private val browseDirectoryUseCase: BrowseDirectoryUseCase,
@@ -40,6 +43,7 @@ class FilesViewModel(
     private val getShareQrSvgUseCase: GetShareQrSvgUseCase,
     private val fileRepository: FileRepository,
     private val platformActions: PlatformActions,
+    private val getCachedRootDirectoryUseCase: GetCachedRootDirectoryUseCase? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(FilesUiState())
@@ -53,6 +57,7 @@ class FilesViewModel(
     private var searchJob: Job? = null
     private var selectedSharesJob: Job? = null
     private var refreshSpinnerDelayJob: Job? = null
+    private var thumbnailPrefetchJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -82,7 +87,23 @@ class FilesViewModel(
                     }
                 }
         }
-        loadDirectory("")
+        val cachedRoot = getCachedRootDirectoryUseCase?.invoke()
+        if (cachedRoot != null) {
+            _uiState.update {
+                it.copy(
+                    currentPath = cachedRoot.currentPath,
+                    parentPath = cachedRoot.parentPath,
+                    breadcrumbs = cachedRoot.breadcrumbs,
+                    entries = cachedRoot.entries,
+                    isLoading = false,
+                    error = null,
+                )
+            }
+            prefetchThumbnails(cachedRoot.entries)
+            loadDirectory("", backgroundRefresh = true)
+        } else {
+            loadDirectory("")
+        }
         viewModelScope.launch {
             getSharesUseCase(path = null, activeOnly = false)
         }
@@ -91,22 +112,27 @@ class FilesViewModel(
     fun loadDirectory(
         path: String = _uiState.value.currentPath,
         immediateRefreshSpinner: Boolean = false,
+        backgroundRefresh: Boolean = false,
     ) {
         browseJob?.cancel()
         searchJob?.cancel()
-        scheduleRefreshSpinner(immediate = immediateRefreshSpinner)
+        if (!backgroundRefresh) {
+            scheduleRefreshSpinner(immediate = immediateRefreshSpinner)
+        }
         browseJob = viewModelScope.launch {
             val current = _uiState.value
-            _uiState.update {
-                it.copy(
-                    currentPath = path,
-                    parentPath = null,
-                    isSearchActive = false,
-                    searchQuery = "",
-                    isLoading = true,
-                    isPullToRefreshVisible = immediateRefreshSpinner,
-                    error = null,
-                )
+            if (!backgroundRefresh) {
+                _uiState.update {
+                    it.copy(
+                        currentPath = path,
+                        parentPath = null,
+                        isSearchActive = false,
+                        searchQuery = "",
+                        isLoading = true,
+                        isPullToRefreshVisible = immediateRefreshSpinner,
+                        error = null,
+                    )
+                }
             }
             browseDirectoryUseCase(
                 path = path,
@@ -240,6 +266,7 @@ class FilesViewModel(
 
     companion object {
         private const val NATURAL_LOAD_SPINNER_DELAY_MS = 300L
+        private const val MAX_CONCURRENT_THUMBNAILS = 4
     }
 
     fun onClearSearch() {
@@ -459,17 +486,36 @@ class FilesViewModel(
     }
 
     private fun prefetchThumbnails(entries: List<FileItem>) {
-        entries.filter { it.hasThumbnail }.forEach { item ->
+        thumbnailPrefetchJob?.cancel()
+        val withThumbnails = entries.filter { it.hasThumbnail }
+        if (withThumbnails.isEmpty()) return
+
+        val cachedEntries = mutableMapOf<String, ByteArray>()
+        val missingEntries = mutableListOf<FileItem>()
+        for (item in withThumbnails) {
             val cached = thumbnailCache[item.path]
             if (cached != null) {
-                _uiState.update { it.copy(thumbnails = it.thumbnails + (item.path to cached)) }
-                return@forEach
+                cachedEntries[item.path] = cached
+            } else {
+                missingEntries.add(item)
             }
-            viewModelScope.launch {
-                val res = fileRepository.getThumbnail(item.path)
-                if (res is Resource.Success) {
-                    thumbnailCache[item.path] = res.data
-                    _uiState.update { it.copy(thumbnails = it.thumbnails + (item.path to res.data)) }
+        }
+        if (cachedEntries.isNotEmpty()) {
+            _uiState.update { it.copy(thumbnails = it.thumbnails + cachedEntries) }
+        }
+        if (missingEntries.isEmpty()) return
+
+        val semaphore = Semaphore(MAX_CONCURRENT_THUMBNAILS)
+        thumbnailPrefetchJob = viewModelScope.launch {
+            missingEntries.forEach { item ->
+                launch {
+                    val res = semaphore.withPermit {
+                        fileRepository.getThumbnail(item.path)
+                    }
+                    if (res is Resource.Success) {
+                        thumbnailCache[item.path] = res.data
+                        _uiState.update { it.copy(thumbnails = it.thumbnails + (item.path to res.data)) }
+                    }
                 }
             }
         }

@@ -3,8 +3,10 @@ package fr.passerelle.client.core.data.remote
 import fr.passerelle.client.core.data.remote.dto.ApiErrorDto
 import fr.passerelle.client.core.data.remote.dto.AuthSessionDto
 import fr.passerelle.client.core.data.remote.dto.RefreshRequestDto
+import fr.passerelle.client.core.data.repository.ROOT_DIRECTORY_CACHE_KEY
 import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.error.Resource
+import fr.passerelle.client.core.platform.LocalKeyValueStore
 import fr.passerelle.client.core.platform.ServerUrlProvider
 import fr.passerelle.client.core.platform.SessionStore
 import fr.passerelle.client.core.platform.StoredSession
@@ -18,6 +20,7 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.ResponseException
 import io.ktor.client.plugins.ServerResponseException
 import io.ktor.client.plugins.auth.Auth
+import io.ktor.client.plugins.auth.AuthCircuitBreaker
 import io.ktor.client.plugins.auth.authProvider
 import io.ktor.client.plugins.auth.providers.BearerAuthProvider
 import io.ktor.client.plugins.auth.providers.BearerTokens
@@ -33,6 +36,9 @@ import io.ktor.http.contentType
 import io.ktor.http.encodedPath
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.datetime.Clock
 import kotlinx.serialization.json.Json
 
 internal val PasserelleJson = Json {
@@ -49,8 +55,10 @@ private fun isProtectedApiPath(encodedPath: String): Boolean =
 private fun invalidateSession(
     sessionStore: SessionStore,
     client: HttpClient,
+    localCache: LocalKeyValueStore?,
 ) {
     sessionStore.clear()
+    localCache?.remove(ROOT_DIRECTORY_CACHE_KEY)
     client.clearCachedBearerTokens()
 }
 
@@ -60,104 +68,146 @@ internal fun createPasserelleHttpClient(
     engine: HttpClientEngine = createDefaultHttpClientEngine(),
     serverUrlProvider: ServerUrlProvider,
     sessionStore: SessionStore,
-): HttpClient = HttpClient(engine) {
-    expectSuccess = true
+    localCache: LocalKeyValueStore? = null,
+    nowEpochSeconds: () -> Long = { Clock.System.now().epochSeconds },
+): HttpClient {
+    var clientRef: HttpClient? = null
+    val refreshMutex = Mutex()
     var transientRefreshFailedAccessToken: String? = null
 
-    install(ContentNegotiation) {
-        json(PasserelleJson)
-    }
+    suspend fun performTokenRefresh(
+        client: HttpClient,
+        fallbackAccessToken: String?,
+        fallbackRefreshToken: String?,
+    ): BearerTokens? = refreshMutex.withLock {
+        val currentSession = sessionStore.current()
+        // Another concurrent caller may have already refreshed the session while we waited for the lock.
+        if (
+            currentSession != null &&
+            fallbackAccessToken != null &&
+            currentSession.accessToken != fallbackAccessToken &&
+            !JwtExpiryChecker.isExpired(currentSession.accessToken, nowEpochSeconds())
+        ) {
+            return@withLock BearerTokens(currentSession.accessToken, currentSession.refreshToken)
+        }
 
-    install(HttpTimeout) {
-        requestTimeoutMillis = 30_000
-        connectTimeoutMillis = 15_000
-        socketTimeoutMillis = 30_000
-    }
+        val currentAccessToken = currentSession?.accessToken ?: fallbackAccessToken
+        val refreshToken = (currentSession?.refreshToken ?: fallbackRefreshToken)
+            ?.takeIf { it.isNotBlank() }
+        if (refreshToken == null) {
+            transientRefreshFailedAccessToken = null
+            invalidateSession(sessionStore, client, localCache)
+            return@withLock null
+        }
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        if (baseUrl.isEmpty()) {
+            transientRefreshFailedAccessToken = currentAccessToken
+            return@withLock null
+        }
 
-    HttpResponseValidator {
-        handleResponseExceptionWithRequest { cause, request ->
-            if (
-                cause is ClientRequestException &&
-                cause.response.status == HttpStatusCode.Unauthorized &&
-                isProtectedApiPath(request.url.encodedPath)
-            ) {
-                val requestAccessToken = request.headers[HttpHeaders.Authorization]
-                    ?.removePrefix("Bearer ")
-                    ?.trim()
-                val failedTransiently = requestAccessToken != null &&
-                    requestAccessToken == transientRefreshFailedAccessToken
-                if (!failedTransiently) {
+        try {
+            val refreshed = client.post("$baseUrl/api/v1/auth/refresh") {
+                attributes.put(AuthCircuitBreaker, Unit)
+                contentType(ContentType.Application.Json)
+                setBody(RefreshRequestDto(refreshToken = refreshToken))
+            }.body<AuthSessionDto>()
+
+            transientRefreshFailedAccessToken = null
+            sessionStore.save(
+                StoredSession(
+                    accessToken = refreshed.accessToken,
+                    refreshToken = refreshed.refreshToken,
+                    publicBaseUrl = refreshed.publicBaseUrl,
+                )
+            )
+            BearerTokens(refreshed.accessToken, refreshed.refreshToken)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: ClientRequestException) {
+            when (e.response.status) {
+                HttpStatusCode.Unauthorized,
+                HttpStatusCode.Forbidden,
+                HttpStatusCode.BadRequest,
+                -> {
                     transientRefreshFailedAccessToken = null
-                    invalidateSession(sessionStore, cause.response.call.client)
+                    invalidateSession(sessionStore, client, localCache)
                 }
+                else -> transientRefreshFailedAccessToken = currentAccessToken
             }
+            null
+        } catch (_: Throwable) {
+            transientRefreshFailedAccessToken = currentAccessToken
+            null
         }
     }
 
-    install(Auth) {
-        bearer {
-            loadTokens {
-                sessionStore.current()?.let { stored ->
-                    BearerTokens(stored.accessToken, stored.refreshToken)
-                }
-            }
+    return HttpClient(engine) {
+        expectSuccess = true
 
-            refreshTokens {
-                val currentAccessToken = sessionStore.current()?.accessToken ?: oldTokens?.accessToken
-                val refreshToken = (sessionStore.current()?.refreshToken ?: oldTokens?.refreshToken)
-                    ?.takeIf { it.isNotBlank() }
-                if (refreshToken == null) {
-                    transientRefreshFailedAccessToken = null
-                    invalidateSession(sessionStore, client)
-                    return@refreshTokens null
-                }
-                val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
-                if (baseUrl.isEmpty()) {
-                    transientRefreshFailedAccessToken = currentAccessToken
-                    return@refreshTokens null
-                }
+        install(ContentNegotiation) {
+            json(PasserelleJson)
+        }
 
-                try {
-                    val refreshed = client.post("$baseUrl/api/v1/auth/refresh") {
-                        markAsRefreshTokenRequest()
-                        contentType(ContentType.Application.Json)
-                        setBody(RefreshRequestDto(refreshToken = refreshToken))
-                    }.body<AuthSessionDto>()
+        install(HttpTimeout) {
+            requestTimeoutMillis = 30_000
+            connectTimeoutMillis = 15_000
+            socketTimeoutMillis = 30_000
+        }
 
-                    transientRefreshFailedAccessToken = null
-                    sessionStore.save(
-                        StoredSession(
-                            accessToken = refreshed.accessToken,
-                            refreshToken = refreshed.refreshToken,
-                            publicBaseUrl = refreshed.publicBaseUrl,
-                        )
-                    )
-                    BearerTokens(refreshed.accessToken, refreshed.refreshToken)
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: ClientRequestException) {
-                    when (e.response.status) {
-                        HttpStatusCode.Unauthorized,
-                        HttpStatusCode.Forbidden,
-                        HttpStatusCode.BadRequest,
-                        -> {
-                            transientRefreshFailedAccessToken = null
-                            invalidateSession(sessionStore, client)
-                        }
-                        else -> transientRefreshFailedAccessToken = currentAccessToken
+        HttpResponseValidator {
+            handleResponseExceptionWithRequest { cause, request ->
+                if (
+                    cause is ClientRequestException &&
+                    cause.response.status == HttpStatusCode.Unauthorized &&
+                    isProtectedApiPath(request.url.encodedPath)
+                ) {
+                    val requestAccessToken = request.headers[HttpHeaders.Authorization]
+                        ?.removePrefix("Bearer ")
+                        ?.trim()
+                    val failedTransiently = requestAccessToken != null &&
+                        requestAccessToken == transientRefreshFailedAccessToken
+                    if (!failedTransiently) {
+                        transientRefreshFailedAccessToken = null
+                        invalidateSession(sessionStore, cause.response.call.client, localCache)
                     }
-                    null
-                } catch (_: Throwable) {
-                    transientRefreshFailedAccessToken = currentAccessToken
-                    null
                 }
             }
+        }
 
-            sendWithoutRequest { request ->
-                isProtectedApiPath(request.url.encodedPath)
+        install(Auth) {
+            bearer {
+                loadTokens {
+                    val stored = sessionStore.current() ?: return@loadTokens null
+                    val client = clientRef
+                    if (
+                        client != null &&
+                        stored.refreshToken.isNotBlank() &&
+                        JwtExpiryChecker.isExpired(stored.accessToken, nowEpochSeconds())
+                    ) {
+                        performTokenRefresh(
+                            client = client,
+                            fallbackAccessToken = stored.accessToken,
+                            fallbackRefreshToken = stored.refreshToken,
+                        ) ?: sessionStore.current()?.let { BearerTokens(it.accessToken, it.refreshToken) }
+                    } else {
+                        BearerTokens(stored.accessToken, stored.refreshToken)
+                    }
+                }
+
+                refreshTokens {
+                    performTokenRefresh(
+                        client = client,
+                        fallbackAccessToken = oldTokens?.accessToken,
+                        fallbackRefreshToken = oldTokens?.refreshToken,
+                    )
+                }
+
+                sendWithoutRequest { request ->
+                    isProtectedApiPath(request.url.encodedPath)
+                }
             }
         }
-    }
+    }.also { clientRef = it }
 }
 
 internal fun HttpClient.clearCachedBearerTokens() {

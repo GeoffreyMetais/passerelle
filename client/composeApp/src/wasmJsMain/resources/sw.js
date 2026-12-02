@@ -1,4 +1,4 @@
-const CACHE_NAME = 'passerelle-pwa-v3';
+const CACHE_NAME = 'passerelle-pwa-v4';
 const APP_SHELL_PATHS = [
   './',
   'index.html',
@@ -48,35 +48,13 @@ function shouldBypassCache(request) {
   return false;
 }
 
-function isNetworkFirstRequest(request) {
-  if (request.mode === 'navigate') return true;
-  const pathname = new URL(request.url).pathname;
-  return pathname.endsWith('.js') || pathname.endsWith('.wasm') || pathname.endsWith('.html');
-}
-
 self.addEventListener('fetch', (event) => {
   if (shouldBypassCache(event.request)) {
     return;
   }
 
-  // Network-first for HTML/JS/Wasm so deployments immediately pick up updated app shells
-  if (isNetworkFirstRequest(event.request)) {
-    event.respondWith(
-      fetch(event.request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
-            const responseClone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => {
-              cache.put(event.request, responseClone);
-            });
-          }
-          return networkResponse;
-        })
-        .catch(() => caches.match(event.request))
-    );
-    return;
-  }
-
+  // Stale-While-Revalidate for App Shell assets (HTML/JS/Wasm/icons) so repeat launches
+  // start immediately from cache while refreshing updated bundles in the background.
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       const fetchPromise = fetch(event.request)
