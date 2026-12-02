@@ -65,3 +65,29 @@ actual fun PlatformBackHandler(
         )
     }
 }
+
+@Composable
+actual fun PlatformPredictiveBackHandler(
+    enabled: Boolean,
+    backDepth: Int,
+    onProgress: (PredictiveBackState) -> Unit,
+    onBack: () -> Unit,
+) {
+    PlatformBackHandler(
+        enabled = enabled,
+        backDepth = backDepth,
+        onBack = onBack,
+    )
+}
+
+@Composable
+actual fun PlatformNavBackHandler(
+    enabled: Boolean,
+    onBack: () -> Unit,
+) {
+    PlatformBackHandler(
+        enabled = enabled,
+        backDepth = 1,
+        onBack = onBack,
+    )
+}

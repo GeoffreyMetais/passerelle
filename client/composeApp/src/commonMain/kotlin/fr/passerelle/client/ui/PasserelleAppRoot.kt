@@ -1,5 +1,9 @@
 package fr.passerelle.client.ui
 
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,7 +60,7 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import fr.passerelle.client.core.designsystem.component.PasserelleBrandMark
 import fr.passerelle.client.core.designsystem.component.PasserelleReadOnlyPill
-import fr.passerelle.client.core.designsystem.component.PlatformBackHandler
+import fr.passerelle.client.core.designsystem.component.PlatformNavBackHandler
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_logout
@@ -263,6 +267,10 @@ fun PasserelleAppRoot() {
                             NavHost(
                                 navController = navController,
                                 startDestination = AppDestination.Files,
+                                enterTransition = { fadeIn() },
+                                exitTransition = { fadeOut() },
+                                popEnterTransition = { fadeIn() + scaleIn(initialScale = 0.96f) },
+                                popExitTransition = { fadeOut() + scaleOut(targetScale = 0.92f) },
                             ) {
                                 composable<AppDestination.Files> {
                                     val filesViewModel: FilesViewModel = koinViewModel()
@@ -272,7 +280,7 @@ fun PasserelleAppRoot() {
                                     )
                                 }
                                 composable<AppDestination.Shares> {
-                                    PlatformBackHandler(enabled = true, backDepth = 1) {
+                                    PlatformNavBackHandler(enabled = true) {
                                         navController.popBackStack()
                                     }
                                     val sharesViewModel: SharesViewModel = koinViewModel()

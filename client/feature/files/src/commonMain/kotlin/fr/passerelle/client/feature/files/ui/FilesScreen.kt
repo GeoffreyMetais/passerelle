@@ -56,8 +56,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.passerelle.client.core.designsystem.component.PasserellePullToRefreshBox
-import fr.passerelle.client.core.designsystem.component.PlatformBackHandler
+import fr.passerelle.client.core.designsystem.component.PlatformPredictiveBackHandler
+import fr.passerelle.client.core.designsystem.component.PredictiveBackState
 import fr.passerelle.client.core.designsystem.component.SvgQrCodeView
+import fr.passerelle.client.core.designsystem.component.predictiveBackTransform
 import fr.passerelle.client.core.designsystem.error.resolveMessage
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_close
@@ -173,10 +175,12 @@ fun FilesScreenContent(
     val searchFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var customPanelWidth by rememberSaveable { mutableStateOf<Float?>(null) }
+    var predictiveBackState by remember { mutableStateOf(PredictiveBackState.Idle) }
 
-    PlatformBackHandler(
+    PlatformPredictiveBackHandler(
         enabled = uiState.canHandleBack,
         backDepth = uiState.backDepth,
+        onProgress = { predictiveBackState = it },
         onBack = onNavigateBack,
     )
 
@@ -221,7 +225,8 @@ fun FilesScreenContent(
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .predictiveBackTransform(predictiveBackState),
         ) {
             val isExpanded = maxWidth >= 840.dp
             val maxPanelWidth = maxWidth.value * 0.80f
