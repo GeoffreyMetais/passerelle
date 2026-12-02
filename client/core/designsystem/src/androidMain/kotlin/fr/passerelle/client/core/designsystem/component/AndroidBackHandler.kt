@@ -11,3 +11,11 @@ actual fun PlatformBackHandler(
 ) {
     BackHandler(enabled = enabled, onBack = onBack)
 }
+
+@Composable
+actual fun PlatformNavBackHandler(
+    enabled: Boolean,
+    onBack: () -> Unit,
+) {
+    // No-op on Android: NavHost owns the back dispatcher and drives native predictive back transitions.
+}

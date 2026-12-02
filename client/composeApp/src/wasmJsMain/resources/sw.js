@@ -1,4 +1,4 @@
-const CACHE_NAME = 'passerelle-pwa-v4';
+const CACHE_NAME = 'passerelle-pwa-v5';
 const APP_SHELL_PATHS = [
   './',
   'index.html',

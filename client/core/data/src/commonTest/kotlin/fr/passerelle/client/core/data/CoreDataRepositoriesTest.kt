@@ -271,6 +271,7 @@ class CoreDataRepositoriesTest {
         assertEquals("Photos", browse.parentPath)
         assertEquals(3, browse.breadcrumbs.size)
         assertEquals(2, browse.entries.first().activeShareCount)
+        assertEquals(browse, repo.getCachedDirectory("Photos/Vacances"))
 
         val search = assertIs<Resource.Success<*>>(repo.search("plage"))
         assertTrue((search.data as List<*>).isEmpty())

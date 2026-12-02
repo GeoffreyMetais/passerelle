@@ -116,3 +116,16 @@ expect fun PlatformBackHandler(
     backDepth: Int = 1,
     onBack: () -> Unit,
 )
+
+/**
+ * Back handler for `NavHost` destinations that require synthetic browser history on Web.
+ *
+ * On Android, this is a no-op so `NavHost` retains ownership of the back dispatcher and drives
+ * native predictive back transitions automatically.
+ * On Web (`wasmJs`), delegates to [PlatformBackHandler].
+ */
+@Composable
+expect fun PlatformNavBackHandler(
+    enabled: Boolean = true,
+    onBack: () -> Unit,
+)

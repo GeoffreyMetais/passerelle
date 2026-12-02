@@ -65,3 +65,15 @@ actual fun PlatformBackHandler(
         )
     }
 }
+
+@Composable
+actual fun PlatformNavBackHandler(
+    enabled: Boolean,
+    onBack: () -> Unit,
+) {
+    PlatformBackHandler(
+        enabled = enabled,
+        backDepth = 1,
+        onBack = onBack,
+    )
+}

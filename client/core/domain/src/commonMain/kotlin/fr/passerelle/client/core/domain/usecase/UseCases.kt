@@ -84,6 +84,22 @@ class GetCachedRootDirectoryUseCase(
     operator fun invoke(): DirectoryContent? = fileRepository.getCachedRootDirectory()
 }
 
+class GetCachedDirectoryUseCase(
+    private val fileRepository: FileRepository,
+) {
+    operator fun invoke(
+        path: String = "",
+        sortBy: SortOption = SortOption.NAME,
+        sortOrder: SortDirection = SortDirection.ASC,
+        showHidden: Boolean = false,
+    ): DirectoryContent? = fileRepository.getCachedDirectory(
+        path = path.trim().trim('/'),
+        sortBy = sortBy,
+        sortOrder = sortOrder,
+        showHidden = showHidden,
+    )
+}
+
 class BrowseDirectoryUseCase(
     private val fileRepository: FileRepository,
 ) {

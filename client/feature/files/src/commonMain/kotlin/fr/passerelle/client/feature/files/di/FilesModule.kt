@@ -5,8 +5,9 @@ import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 
 val filesModule = module {
-    viewModel {
+    viewModel { params ->
         FilesViewModel(
+            initialPath = params.getOrNull<String>() ?: "",
             browseDirectoryUseCase = get(),
             searchFilesUseCase = get(),
             createShareUseCase = get(),
@@ -16,6 +17,7 @@ val filesModule = module {
             fileRepository = get(),
             platformActions = get(),
             getCachedRootDirectoryUseCase = get(),
+            getCachedDirectoryUseCase = get(),
         )
     }
 }

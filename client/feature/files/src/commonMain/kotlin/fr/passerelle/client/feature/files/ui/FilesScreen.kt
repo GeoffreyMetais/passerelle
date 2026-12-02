@@ -86,6 +86,8 @@ import org.jetbrains.compose.resources.stringResource
 fun FilesRoute(
     viewModel: FilesViewModel,
     onOpenExternalUrl: (String) -> Unit,
+    onOpenDirectory: (String) -> Unit = { viewModel.loadDirectory(it) },
+    onNavigateToBreadcrumb: (Breadcrumb) -> Unit = { viewModel.loadDirectory(it.path) },
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -111,8 +113,16 @@ fun FilesRoute(
     FilesScreenContent(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
-        onNavigateBack = { viewModel.navigateUp() },
-        onBreadcrumbClick = { viewModel.loadDirectory(it.path) },
+        onNavigateBack = { viewModel.dismissLocalBackOverlay() },
+        onBreadcrumbClick = { breadcrumb ->
+            if (breadcrumb.path == uiState.currentPath) {
+                if (uiState.isSearchActive) {
+                    viewModel.onClearSearch()
+                }
+            } else {
+                onNavigateToBreadcrumb(breadcrumb)
+            }
+        },
         onSearchQueryChanged = viewModel::onSearchQueryChanged,
         onClearSearch = viewModel::onClearSearch,
         onSortSelected = viewModel::onSortSelected,
@@ -120,7 +130,13 @@ fun FilesRoute(
         onToggleShowHidden = viewModel::onToggleShowHidden,
         onRefresh = { viewModel.refresh(fromPullToRefresh = false) },
         onPullToRefresh = { viewModel.refresh(fromPullToRefresh = true) },
-        onItemClick = viewModel::onItemClicked,
+        onItemClick = { item, openDir ->
+            if (item.isDirectory && openDir) {
+                onOpenDirectory(item.path)
+            } else {
+                viewModel.onInspectItem(item)
+            }
+        },
         onInspectItem = viewModel::onInspectItem,
         onQuickShare = viewModel::createQuickShareAndTriggerNativeShare,
         onDismissSelection = viewModel::onDismissSelection,
@@ -175,8 +191,8 @@ fun FilesScreenContent(
     var customPanelWidth by rememberSaveable { mutableStateOf<Float?>(null) }
 
     PlatformBackHandler(
-        enabled = uiState.canHandleBack,
-        backDepth = uiState.backDepth,
+        enabled = uiState.hasLocalBackHandler,
+        backDepth = uiState.localBackDepth,
         onBack = onNavigateBack,
     )
 
@@ -246,7 +262,7 @@ fun FilesScreenContent(
                         onRefresh = onRefresh,
                     )
 
-                    if (uiState.isLoading) {
+                    if (uiState.isLoadingIndicatorVisible) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
 
