@@ -18,11 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Link
-import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
@@ -54,6 +50,7 @@ import fr.passerelle.client.core.designsystem.component.PasserelleFilterPill
 import fr.passerelle.client.core.designsystem.component.PasserelleIconBadge
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
 import fr.passerelle.client.core.designsystem.error.resolveMessage
+import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_close
 import fr.passerelle.client.core.designsystem.resources.action_copy_link
@@ -186,7 +183,7 @@ internal fun InspectorAndSharePanel(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
                 ) {
-                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(PasserelleIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(Spacing.xs))
                     Text(stringResource(Res.string.action_download))
                 }
@@ -241,7 +238,7 @@ internal fun InspectorAndSharePanel(
                             )
                             TooltipIconButton(
                                 tooltipText = stringResource(Res.string.action_copy_link),
-                                icon = Icons.Default.ContentCopy,
+                                icon = PasserelleIcons.ContentCopy,
                                 tint = MaterialTheme.colorScheme.primary,
                                 onClick = { onCopyLink(created.publicUrl) },
                             )
@@ -257,7 +254,7 @@ internal fun InspectorAndSharePanel(
                         AssistChip(
                             onClick = { onOpenQr(created) },
                             label = { Text(stringResource(Res.string.action_qr_code)) },
-                            leadingIcon = { Icon(Icons.Default.QrCode2, null, Modifier.size(16.dp)) },
+                            leadingIcon = { Icon(PasserelleIcons.QrCode2, null, Modifier.size(16.dp)) },
                             modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
                         )
                     }
@@ -342,7 +339,7 @@ internal fun InspectorAndSharePanel(
             value = form.customSlug,
             onValueChange = onCustomSlugChanged,
             label = { Text(stringResource(Res.string.files_custom_slug_optional)) },
-            leadingIcon = { Icon(Icons.Default.Link, contentDescription = null) },
+            leadingIcon = { Icon(PasserelleIcons.Link, contentDescription = null) },
             singleLine = true,
             shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth(),
@@ -421,12 +418,12 @@ internal fun InspectorAndSharePanel(
                         }
                         TooltipIconButton(
                             tooltipText = stringResource(Res.string.action_copy_link),
-                            icon = Icons.Default.ContentCopy,
+                            icon = PasserelleIcons.ContentCopy,
                             onClick = { onCopyLink(share.publicUrl) },
                         )
                         TooltipIconButton(
                             tooltipText = stringResource(Res.string.action_qr_code),
-                            icon = Icons.Default.QrCode2,
+                            icon = PasserelleIcons.QrCode2,
                             onClick = { onOpenQr(share) },
                         )
                     }

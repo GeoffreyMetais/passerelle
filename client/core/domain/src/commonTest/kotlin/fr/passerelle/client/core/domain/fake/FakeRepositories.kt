@@ -16,6 +16,7 @@ import fr.passerelle.client.core.domain.repository.FileRepository
 import fr.passerelle.client.core.domain.repository.ShareRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.datetime.Instant
 
 class FakeAuthRepository : AuthRepository {
@@ -43,7 +44,7 @@ class FakeAuthRepository : AuthRepository {
         authState.value = authenticated
     }
 
-    override fun observeIsAuthenticated(): Flow<Boolean> = authState
+    override fun observeIsAuthenticated(): StateFlow<Boolean> = authState
 
     override suspend fun login(
         serverUrl: String,

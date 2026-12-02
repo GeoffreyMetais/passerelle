@@ -49,52 +49,70 @@ class WebSessionStore : SessionStore {
     }
 }
 
+@JsFun("() => { const p = window.__passerelleConfigPromise; window.__passerelleConfigPromise = null; return p || null; }")
+private external fun takePreloadedConfigPromise(): Promise<JsString?>?
+
 class WebServerUrlProvider : ServerUrlProvider {
     private val json = Json { ignoreUnknownKeys = true }
-    private var cachedUrl: String? = null
     private var configLoadedFromFile: Boolean = false
+    private val urlLoader = CoalescingUrlLoader { resolveServerUrl() }
 
     override val isServerUrlConfigurable: Boolean
         get() = !configLoadedFromFile
 
-    override suspend fun getServerUrl(): String {
-        cachedUrl?.let { return it }
+    override suspend fun getServerUrl(): String = urlLoader.getOrLoad()
 
+    override suspend fun setServerUrl(url: String) {
+        val normalized = url.trim().trimEnd('/')
+        if (normalized.isNotEmpty()) {
+            urlLoader.overrideValue(normalized)
+            window.localStorage.setItem(KEY_SERVER_URL, normalized)
+        }
+    }
+
+    private suspend fun resolveServerUrl(): String {
         val fromConfig = fetchConfigJson()
         if (fromConfig != null) {
             configLoadedFromFile = true
-            cachedUrl = fromConfig
             return fromConfig
         }
 
         val stored = window.localStorage.getItem(KEY_SERVER_URL)?.trim()?.trimEnd('/')
         if (!stored.isNullOrEmpty()) {
-            cachedUrl = stored
             return stored
         }
 
-        cachedUrl = DEFAULT_LOCAL_API_URL
         return DEFAULT_LOCAL_API_URL
-    }
-
-    override suspend fun setServerUrl(url: String) {
-        val normalized = url.trim().trimEnd('/')
-        if (normalized.isNotEmpty()) {
-            cachedUrl = normalized
-            window.localStorage.setItem(KEY_SERVER_URL, normalized)
-        }
     }
 
     private suspend fun fetchConfigJson(): String? {
         return try {
-            val response = window.fetch("./config.json").await<Response>()
-            if (!response.ok) return null
-            val body = response.text().await<JsString>().toString()
+            val preloaded = takePreloadedConfigPromise()
+            val body: String = if (preloaded != null) {
+                preloaded.await<JsString?>()?.toString() ?: return null
+            } else {
+                val response = window.fetch("./config.json").await<Response>()
+                if (!response.ok) return null
+                response.text().await<JsString>().toString()
+            }
             val parsed = json.decodeFromString<WebConfigJson>(body)
             parsed.apiBaseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotEmpty() }
         } catch (_: Throwable) {
             null
         }
+    }
+}
+
+class WebLocalKeyValueStore : LocalKeyValueStore {
+    override fun getString(key: String): String? =
+        runCatching { window.localStorage.getItem(key) }.getOrNull()
+
+    override fun putString(key: String, value: String) {
+        runCatching { window.localStorage.setItem(key, value) }
+    }
+
+    override fun remove(key: String) {
+        runCatching { window.localStorage.removeItem(key) }
     }
 }
 

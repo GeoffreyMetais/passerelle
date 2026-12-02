@@ -10,12 +10,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.DarkMode
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.LightMode
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -49,6 +43,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -59,6 +54,7 @@ import fr.passerelle.client.core.designsystem.component.PasserelleBrandMark
 import fr.passerelle.client.core.designsystem.component.PasserelleReadOnlyPill
 import fr.passerelle.client.core.designsystem.component.PlatformNavBackHandler
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
+import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_logout
 import fr.passerelle.client.core.designsystem.resources.action_toggle_theme
@@ -95,6 +91,8 @@ sealed interface AppDestination {
     data object Shares : AppDestination
 }
 
+internal fun isFilesDestination(isSharesRoute: Boolean?): Boolean = isSharesRoute != true
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun PasserelleAppRoot() {
@@ -106,7 +104,7 @@ fun PasserelleAppRoot() {
     val logoutUseCase: LogoutUseCase = koinInject()
     val platformActions: PlatformActions = koinInject()
     val authStateFlow = remember(observeAuthStateUseCase) { observeAuthStateUseCase() }
-    val isAuthenticated by authStateFlow.collectAsStateWithLifecycle(initialValue = false)
+    val isAuthenticated by authStateFlow.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
     val isRailLayout = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass != WindowWidthSizeClass.COMPACT
 
@@ -120,8 +118,9 @@ fun PasserelleAppRoot() {
         } else {
             val navController = rememberNavController()
             val backStackEntry by navController.currentBackStackEntryAsState()
-            val currentRoute = backStackEntry?.destination?.route.orEmpty()
-            val isFilesSelected = !currentRoute.contains("Shares")
+            val isFilesSelected = isFilesDestination(
+                isSharesRoute = backStackEntry?.destination?.hasRoute<AppDestination.Shares>(),
+            )
 
             fun navigateTo(dest: AppDestination) {
                 navController.navigate(dest) {
@@ -162,7 +161,7 @@ fun PasserelleAppRoot() {
                     item(
                         selected = isFilesSelected,
                         onClick = { navigateTo(AppDestination.Files()) },
-                        icon = { Icon(Icons.Default.Folder, contentDescription = null) },
+                        icon = { Icon(PasserelleIcons.Folder, contentDescription = null) },
                         label = {
                             Text(
                                 text = stringResource(Res.string.nav_files),
@@ -179,7 +178,7 @@ fun PasserelleAppRoot() {
                     item(
                         selected = !isFilesSelected,
                         onClick = { navigateTo(AppDestination.Shares) },
-                        icon = { Icon(Icons.Default.Link, contentDescription = null) },
+                        icon = { Icon(PasserelleIcons.Link, contentDescription = null) },
                         label = {
                             Text(
                                 text = stringResource(Res.string.nav_shares),
@@ -233,12 +232,12 @@ fun PasserelleAppRoot() {
                                 actions = {
                                     TooltipIconButton(
                                         tooltipText = stringResource(Res.string.action_toggle_theme),
-                                        icon = if (useDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
+                                        icon = if (useDarkTheme) PasserelleIcons.LightMode else PasserelleIcons.DarkMode,
                                         onClick = { darkThemeOverride = !useDarkTheme },
                                     )
                                     TooltipIconButton(
                                         tooltipText = stringResource(Res.string.action_logout),
-                                        icon = Icons.AutoMirrored.Filled.Logout,
+                                        icon = PasserelleIcons.Logout,
                                         onClick = {
                                             coroutineScope.launch { logoutUseCase() }
                                         },
