@@ -1,0 +1,38 @@
+# Curated Baseline Profile for Passerelle Android client.
+# Covers cold startup (Application, Activity, Koin DI, root navigation, theme)
+# and primary user journeys (auth, file browser, share management, HTTP/JSON layer).
+# AGP expands wildcards, R8 rewrites obfuscated signatures, and ART compiles them AOT.
+
+# App startup & DI
+HSPLfr/passerelle/client/PasserelleApp;->**(**)**
+Lfr/passerelle/client/PasserelleApp;
+HSPLfr/passerelle/client/MainActivity;->**(**)**
+Lfr/passerelle/client/MainActivity;
+HSPLfr/passerelle/client/di/**;->**(**)**
+Lfr/passerelle/client/di/**;
+HSPLfr/passerelle/client/ui/**;->**(**)**
+Lfr/passerelle/client/ui/**;
+
+# Design system (theme, icons, core components)
+HSPLfr/passerelle/client/core/designsystem/theme/**;->**(**)**
+Lfr/passerelle/client/core/designsystem/theme/**;
+HSPLfr/passerelle/client/core/designsystem/icon/**;->**(**)**
+Lfr/passerelle/client/core/designsystem/icon/**;
+HSPLfr/passerelle/client/core/designsystem/component/**;->**(**)**
+Lfr/passerelle/client/core/designsystem/component/**;
+
+# Platform, domain & data layer (session restore, HTTP client, repositories)
+HSPLfr/passerelle/client/core/platform/**;->**(**)**
+Lfr/passerelle/client/core/platform/**;
+HSPLfr/passerelle/client/core/domain/**;->**(**)**
+Lfr/passerelle/client/core/domain/**;
+HSPLfr/passerelle/client/core/data/**;->**(**)**
+Lfr/passerelle/client/core/data/**;
+
+# Primary feature screens & ViewModels
+HSPLfr/passerelle/client/feature/auth/**;->**(**)**
+Lfr/passerelle/client/feature/auth/**;
+HSPLfr/passerelle/client/feature/files/**;->**(**)**
+Lfr/passerelle/client/feature/files/**;
+HSPLfr/passerelle/client/feature/shares/**;->**(**)**
+Lfr/passerelle/client/feature/shares/**;

@@ -33,7 +33,7 @@ private class FakeAuthRepositoryForVm : AuthRepository {
     var lastLoginServerUrl: String? = null
     var lastLoginUsername: String? = null
 
-    override fun observeIsAuthenticated(): Flow<Boolean> = MutableStateFlow(false)
+    override fun observeIsAuthenticated(): kotlinx.coroutines.flow.StateFlow<Boolean> = MutableStateFlow(false)
     override suspend fun login(
         serverUrl: String,
         username: String,

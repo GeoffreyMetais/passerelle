@@ -16,14 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.filled.Archive
-import androidx.compose.material.icons.filled.AudioFile
-import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -53,6 +46,7 @@ import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
 import fr.passerelle.client.core.designsystem.component.PasserelleSurfaceCard
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
 import fr.passerelle.client.core.designsystem.format.formatFileSize
+import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_share
 import fr.passerelle.client.core.designsystem.resources.files_active_shares_badge
@@ -330,15 +324,15 @@ internal fun fileBadgeColors(item: FileItem): Pair<Color, Color> {
 }
 
 internal fun iconForFileItem(item: FileItem): ImageVector {
-    if (item.isDirectory) return Icons.Default.Folder
+    if (item.isDirectory) return PasserelleIcons.Folder
     val mime = item.mimeType.orEmpty().lowercase()
     return when {
-        mime.startsWith("image/") -> Icons.Default.Image
-        mime.startsWith("video/") -> Icons.Default.VideoFile
-        mime.startsWith("audio/") -> Icons.Default.AudioFile
-        mime == "application/pdf" -> Icons.Default.PictureAsPdf
+        mime.startsWith("image/") -> PasserelleIcons.Image
+        mime.startsWith("video/") -> PasserelleIcons.VideoFile
+        mime.startsWith("audio/") -> PasserelleIcons.AudioFile
+        mime == "application/pdf" -> PasserelleIcons.PictureAsPdf
         mime.contains("zip") || mime.contains("tar") || mime.contains("rar") || mime.contains("7z") ->
-            Icons.Default.Archive
-        else -> Icons.AutoMirrored.Filled.InsertDriveFile
+            PasserelleIcons.Archive
+        else -> PasserelleIcons.InsertDriveFile
     }
 }
