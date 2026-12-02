@@ -104,7 +104,7 @@ fun PasserelleAppRoot() {
     val logoutUseCase: LogoutUseCase = koinInject()
     val platformActions: PlatformActions = koinInject()
     val authStateFlow = remember(observeAuthStateUseCase) { observeAuthStateUseCase() }
-    val isAuthenticated by authStateFlow.collectAsStateWithLifecycle(initialValue = false)
+    val isAuthenticated by authStateFlow.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
     val isRailLayout = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass != WindowWidthSizeClass.COMPACT
 

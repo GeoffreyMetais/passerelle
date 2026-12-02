@@ -682,4 +682,132 @@ class CoreDataRepositoriesTest {
         assertNotNull(sessionStore.current())
         assertEquals("valid_ref", sessionStore.current()?.refreshToken)
     }
+
+    @Test
+    fun `auth repository exposes synchronous StateFlow true when session is already stored`() {
+        val sessionStore = InMemorySessionStore(
+            StoredSession("acc", "ref", "https://s.domaine.fr")
+        )
+        val urlProvider = FixedServerUrlProvider()
+        val client = createPasserelleHttpClient(MockEngine { respond("", HttpStatusCode.OK) }, urlProvider, sessionStore)
+        val repo = AuthRepositoryImpl(client, urlProvider, sessionStore)
+
+        val stateFlow: StateFlow<Boolean> = repo.observeIsAuthenticated()
+
+        assertTrue(stateFlow.value)
+        sessionStore.clear()
+        assertFalse(stateFlow.value)
+    }
+
+    @Test
+    fun `expired jwt access token triggers proactive refresh without initial 401 round-trip`() = runTest {
+        val requestedPaths = mutableListOf<String>()
+        val authHeadersForFiles = mutableListOf<String?>()
+        // JWT payload: {"sub":"admin","exp":1000} -> base64url: eyJzdWIiOiJhZG1pbiIsImV4cCI6MTAwMH0
+        val expiredJwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZG1pbiIsImV4cCI6MTAwMH0.sig"
+        // JWT payload: {"sub":"admin","exp":9999999999} -> base64url: eyJzdWIiOiJhZG1pbiIsImV4cCI6OTk5OTk5OTk5OX0
+        val freshJwt = "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZG1pbiIsImV4cCI6OTk5OTk5OTk5OX0.sig"
+
+        val engine = MockEngine { request ->
+            requestedPaths += request.url.encodedPath
+            when (request.url.encodedPath) {
+                "/api/v1/auth/refresh" -> respond(
+                    content = """
+                        {
+                          "accessToken": "$freshJwt",
+                          "refreshToken": "new_ref",
+                          "expiresInSeconds": 900,
+                          "publicBaseUrl": "https://s.domaine.fr"
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                "/api/v1/files" -> {
+                    authHeadersForFiles += request.headers[HttpHeaders.Authorization]
+                    respond(
+                        content = """{"currentPath":"","parentPath":null,"breadcrumbs":[{"name":"Racine","path":""}],"entries":[]}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+                else -> respond("not found", HttpStatusCode.NotFound)
+            }
+        }
+
+        val sessionStore = InMemorySessionStore(
+            StoredSession(expiredJwt, "old_ref", "https://s.domaine.fr")
+        )
+        val urlProvider = FixedServerUrlProvider()
+        val client = createPasserelleHttpClient(
+            engine = engine,
+            serverUrlProvider = urlProvider,
+            sessionStore = sessionStore,
+            nowEpochSeconds = { 2_000L },
+        )
+        val fileRepo = FileRepositoryImpl(client, urlProvider)
+
+        val result = fileRepo.browse()
+
+        assertIs<Resource.Success<*>>(result)
+        assertEquals(listOf("/api/v1/auth/refresh", "/api/v1/files"), requestedPaths)
+        assertEquals(listOf<String?>("Bearer $freshJwt"), authHeadersForFiles)
+        assertEquals(freshJwt, sessionStore.current()?.accessToken)
+    }
+
+    @Test
+    fun `file repository caches default root listing and auth logout clears it`() = runTest {
+        val engine = MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/api/v1/files" -> respond(
+                    content = """
+                        {
+                          "currentPath": "",
+                          "parentPath": null,
+                          "breadcrumbs": [{"name":"Racine","path":""}],
+                          "entries": [
+                            {
+                              "name": "Photos",
+                              "path": "Photos",
+                              "isDirectory": true,
+                              "sizeBytes": null,
+                              "modifiedAt": "2026-10-14T08:15:30Z",
+                              "mimeType": null,
+                              "hasThumbnail": false,
+                              "activeShareCount": 0
+                            }
+                          ]
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                "/api/v1/auth/logout" -> respond("", HttpStatusCode.NoContent)
+                else -> respond("not found", HttpStatusCode.NotFound)
+            }
+        }
+        val cache = object : fr.passerelle.client.core.platform.LocalKeyValueStore {
+            private val map = mutableMapOf<String, String>()
+            override fun getString(key: String): String? = map[key]
+            override fun putString(key: String, value: String) { map[key] = value }
+            override fun remove(key: String) { map.remove(key) }
+        }
+        val sessionStore = InMemorySessionStore(StoredSession("tok", "ref", "https://s.domaine.fr"))
+        val urlProvider = FixedServerUrlProvider()
+        val client = createPasserelleHttpClient(engine, urlProvider, sessionStore, localCache = cache)
+        val fileRepo = FileRepositoryImpl(client, urlProvider, localCache = cache)
+        val authRepo = AuthRepositoryImpl(client, urlProvider, sessionStore, localCache = cache)
+
+        assertNull(fileRepo.getCachedRootDirectory())
+
+        val browse = fileRepo.browse(path = "", sortBy = SortOption.NAME, sortOrder = SortDirection.ASC, showHidden = false)
+        assertIs<Resource.Success<*>>(browse)
+
+        val cached = fileRepo.getCachedRootDirectory()
+        assertNotNull(cached)
+        assertEquals(listOf("Photos"), cached.entries.map { it.name })
+
+        authRepo.logout()
+        assertNull(fileRepo.getCachedRootDirectory())
+    }
 }

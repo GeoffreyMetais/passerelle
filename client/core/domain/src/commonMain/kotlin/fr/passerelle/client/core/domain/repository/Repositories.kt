@@ -10,9 +10,10 @@ import fr.passerelle.client.core.domain.model.SortDirection
 import fr.passerelle.client.core.domain.model.SortOption
 import fr.passerelle.client.core.domain.model.UpdateShareParams
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 
 interface AuthRepository {
-    fun observeIsAuthenticated(): Flow<Boolean>
+    fun observeIsAuthenticated(): StateFlow<Boolean>
     suspend fun login(
         serverUrl: String,
         username: String,
@@ -24,6 +25,8 @@ interface AuthRepository {
 }
 
 interface FileRepository {
+    fun getCachedRootDirectory(): DirectoryContent? = null
+
     suspend fun browse(
         path: String = "",
         sortBy: SortOption = SortOption.NAME,

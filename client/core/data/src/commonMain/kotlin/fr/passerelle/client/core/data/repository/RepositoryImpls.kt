@@ -9,6 +9,7 @@ import fr.passerelle.client.core.data.remote.dto.LoginRequestDto
 import fr.passerelle.client.core.data.remote.dto.SearchResponseDto
 import fr.passerelle.client.core.data.remote.dto.ShareDto
 import fr.passerelle.client.core.data.remote.dto.SharesResponseDto
+import fr.passerelle.client.core.data.remote.PasserelleJson
 import fr.passerelle.client.core.data.remote.safeApiCall
 import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.error.Resource
@@ -24,6 +25,7 @@ import fr.passerelle.client.core.domain.model.UpdateShareParams
 import fr.passerelle.client.core.domain.repository.AuthRepository
 import fr.passerelle.client.core.domain.repository.FileRepository
 import fr.passerelle.client.core.domain.repository.ShareRepository
+import fr.passerelle.client.core.platform.LocalKeyValueStore
 import fr.passerelle.client.core.platform.ServerUrlProvider
 import fr.passerelle.client.core.platform.SessionStore
 import fr.passerelle.client.core.platform.StoredSession
@@ -40,20 +42,54 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.URLBuilder
 import io.ktor.http.contentType
+import kotlinx.coroutines.ExperimentalForInheritanceCoroutinesApi
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.FlowCollector
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.encodeToString
+
+internal const val ROOT_DIRECTORY_CACHE_KEY = "passerelle_root_directory_cache_v1"
+
+private object UnsetSentinel
+
+@OptIn(ExperimentalForInheritanceCoroutinesApi::class)
+private class MappedStateFlow<T, R>(
+    private val source: StateFlow<T>,
+    private val transform: (T) -> R,
+) : StateFlow<R> {
+    override val value: R
+        get() = transform(source.value)
+
+    override val replayCache: List<R>
+        get() = listOf(value)
+
+    override suspend fun collect(collector: FlowCollector<R>): Nothing {
+        var lastEmitted: Any? = UnsetSentinel
+        source.collect { upstream ->
+            val mapped = transform(upstream)
+            if (lastEmitted !== UnsetSentinel && lastEmitted == mapped) {
+                return@collect
+            }
+            lastEmitted = mapped
+            collector.emit(mapped)
+        }
+    }
+}
 
 internal class AuthRepositoryImpl(
     private val httpClient: HttpClient,
     private val serverUrlProvider: ServerUrlProvider,
     private val sessionStore: SessionStore,
+    private val localCache: LocalKeyValueStore? = null,
 ) : AuthRepository {
 
-    override fun observeIsAuthenticated(): Flow<Boolean> =
-        sessionStore.session.map { it != null }
+    private val isAuthenticatedState: StateFlow<Boolean> =
+        MappedStateFlow(sessionStore.session) { it != null }
+
+    override fun observeIsAuthenticated(): StateFlow<Boolean> = isAuthenticatedState
 
     override suspend fun login(
         serverUrl: String,
@@ -96,6 +132,7 @@ internal class AuthRepositoryImpl(
             Resource.Success(Unit)
         }
         sessionStore.clear()
+        localCache?.remove(ROOT_DIRECTORY_CACHE_KEY)
         httpClient.clearCachedBearerTokens()
         return when (result) {
             is Resource.Success -> Resource.Success(Unit)
@@ -111,7 +148,15 @@ internal class AuthRepositoryImpl(
 internal class FileRepositoryImpl(
     private val httpClient: HttpClient,
     private val serverUrlProvider: ServerUrlProvider,
+    private val localCache: LocalKeyValueStore? = null,
 ) : FileRepository {
+
+    override fun getCachedRootDirectory(): DirectoryContent? {
+        val raw = localCache?.getString(ROOT_DIRECTORY_CACHE_KEY) ?: return null
+        return runCatching {
+            PasserelleJson.decodeFromString<DirectoryContentDto>(raw).toDomain()
+        }.getOrNull()
+    }
 
     override suspend fun browse(
         path: String,
@@ -121,12 +166,24 @@ internal class FileRepositoryImpl(
     ): Resource<DirectoryContent> {
         val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
         return safeApiCall {
-            httpClient.get("$baseUrl/api/v1/files") {
+            val dto = httpClient.get("$baseUrl/api/v1/files") {
                 parameter("path", path)
                 parameter("sortBy", sortBy.apiValue)
                 parameter("sortOrder", sortOrder.apiValue)
                 parameter("showHidden", showHidden)
-            }.body<DirectoryContentDto>().toDomain()
+            }.body<DirectoryContentDto>()
+            if (
+                localCache != null &&
+                path.isEmpty() &&
+                sortBy == SortOption.NAME &&
+                sortOrder == SortDirection.ASC &&
+                !showHidden
+            ) {
+                runCatching {
+                    localCache?.putString(ROOT_DIRECTORY_CACHE_KEY, PasserelleJson.encodeToString(dto))
+                }
+            }
+            dto.toDomain()
         }
     }
 

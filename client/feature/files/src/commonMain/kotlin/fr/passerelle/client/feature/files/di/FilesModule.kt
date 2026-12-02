@@ -15,6 +15,7 @@ val filesModule = module {
             getShareQrSvgUseCase = get(),
             fileRepository = get(),
             platformActions = get(),
+            getCachedRootDirectoryUseCase = get(),
         )
     }
 }
