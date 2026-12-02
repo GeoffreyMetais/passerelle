@@ -17,6 +17,7 @@ val filesModule = module {
             fileRepository = get(),
             platformActions = get(),
             getCachedRootDirectoryUseCase = get(),
+            getCachedDirectoryUseCase = get(),
         )
     }
 }

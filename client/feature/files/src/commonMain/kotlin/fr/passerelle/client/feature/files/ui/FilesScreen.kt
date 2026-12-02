@@ -262,7 +262,7 @@ fun FilesScreenContent(
                         onRefresh = onRefresh,
                     )
 
-                    if (uiState.isLoading) {
+                    if (uiState.isLoadingIndicatorVisible) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
                     }
 

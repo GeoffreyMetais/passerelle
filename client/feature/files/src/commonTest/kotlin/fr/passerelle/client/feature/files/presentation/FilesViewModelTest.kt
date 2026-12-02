@@ -250,21 +250,25 @@ class FilesViewModelTest {
         testScheduler.runCurrent()
         assertTrue(vm.uiState.value.isLoading)
         assertFalse(vm.uiState.value.isPullToRefreshVisible)
+        assertFalse(vm.uiState.value.isLoadingIndicatorVisible)
 
         testScheduler.advanceTimeBy(299L)
         testScheduler.runCurrent()
         assertTrue(vm.uiState.value.isLoading)
         assertFalse(vm.uiState.value.isPullToRefreshVisible)
+        assertFalse(vm.uiState.value.isLoadingIndicatorVisible)
 
         testScheduler.advanceTimeBy(1L)
         testScheduler.runCurrent()
         assertTrue(vm.uiState.value.isLoading)
         assertTrue(vm.uiState.value.isPullToRefreshVisible)
+        assertTrue(vm.uiState.value.isLoadingIndicatorVisible)
 
         testScheduler.advanceTimeBy(200L)
         testScheduler.runCurrent()
         assertFalse(vm.uiState.value.isLoading)
         assertFalse(vm.uiState.value.isPullToRefreshVisible)
+        assertFalse(vm.uiState.value.isLoadingIndicatorVisible)
     }
 
     @Test
@@ -606,6 +610,75 @@ class FilesViewModelTest {
         advanceUntilIdle()
         assertEquals(10, vm.uiState.value.thumbnails.size)
         assertTrue(maxInFlight <= 4, "Expected at most 4 concurrent thumbnail fetches, observed $maxInFlight")
+    }
+
+    @Test
+    fun `cached subdirectory renders immediately from memory without showing progress bar`() = runTest {
+        val cachedPhoto = FileItem("vacances.jpg", "Photos/vacances.jpg", false, 2048L, SAMPLE_DATE, "image/jpeg", false, 0)
+        val freshPhoto = FileItem("nouveau.jpg", "Photos/nouveau.jpg", false, 4096L, SAMPLE_DATE, "image/jpeg", false, 0)
+        val networkGate = kotlinx.coroutines.CompletableDeferred<Resource<DirectoryContent>>()
+        val cachedRepo = object : FileRepository {
+            override fun getCachedDirectory(
+                path: String,
+                sortBy: SortOption,
+                sortOrder: SortDirection,
+                showHidden: Boolean,
+            ): DirectoryContent? = if (path == "Photos") {
+                DirectoryContent(
+                    currentPath = "Photos",
+                    parentPath = "",
+                    breadcrumbs = listOf(Breadcrumb("Racine", ""), Breadcrumb("Photos", "Photos")),
+                    entries = listOf(cachedPhoto),
+                )
+            } else {
+                null
+            }
+
+            override suspend fun browse(
+                path: String,
+                sortBy: SortOption,
+                sortOrder: SortDirection,
+                showHidden: Boolean,
+            ): Resource<DirectoryContent> = networkGate.await()
+
+            override suspend fun search(query: String, path: String, showHidden: Boolean): Resource<List<FileItem>> =
+                Resource.Success(emptyList())
+
+            override suspend fun getThumbnail(path: String): Resource<ByteArray> = Resource.Error(AppError.NotFound)
+
+            override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> =
+                Resource.Success("")
+        }
+
+        val vm = FilesViewModel(
+            initialPath = "Photos",
+            browseDirectoryUseCase = BrowseDirectoryUseCase(cachedRepo),
+            searchFilesUseCase = SearchFilesUseCase(cachedRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = cachedRepo,
+            platformActions = platform,
+            getCachedDirectoryUseCase = fr.passerelle.client.core.domain.usecase.GetCachedDirectoryUseCase(cachedRepo),
+        )
+
+        assertEquals(listOf("vacances.jpg"), vm.uiState.value.entries.map { it.name })
+        assertFalse(vm.uiState.value.isLoading)
+        assertFalse(vm.uiState.value.isLoadingIndicatorVisible)
+
+        networkGate.complete(
+            Resource.Success(
+                DirectoryContent(
+                    currentPath = "Photos",
+                    parentPath = "",
+                    breadcrumbs = listOf(Breadcrumb("Racine", ""), Breadcrumb("Photos", "Photos")),
+                    entries = listOf(freshPhoto),
+                )
+            )
+        )
+        assertEquals(listOf("nouveau.jpg"), vm.uiState.value.entries.map { it.name })
+        assertFalse(vm.uiState.value.isLoadingIndicatorVisible)
     }
 }
 

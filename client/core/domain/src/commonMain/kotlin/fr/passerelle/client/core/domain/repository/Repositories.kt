@@ -27,6 +27,22 @@ interface AuthRepository {
 interface FileRepository {
     fun getCachedRootDirectory(): DirectoryContent? = null
 
+    fun getCachedDirectory(
+        path: String = "",
+        sortBy: SortOption = SortOption.NAME,
+        sortOrder: SortDirection = SortDirection.ASC,
+        showHidden: Boolean = false,
+    ): DirectoryContent? = if (
+        path.isEmpty() &&
+        sortBy == SortOption.NAME &&
+        sortOrder == SortDirection.ASC &&
+        !showHidden
+    ) {
+        getCachedRootDirectory()
+    } else {
+        null
+    }
+
     suspend fun browse(
         path: String = "",
         sortBy: SortOption = SortOption.NAME,

@@ -15,6 +15,7 @@ import fr.passerelle.client.core.domain.model.SortOption
 import fr.passerelle.client.core.domain.repository.FileRepository
 import fr.passerelle.client.core.domain.usecase.BrowseDirectoryUseCase
 import fr.passerelle.client.core.domain.usecase.CreateShareUseCase
+import fr.passerelle.client.core.domain.usecase.GetCachedDirectoryUseCase
 import fr.passerelle.client.core.domain.usecase.GetCachedRootDirectoryUseCase
 import fr.passerelle.client.core.domain.usecase.GetShareQrSvgUseCase
 import fr.passerelle.client.core.domain.usecase.GetSharesUseCase
@@ -44,6 +45,7 @@ class FilesViewModel(
     private val fileRepository: FileRepository,
     private val platformActions: PlatformActions,
     private val getCachedRootDirectoryUseCase: GetCachedRootDirectoryUseCase? = null,
+    private val getCachedDirectoryUseCase: GetCachedDirectoryUseCase? = null,
     initialPath: String = "",
 ) : ViewModel() {
 
@@ -88,19 +90,21 @@ class FilesViewModel(
                     }
                 }
         }
-        val cachedRoot = if (initialPath.isEmpty()) getCachedRootDirectoryUseCase?.invoke() else null
-        if (cachedRoot != null) {
+        val cachedInitial = getCachedDirectoryUseCase?.invoke(initialPath)
+            ?: if (initialPath.isEmpty()) getCachedRootDirectoryUseCase?.invoke() else null
+        if (cachedInitial != null) {
             _uiState.update {
                 it.copy(
-                    currentPath = cachedRoot.currentPath,
-                    parentPath = cachedRoot.parentPath,
-                    breadcrumbs = cachedRoot.breadcrumbs,
-                    entries = cachedRoot.entries,
+                    currentPath = cachedInitial.currentPath,
+                    parentPath = cachedInitial.parentPath,
+                    breadcrumbs = cachedInitial.breadcrumbs,
+                    entries = cachedInitial.entries,
                     isLoading = false,
+                    isLoadingIndicatorVisible = false,
                     error = null,
                 )
             }
-            prefetchThumbnails(cachedRoot.entries)
+            prefetchThumbnails(cachedInitial.entries)
             loadDirectory(initialPath, backgroundRefresh = true)
         } else {
             loadDirectory(initialPath)
@@ -117,12 +121,41 @@ class FilesViewModel(
     ) {
         browseJob?.cancel()
         searchJob?.cancel()
-        if (!backgroundRefresh) {
+        val current = _uiState.value
+        val cached = if (!immediateRefreshSpinner && !backgroundRefresh) {
+            getCachedDirectoryUseCase?.invoke(
+                path = path,
+                sortBy = current.sortOption,
+                sortOrder = current.sortDirection,
+                showHidden = current.showHidden,
+            )
+        } else {
+            null
+        }
+        val effectiveBackgroundRefresh = backgroundRefresh || cached != null
+        if (cached != null) {
+            refreshSpinnerDelayJob?.cancel()
+            _uiState.update {
+                it.copy(
+                    currentPath = cached.currentPath,
+                    parentPath = cached.parentPath,
+                    breadcrumbs = cached.breadcrumbs,
+                    entries = cached.entries,
+                    isSearchActive = false,
+                    searchQuery = "",
+                    isLoading = false,
+                    isLoadingIndicatorVisible = false,
+                    isPullToRefreshVisible = false,
+                    error = null,
+                )
+            }
+            prefetchThumbnails(cached.entries)
+        }
+        if (!effectiveBackgroundRefresh) {
             scheduleRefreshSpinner(immediate = immediateRefreshSpinner)
         }
         browseJob = viewModelScope.launch {
-            val current = _uiState.value
-            if (!backgroundRefresh) {
+            if (!effectiveBackgroundRefresh) {
                 _uiState.update {
                     it.copy(
                         currentPath = path,
@@ -130,6 +163,7 @@ class FilesViewModel(
                         isSearchActive = false,
                         searchQuery = "",
                         isLoading = true,
+                        isLoadingIndicatorVisible = false,
                         isPullToRefreshVisible = immediateRefreshSpinner,
                         error = null,
                     )
@@ -149,6 +183,7 @@ class FilesViewModel(
                         breadcrumbs = content.breadcrumbs,
                         entries = content.entries,
                         isLoading = false,
+                        isLoadingIndicatorVisible = false,
                         isPullToRefreshVisible = false,
                         error = null,
                     )
@@ -159,6 +194,7 @@ class FilesViewModel(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
+                        isLoadingIndicatorVisible = false,
                         isPullToRefreshVisible = false,
                         error = err.toFilesUiError(),
                     )
@@ -228,6 +264,7 @@ class FilesViewModel(
                 it.copy(
                     isSearchActive = true,
                     isLoading = true,
+                    isLoadingIndicatorVisible = false,
                     isPullToRefreshVisible = immediateRefreshSpinner,
                     error = null,
                 )
@@ -242,6 +279,7 @@ class FilesViewModel(
                     it.copy(
                         entries = results,
                         isLoading = false,
+                        isLoadingIndicatorVisible = false,
                         isPullToRefreshVisible = false,
                         error = null,
                     )
@@ -252,6 +290,7 @@ class FilesViewModel(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
+                        isLoadingIndicatorVisible = false,
                         isPullToRefreshVisible = false,
                         error = err.toFilesUiError(),
                     )
@@ -266,7 +305,14 @@ class FilesViewModel(
         refreshSpinnerDelayJob = viewModelScope.launch {
             kotlinx.coroutines.delay(NATURAL_LOAD_SPINNER_DELAY_MS)
             _uiState.update { state ->
-                if (state.isLoading) state.copy(isPullToRefreshVisible = true) else state
+                if (state.isLoading) {
+                    state.copy(
+                        isPullToRefreshVisible = true,
+                        isLoadingIndicatorVisible = true,
+                    )
+                } else {
+                    state
+                }
             }
         }
     }

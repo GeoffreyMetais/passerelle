@@ -10,6 +10,7 @@ import fr.passerelle.client.core.domain.repository.ShareRepository
 import fr.passerelle.client.core.domain.usecase.BrowseDirectoryUseCase
 import fr.passerelle.client.core.domain.usecase.CreateShareUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteShareUseCase
+import fr.passerelle.client.core.domain.usecase.GetCachedDirectoryUseCase
 import fr.passerelle.client.core.domain.usecase.GetCachedRootDirectoryUseCase
 import fr.passerelle.client.core.domain.usecase.GetShareQrSvgUseCase
 import fr.passerelle.client.core.domain.usecase.GetSharesUseCase
@@ -31,13 +32,14 @@ val coreDataModule = module {
     }
 
     single<AuthRepository> { AuthRepositoryImpl(get(), get(), get(), localCache = get()) }
-    single<FileRepository> { FileRepositoryImpl(get(), get(), localCache = get()) }
+    single<FileRepository> { FileRepositoryImpl(get(), get(), localCache = get(), sessionStore = get()) }
     single<ShareRepository> { ShareRepositoryImpl(get(), get()) }
 
     factory { LoginUseCase(get()) }
     factory { LogoutUseCase(get()) }
     factory { ObserveAuthStateUseCase(get()) }
     factory { GetCachedRootDirectoryUseCase(get()) }
+    factory { GetCachedDirectoryUseCase(get()) }
     factory { BrowseDirectoryUseCase(get()) }
     factory { SearchFilesUseCase(get()) }
     factory { CreateShareUseCase(get()) }

@@ -149,7 +149,27 @@ internal class FileRepositoryImpl(
     private val httpClient: HttpClient,
     private val serverUrlProvider: ServerUrlProvider,
     private val localCache: LocalKeyValueStore? = null,
+    private val sessionStore: SessionStore? = null,
 ) : FileRepository {
+
+    private data class DirectoryCacheKey(
+        val path: String,
+        val sortBy: SortOption,
+        val sortOrder: SortDirection,
+        val showHidden: Boolean,
+    )
+
+    private val memoryDirectoryCache = LinkedHashMap<DirectoryCacheKey, DirectoryContent>()
+    private var cachedSessionRefreshToken: String? = null
+
+    private fun syncMemoryCacheWithSession() {
+        val store = sessionStore ?: return
+        val currentRefreshToken = store.current()?.refreshToken
+        if (currentRefreshToken == null || currentRefreshToken != cachedSessionRefreshToken) {
+            memoryDirectoryCache.clear()
+            cachedSessionRefreshToken = currentRefreshToken
+        }
+    }
 
     override fun getCachedRootDirectory(): DirectoryContent? {
         val raw = localCache?.getString(ROOT_DIRECTORY_CACHE_KEY) ?: return null
@@ -158,23 +178,51 @@ internal class FileRepositoryImpl(
         }.getOrNull()
     }
 
+    override fun getCachedDirectory(
+        path: String,
+        sortBy: SortOption,
+        sortOrder: SortDirection,
+        showHidden: Boolean,
+    ): DirectoryContent? {
+        syncMemoryCacheWithSession()
+        val normalizedPath = path.trim().trim('/')
+        val key = DirectoryCacheKey(normalizedPath, sortBy, sortOrder, showHidden)
+        memoryDirectoryCache[key]?.let { return it }
+        return if (
+            normalizedPath.isEmpty() &&
+            sortBy == SortOption.NAME &&
+            sortOrder == SortDirection.ASC &&
+            !showHidden
+        ) {
+            getCachedRootDirectory()
+        } else {
+            null
+        }
+    }
+
     override suspend fun browse(
         path: String,
         sortBy: SortOption,
         sortOrder: SortDirection,
         showHidden: Boolean,
     ): Resource<DirectoryContent> {
+        val normalizedPath = path.trim().trim('/')
         val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
         return safeApiCall {
             val dto = httpClient.get("$baseUrl/api/v1/files") {
-                parameter("path", path)
+                parameter("path", normalizedPath)
                 parameter("sortBy", sortBy.apiValue)
                 parameter("sortOrder", sortOrder.apiValue)
                 parameter("showHidden", showHidden)
             }.body<DirectoryContentDto>()
+            val domain = dto.toDomain()
+            cacheDirectoryInMemory(
+                key = DirectoryCacheKey(normalizedPath, sortBy, sortOrder, showHidden),
+                content = domain,
+            )
             if (
                 localCache != null &&
-                path.isEmpty() &&
+                normalizedPath.isEmpty() &&
                 sortBy == SortOption.NAME &&
                 sortOrder == SortDirection.ASC &&
                 !showHidden
@@ -183,8 +231,25 @@ internal class FileRepositoryImpl(
                     localCache?.putString(ROOT_DIRECTORY_CACHE_KEY, PasserelleJson.encodeToString(dto))
                 }
             }
-            dto.toDomain()
+            domain
         }
+    }
+
+    private fun cacheDirectoryInMemory(key: DirectoryCacheKey, content: DirectoryContent) {
+        syncMemoryCacheWithSession()
+        if (sessionStore != null && sessionStore.current() == null) return
+        memoryDirectoryCache.remove(key)
+        memoryDirectoryCache[key] = content
+        if (memoryDirectoryCache.size > MAX_MEMORY_DIRECTORY_CACHE_ENTRIES) {
+            val eldestKey = memoryDirectoryCache.keys.firstOrNull()
+            if (eldestKey != null) {
+                memoryDirectoryCache.remove(eldestKey)
+            }
+        }
+    }
+
+    companion object {
+        private const val MAX_MEMORY_DIRECTORY_CACHE_ENTRIES = 64
     }
 
     override suspend fun search(
