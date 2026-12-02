@@ -9,16 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Event
-import androidx.compose.material.icons.filled.FolderZip
-import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -38,6 +31,7 @@ import fr.passerelle.client.core.designsystem.component.PasserelleStatusPill
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
 import fr.passerelle.client.core.designsystem.component.PasserelleSurfaceCard
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
+import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_copy_link
 import fr.passerelle.client.core.designsystem.resources.action_delete
@@ -80,7 +74,7 @@ internal fun ShareCard(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 PasserelleIconBadge(
-                    icon = if (share.isDirectory) Icons.Default.FolderZip else Icons.AutoMirrored.Filled.InsertDriveFile,
+                    icon = if (share.isDirectory) PasserelleIcons.FolderZip else PasserelleIcons.InsertDriveFile,
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
                     contentColor = MaterialTheme.colorScheme.primary,
                     size = 40.dp,
@@ -142,7 +136,7 @@ internal fun ShareCard(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.xs + 2.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Link,
+                        imageVector = PasserelleIcons.Link,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(16.dp),
@@ -157,7 +151,7 @@ internal fun ShareCard(
                     )
                     TooltipIconButton(
                         tooltipText = stringResource(Res.string.action_copy_link),
-                        icon = Icons.Default.ContentCopy,
+                        icon = PasserelleIcons.ContentCopy,
                         tint = MaterialTheme.colorScheme.primary,
                         onClick = onCopyLink,
                     )
@@ -171,7 +165,7 @@ internal fun ShareCard(
                     horizontalArrangement = Arrangement.spacedBy(Spacing.xs + 2.dp),
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Download,
+                        imageVector = PasserelleIcons.Download,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.size(15.dp),
@@ -203,7 +197,7 @@ internal fun ShareCard(
                         horizontalArrangement = Arrangement.spacedBy(Spacing.xs + 2.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Event,
+                            imageVector = PasserelleIcons.Event,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.outline,
                             modifier = Modifier.size(15.dp),
@@ -221,7 +215,7 @@ internal fun ShareCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     TooltipIconButton(
                         tooltipText = stringResource(Res.string.action_copy_link),
-                        icon = Icons.Default.ContentCopy,
+                        icon = PasserelleIcons.ContentCopy,
                         onClick = onCopyLink,
                     )
                     TooltipIconButton(
@@ -231,7 +225,7 @@ internal fun ShareCard(
                     )
                     TooltipIconButton(
                         tooltipText = stringResource(Res.string.action_qr_code),
-                        icon = Icons.Default.QrCode2,
+                        icon = PasserelleIcons.QrCode2,
                         onClick = onOpenQr,
                     )
                     TooltipIconButton(
