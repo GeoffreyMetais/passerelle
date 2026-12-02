@@ -18,10 +18,14 @@ class AppDestinationTest {
 
     @Test
     fun appDestinationsRoundTripWithJsonSerialization() {
-        val filesEncoded = Json.encodeToString<AppDestination>(AppDestination.Files)
+        val rootFiles = AppDestination.Files()
+        val nestedFiles = AppDestination.Files(path = "Photos/2025")
+        val rootEncoded = Json.encodeToString<AppDestination>(rootFiles)
+        val nestedEncoded = Json.encodeToString<AppDestination>(nestedFiles)
         val sharesEncoded = Json.encodeToString<AppDestination>(AppDestination.Shares)
 
-        assertEquals(AppDestination.Files, Json.decodeFromString<AppDestination>(filesEncoded))
+        assertEquals(rootFiles, Json.decodeFromString<AppDestination>(rootEncoded))
+        assertEquals(nestedFiles, Json.decodeFromString<AppDestination>(nestedEncoded))
         assertEquals(AppDestination.Shares, Json.decodeFromString<AppDestination>(sharesEncoded))
     }
 }
