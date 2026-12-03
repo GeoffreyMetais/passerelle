@@ -62,7 +62,7 @@ impl Config {
     pub fn from_env() -> Result<Self, DomainError> {
         let bind_raw = std::env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_string());
         let bind_addr: SocketAddr = bind_raw.parse().map_err(|e| {
-            DomainError::ValidationError(format!("BIND_ADDR invalide '{bind_raw}': {e}"))
+            DomainError::ValidationError(format!("Invalid BIND_ADDR '{bind_raw}': {e}"))
         })?;
 
         let data_dir =
@@ -78,7 +78,7 @@ impl Config {
             .filter(|s| !s.is_empty())
             .ok_or_else(|| {
                 DomainError::ValidationError(
-                    "La variable d'environnement ADMIN_PASSWORD est obligatoire.".to_string(),
+                    "The ADMIN_PASSWORD environment variable is mandatory.".to_string(),
                 )
             })?;
 
@@ -87,7 +87,7 @@ impl Config {
             .filter(|s| s.len() >= 16)
             .ok_or_else(|| {
                 DomainError::ValidationError(
-                    "La variable d'environnement JWT_SECRET est obligatoire (min 16 caractères)."
+                    "The JWT_SECRET environment variable is mandatory (min 16 characters)."
                         .to_string(),
                 )
             })?;
@@ -112,7 +112,7 @@ impl Config {
 
         let max_zip_size_bytes = match std::env::var("MAX_ZIP_SIZE_BYTES") {
             Ok(v) => v.parse::<u64>().map_err(|e| {
-                DomainError::ValidationError(format!("MAX_ZIP_SIZE_BYTES invalide '{v}': {e}"))
+                DomainError::ValidationError(format!("Invalid MAX_ZIP_SIZE_BYTES '{v}': {e}"))
             })?,
             Err(_) => DEFAULT_MAX_ZIP_SIZE_BYTES,
         };

@@ -3,51 +3,51 @@ use thiserror::Error;
 /// Pure business errors of the Domain layer.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum DomainError {
-    #[error("Identifiants administrateur invalides.")]
+    #[error("Invalid administrator credentials.")]
     InvalidCredentials,
 
-    #[error("Authentification requise.")]
+    #[error("Authentication required.")]
     Unauthorized,
 
-    #[error("Jeton expiré.")]
+    #[error("Token expired.")]
     TokenExpired,
 
-    #[error("Chemin interdit ou invalide.")]
+    #[error("Forbidden or invalid path.")]
     ForbiddenPath,
 
-    #[error("Ressource introuvable.")]
+    #[error("Resource not found.")]
     NotFound,
 
-    #[error("Ce slug personnalisé est déjà utilisé.")]
+    #[error("This custom slug is already in use.")]
     SlugAlreadyExists,
 
-    #[error("Ce slug est réservé par le système.")]
+    #[error("This slug is reserved by the system.")]
     ReservedSlug,
 
-    #[error("Slug invalide : doit contenir 3 à 64 caractères alphanumériques, '-' ou '_'.")]
+    #[error("Invalid slug: must contain 3 to 64 alphanumeric characters, '-' or '_'.")]
     InvalidSlug,
 
-    #[error("La taille du dossier dépasse la limite autorisée pour l'export ZIP.")]
+    #[error("Folder size exceeds the allowed limit for ZIP export.")]
     PayloadTooLarge,
 
-    #[error("Ce lien de partage a expiré.")]
+    #[error("This share link has expired.")]
     ShareExpired,
 
-    #[error("Ce lien de partage a été révoqué.")]
+    #[error("This share link has been revoked.")]
     ShareRevoked,
 
-    #[error("Le quota maximal de téléchargements est atteint.")]
+    #[error("The maximum download quota has been reached.")]
     QuotaExceeded,
 
-    #[error("Mot de passe invalide.")]
+    #[error("Invalid password.")]
     InvalidPassword,
 
-    #[error("Paramètre invalide : {0}")]
+    #[error("Invalid parameter: {0}")]
     ValidationError(String),
 
-    #[error("Trop de requêtes, veuillez réessayer plus tard.")]
+    #[error("Too many requests, please try again later.")]
     RateLimited,
 
-    #[error("Erreur interne : {0}")]
+    #[error("Internal error: {0}")]
     Internal(String),
 }

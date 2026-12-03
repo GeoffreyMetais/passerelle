@@ -17,7 +17,7 @@ impl PathGuard {
         })?;
         if !canonical_root.is_dir() {
             return Err(DomainError::Internal(format!(
-                "DATA_DIR n'est pas un dossier: {}",
+                "DATA_DIR is not a directory: {}",
                 canonical_root.display()
             )));
         }

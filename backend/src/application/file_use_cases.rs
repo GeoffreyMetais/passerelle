@@ -61,7 +61,7 @@ impl FileUseCases {
         let trimmed = query.trim();
         if trimmed.is_empty() {
             return Err(DomainError::ValidationError(
-                "Le paramètre de recherche 'q' est obligatoire.".to_string(),
+                "Search parameter 'q' is required.".to_string(),
             ));
         }
 
@@ -92,7 +92,7 @@ impl FileUseCases {
         let meta = self.fs.get_metadata(&rel_path).await?;
         if meta.is_directory {
             return Err(DomainError::ValidationError(
-                "Le téléchargement direct admin ne supporte que les fichiers.".to_string(),
+                "Direct admin download supports files only.".to_string(),
             ));
         }
         Ok(meta)

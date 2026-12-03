@@ -2,12 +2,14 @@ mod common;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use common::TestEnv;
 use serde_json::{Value, json};
 use std::io::{Cursor, Read};
 
 #[tokio::test]
-async fn password_protected_share_unlock_cookie_query_password_and_range_no_double_count() {
+async fn password_protected_share_unlock_cookie_basic_auth_and_range_no_double_count() {
     let env = TestEnv::new().await;
     let (access, _) = env.login().await;
 
@@ -109,12 +111,22 @@ async fn password_protected_share_unlock_cookie_query_password_and_range_no_doub
     let list_json: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(list_json["shares"][0]["downloadCount"], 1);
 
-    // Direct curl/wget download via ?password=... (consumes the 2nd and last quota)
+    // Password in the URL query is rejected: it leaks into logs and browser history
     let dl_query = Request::builder()
         .uri("/d/secure-readme?password=my-secret-password")
         .body(Body::empty())
         .unwrap();
-    let (status, _, bytes) = env.send(dl_query).await;
+    let (status, _, _) = env.send(dl_query).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Direct curl/wget download via Authorization: Basic (consumes the 2nd and last quota)
+    let basic = BASE64.encode("anyuser:my-secret-password");
+    let dl_basic = Request::builder()
+        .uri("/d/secure-readme")
+        .header(header::AUTHORIZATION, format!("Basic {basic}"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, bytes) = env.send(dl_basic).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(bytes, b"0123456789ABCDEF");
 }

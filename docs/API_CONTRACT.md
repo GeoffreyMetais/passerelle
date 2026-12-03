@@ -263,7 +263,7 @@ Request (optional fields for partial update):
 2. **`POST /{slug}/unlock`** (`application/x-www-form-urlencoded` `password=...`, Rate-limited):
    - Verifies the Argon2id hash; if valid, sets a signed `HttpOnly; SameSite=Lax` cookie valid for 1 hour for this `slug` and redirects (`303 See Other`) to `/{slug}`.
 3. **`GET /d/{slug}`**:
-   - Allowed if there is no password, OR a valid unlock cookie, OR a valid `?password=...` / `Authorization: Basic` (for `curl`/`wget`).
+   - Allowed if there is no password, OR a valid unlock cookie, OR a valid `Authorization: Basic` (for `curl`/`wget`). Passing the password via the URL query string (`?password=...`) is **not supported**: it would leak into reverse proxy logs and browser history.
    - Increments `download_count` and updates `last_accessed_at` atomically in SQLite (`UPDATE share_links SET download_count = download_count + 1 ... WHERE id = ? AND is_revoked = 0 AND (max_downloads IS NULL OR download_count < max_downloads)`).
    - **If file**: serves the file with `Range` support (`206 Partial Content`; note: do not re-increment the quota on continuation `Range` requests `bytes=N-` with `N > 0`, so as not to penalize a download manager or media player!).
    - **If folder**: generates a continuous stream (`Content-Type: application/zip`, `Content-Disposition: attachment; filename="<name>.zip"`) of a **ZIP64** archive in `Stored` mode (constant memory) containing the folder's relative tree (skipping hidden NAS files).

@@ -47,7 +47,7 @@ Passerelle strictly separates the admin interface (PWA) from the API server and 
 - **Full access control on links**:
   - Custom or short random slug (8 characters) with reserved-route protection (`api`, `d`, `health`, `assets`, `robots.txt`, `favicon.ico`).
   - UTC expiration date and maximum download quota decremented atomically in SQLite.
-  - Optional **Argon2id**-hashed password, unlockable via HTML form (`POST /{slug}/unlock` with `HttpOnly; SameSite=Lax` cookie scoped to the subdirectory), `?password=...`, or `Authorization: Basic` (`curl`/`wget` compatible).
+  - Optional **Argon2id**-hashed password, unlockable via HTML form (`POST /{slug}/unlock` with `HttpOnly; SameSite=Lax` cookie scoped to the subdirectory) or `Authorization: Basic` (`curl`/`wget` compatible; passwords are never accepted via the URL query string to avoid leaking into logs and browser history).
   - Instant revocation and vector **SVG QR Code** generation (`GET /api/v1/shares/{id}/qr`).
 - **Ultra-light public pages**: Material 3 HTML/CSS rendered server-side via Askama (`< 20 KB`), automatic light/dark theme, and OpenGraph tags (`og:title`, `og:description`, `og:type`).
 - **Kotlin Multiplatform Material 3 Adaptive client**:

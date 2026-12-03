@@ -1,6 +1,6 @@
 use crate::application::share_use_cases::PublicShareStatus;
 use crate::domain::errors::DomainError;
-use crate::infrastructure::fs::stream_directory_zip;
+use crate::infrastructure::fs::{collect_zip_entries, stream_directory_zip};
 use crate::infrastructure::http::error::ApiError;
 use crate::infrastructure::http::handlers_files::sanitize_filename;
 use crate::infrastructure::http::state::{AppState, extract_client_ip};
@@ -223,22 +223,13 @@ pub async fn unlock_public_share(
     }
 }
 
-#[derive(Debug, Deserialize)]
-pub struct DownloadQuery {
-    pub password: Option<String>,
-}
-
 pub async fn download_public_share(
     State(state): State<AppState>,
     Path(slug): Path<String>,
-    Query(query): Query<DownloadQuery>,
     req: Request,
 ) -> Result<Response, ApiError> {
     let cookie_val = extract_unlock_cookie(req.headers(), &slug);
-    let provided_password = query
-        .password
-        .clone()
-        .or_else(|| extract_basic_auth_password(req.headers()));
+    let provided_password = extract_basic_auth_password(req.headers());
 
     let is_range_continuation = is_nonzero_range_header(req.headers());
 
@@ -255,11 +246,9 @@ pub async fn download_public_share(
     let abs_path = state.path_guard.resolve(&share.relative_path)?;
 
     if share.is_directory {
-        let stream = stream_directory_zip(
-            state.path_guard.clone(),
-            abs_path,
-            share.target_name.clone(),
-        );
+        let zip_entries =
+            collect_zip_entries(&state.path_guard, &abs_path, &share.target_name).await?;
+        let stream = stream_directory_zip(zip_entries);
         let zip_name = format!("{}.zip", share.target_name);
         let disp = format!(
             "attachment; filename=\"{}\"; filename*=UTF-8''{}",

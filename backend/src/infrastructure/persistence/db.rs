@@ -9,7 +9,7 @@ use std::time::Duration;
 pub async fn init_sqlite_pool(state_dir: &Path) -> Result<SqlitePool, DomainError> {
     tokio::fs::create_dir_all(state_dir)
         .await
-        .map_err(|e| DomainError::Internal(format!("Impossible de cr\u{e9}er STATE_DIR: {e}")))?;
+        .map_err(|e| DomainError::Internal(format!("Failed to create STATE_DIR: {e}")))?;
 
     let db_path = state_dir.join("passerelle.db");
     let db_url = format!("sqlite://{}", db_path.display());

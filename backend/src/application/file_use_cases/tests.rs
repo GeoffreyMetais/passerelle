@@ -125,7 +125,7 @@ async fn search_files_rejects_empty_query_and_returns_matches() {
     assert_eq!(
         uc.search_files("   ", "", false).await,
         Err(DomainError::ValidationError(
-            "Le paramètre de recherche 'q' est obligatoire.".to_string()
+            "Search parameter 'q' is required.".to_string()
         ))
     );
 
