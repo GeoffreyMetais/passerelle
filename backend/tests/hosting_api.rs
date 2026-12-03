@@ -151,3 +151,46 @@ async fn subpath_hosting_prefixes_routes_urls_redirects_and_cookies() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(bytes, b"0123456789ABCDEF");
 }
+
+#[tokio::test]
+async fn cors_allows_configured_origin_and_rejects_unknown_origin() {
+    let env = TestEnv::new().await;
+
+    // Preflight from the allowed origin returns CORS headers
+    let preflight = Request::builder()
+        .method("OPTIONS")
+        .uri("/api/v1/auth/login")
+        .header(header::ORIGIN, "http://localhost:3000")
+        .header("access-control-request-method", "POST")
+        .body(Body::empty())
+        .unwrap();
+    let (status, headers, _) = env.send(preflight).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
+        "http://localhost:3000"
+    );
+
+    // Simple GET from the allowed origin echoes the origin
+    let simple = Request::builder()
+        .uri("/health")
+        .header(header::ORIGIN, "http://localhost:3000")
+        .body(Body::empty())
+        .unwrap();
+    let (status, headers, _) = env.send(simple).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).unwrap(),
+        "http://localhost:3000"
+    );
+
+    // Unknown origin gets no CORS headers
+    let evil = Request::builder()
+        .uri("/health")
+        .header(header::ORIGIN, "https://evil.example.com")
+        .body(Body::empty())
+        .unwrap();
+    let (status, headers, _) = env.send(evil).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+}

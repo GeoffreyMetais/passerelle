@@ -17,7 +17,7 @@ impl WebpThumbnailer {
     pub async fn new(guard: PathGuard, state_dir: &Path) -> Result<Self, DomainError> {
         let cache_dir = state_dir.join("cache").join("thumbnails");
         tokio::fs::create_dir_all(&cache_dir).await.map_err(|e| {
-            DomainError::Internal(format!("Impossible de cr\u{e9}er cache/thumbnails: {e}"))
+            DomainError::Internal(format!("Failed to create cache/thumbnails: {e}"))
         })?;
         Ok(Self { guard, cache_dir })
     }

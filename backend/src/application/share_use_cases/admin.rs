@@ -25,7 +25,7 @@ impl ShareUseCases {
         let expires_at = match cmd.expires_in_seconds {
             Some(secs) if secs <= 0 => {
                 return Err(DomainError::ValidationError(
-                    "expiresInSeconds doit \u{ea}tre strictement positif.".to_string(),
+                    "expiresInSeconds must be strictly positive.".to_string(),
                 ));
             }
             Some(secs) => Some(now + Duration::seconds(secs)),
@@ -35,7 +35,7 @@ impl ShareUseCases {
         let max_downloads = match cmd.max_downloads {
             Some(max) if max <= 0 => {
                 return Err(DomainError::ValidationError(
-                    "maxDownloads doit \u{ea}tre strictement positif.".to_string(),
+                    "maxDownloads must be strictly positive.".to_string(),
                 ));
             }
             Some(max) => Some(max as u64),
@@ -45,7 +45,7 @@ impl ShareUseCases {
         let password_hash = match cmd.password {
             Some(ref p) if p.is_empty() => {
                 return Err(DomainError::ValidationError(
-                    "Le mot de passe ne peut pas \u{ea}tre vide.".to_string(),
+                    "The password cannot be empty.".to_string(),
                 ));
             }
             Some(ref p) => Some(self.hasher.hash_password(p)?),
@@ -90,7 +90,7 @@ impl ShareUseCases {
             }
         }
         Err(DomainError::Internal(
-            "Impossible de g\u{e9}n\u{e9}rer un slug unique.".to_string(),
+            "Failed to generate a unique slug.".to_string(),
         ))
     }
 
@@ -119,7 +119,7 @@ impl ShareUseCases {
         let max_downloads = match cmd.max_downloads {
             Some(max) if max <= 0 => {
                 return Err(DomainError::ValidationError(
-                    "maxDownloads doit \u{ea}tre strictement positif.".to_string(),
+                    "maxDownloads must be strictly positive.".to_string(),
                 ));
             }
             Some(max) => Some(max as u64),
@@ -129,7 +129,7 @@ impl ShareUseCases {
         let new_password_hash = match cmd.new_password {
             Some(ref p) if p.is_empty() => {
                 return Err(DomainError::ValidationError(
-                    "Le mot de passe ne peut pas \u{ea}tre vide.".to_string(),
+                    "The password cannot be empty.".to_string(),
                 ));
             }
             Some(ref p) => Some(self.hasher.hash_password(p)?),

@@ -8,7 +8,7 @@ mod zip_stream;
 pub use local_fs::LocalFileSystem;
 pub use path_guard::PathGuard;
 pub use thumbnails::WebpThumbnailer;
-pub use zip_stream::stream_directory_zip;
+pub use zip_stream::{collect_zip_entries, stream_directory_zip};
 
 use std::path::Path;
 
