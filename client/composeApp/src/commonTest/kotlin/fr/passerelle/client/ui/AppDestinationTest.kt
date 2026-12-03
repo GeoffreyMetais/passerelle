@@ -1,5 +1,7 @@
 package fr.passerelle.client.ui
 
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
+import androidx.window.core.layout.WindowWidthSizeClass
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -14,6 +16,26 @@ class AppDestinationTest {
         assertTrue(isFilesDestination(isSharesRoute = null))
         assertTrue(isFilesDestination(isSharesRoute = false))
         assertFalse(isFilesDestination(isSharesRoute = true))
+    }
+
+    @Test
+    fun navigationSuiteTypeUsesRailForMediumAndExpandedWidthUnlessTabletop() {
+        assertEquals(
+            NavigationSuiteType.NavigationBar,
+            navigationSuiteTypeFor(widthSizeClass = WindowWidthSizeClass.COMPACT, isTabletop = false),
+        )
+        assertEquals(
+            NavigationSuiteType.NavigationRail,
+            navigationSuiteTypeFor(widthSizeClass = WindowWidthSizeClass.MEDIUM, isTabletop = false),
+        )
+        assertEquals(
+            NavigationSuiteType.NavigationRail,
+            navigationSuiteTypeFor(widthSizeClass = WindowWidthSizeClass.EXPANDED, isTabletop = false),
+        )
+        assertEquals(
+            NavigationSuiteType.NavigationBar,
+            navigationSuiteTypeFor(widthSizeClass = WindowWidthSizeClass.EXPANDED, isTabletop = true),
+        )
     }
 
     @Test
