@@ -96,10 +96,10 @@ internal fun isFilesDestination(isSharesRoute: Boolean?): Boolean = isSharesRout
 
 internal fun navigationSuiteTypeFor(
     widthSizeClass: WindowWidthSizeClass,
-    isTabletop: Boolean = false,
-): NavigationSuiteType = when {
-    isTabletop || widthSizeClass == WindowWidthSizeClass.COMPACT -> NavigationSuiteType.NavigationBar
-    else -> NavigationSuiteType.NavigationRail
+): NavigationSuiteType = if (widthSizeClass == WindowWidthSizeClass.COMPACT) {
+    NavigationSuiteType.NavigationBar
+} else {
+    NavigationSuiteType.NavigationRail
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class)
@@ -115,10 +115,8 @@ fun PasserelleAppRoot() {
     val authStateFlow = remember(observeAuthStateUseCase) { observeAuthStateUseCase() }
     val isAuthenticated by authStateFlow.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
-    val adaptiveInfo = currentWindowAdaptiveInfo()
     val navigationLayoutType = navigationSuiteTypeFor(
-        widthSizeClass = adaptiveInfo.windowSizeClass.windowWidthSizeClass,
-        isTabletop = adaptiveInfo.windowPosture.isTabletop,
+        widthSizeClass = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass,
     )
     val isRailLayout = navigationLayoutType == NavigationSuiteType.NavigationRail
 

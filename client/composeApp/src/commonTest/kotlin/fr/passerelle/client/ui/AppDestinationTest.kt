@@ -19,22 +19,18 @@ class AppDestinationTest {
     }
 
     @Test
-    fun navigationSuiteTypeUsesRailForMediumAndExpandedWidthUnlessTabletop() {
+    fun navigationSuiteTypeUsesRailForMediumAndExpandedWidth() {
         assertEquals(
             NavigationSuiteType.NavigationBar,
-            navigationSuiteTypeFor(widthSizeClass = WindowWidthSizeClass.COMPACT, isTabletop = false),
+            navigationSuiteTypeFor(WindowWidthSizeClass.COMPACT),
         )
         assertEquals(
             NavigationSuiteType.NavigationRail,
-            navigationSuiteTypeFor(widthSizeClass = WindowWidthSizeClass.MEDIUM, isTabletop = false),
+            navigationSuiteTypeFor(WindowWidthSizeClass.MEDIUM),
         )
         assertEquals(
             NavigationSuiteType.NavigationRail,
-            navigationSuiteTypeFor(widthSizeClass = WindowWidthSizeClass.EXPANDED, isTabletop = false),
-        )
-        assertEquals(
-            NavigationSuiteType.NavigationBar,
-            navigationSuiteTypeFor(widthSizeClass = WindowWidthSizeClass.EXPANDED, isTabletop = true),
+            navigationSuiteTypeFor(WindowWidthSizeClass.EXPANDED),
         )
     }
 
