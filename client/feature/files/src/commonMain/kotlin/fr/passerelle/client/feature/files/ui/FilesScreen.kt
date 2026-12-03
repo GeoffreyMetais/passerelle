@@ -17,7 +17,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -51,6 +53,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +61,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.passerelle.client.core.designsystem.component.PasserellePullToRefreshBox
 import fr.passerelle.client.core.designsystem.component.PlatformBackHandler
 import fr.passerelle.client.core.designsystem.component.SvgQrCodeView
+import fr.passerelle.client.core.designsystem.component.rememberCollapsibleHeaderState
 import fr.passerelle.client.core.designsystem.error.resolveMessage
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_close
@@ -189,6 +193,23 @@ fun FilesScreenContent(
     val searchFocusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     var customPanelWidth by rememberSaveable { mutableStateOf<Float?>(null) }
+    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
+    val collapsibleHeaderState = rememberCollapsibleHeaderState(
+        canCollapse = {
+            if (uiState.isSearchActive) {
+                false
+            } else if (uiState.viewMode == FilesViewMode.LIST) {
+                listState.canScrollForward || listState.canScrollBackward
+            } else {
+                gridState.canScrollForward || gridState.canScrollBackward
+            }
+        },
+    )
+
+    LaunchedEffect(uiState.isSearchActive, uiState.currentPath) {
+        collapsibleHeaderState.expand()
+    }
 
     PlatformBackHandler(
         enabled = uiState.hasLocalBackHandler,
@@ -203,6 +224,7 @@ fun FilesScreenContent(
                 if (event.type == KeyEventType.KeyDown) {
                     when {
                         (event.isCtrlPressed || event.isMetaPressed) && event.key == Key.K -> {
+                            collapsibleHeaderState.expand()
                             searchFocusRequester.requestFocus()
                             true
                         }
@@ -247,11 +269,13 @@ fun FilesScreenContent(
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight(),
+                        .fillMaxHeight()
+                        .nestedScroll(collapsibleHeaderState.nestedScrollConnection),
                 ) {
                     FilesHeaderToolbar(
                         uiState = uiState,
                         isExpanded = isExpanded,
+                        collapsibleState = collapsibleHeaderState,
                         searchFocusRequester = searchFocusRequester,
                         onBreadcrumbClick = onBreadcrumbClick,
                         onSearchQueryChanged = onSearchQueryChanged,
@@ -303,6 +327,7 @@ fun FilesScreenContent(
                             }
                             uiState.viewMode == FilesViewMode.LIST -> {
                                 LazyColumn(
+                                    state = listState,
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(
                                         start = Spacing.md,
@@ -326,6 +351,7 @@ fun FilesScreenContent(
                             }
                             else -> {
                                 LazyVerticalGrid(
+                                    state = gridState,
                                     columns = GridCells.Adaptive(minSize = 180.dp),
                                     modifier = Modifier.fillMaxSize(),
                                     contentPadding = PaddingValues(Spacing.md),

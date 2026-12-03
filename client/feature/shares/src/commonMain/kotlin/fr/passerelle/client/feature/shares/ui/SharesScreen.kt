@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -35,9 +36,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.passerelle.client.core.designsystem.component.PasserelleCollapsibleSection
 import fr.passerelle.client.core.designsystem.component.PasserelleFilterPill
 import fr.passerelle.client.core.designsystem.component.PasserellePullToRefreshBox
 import fr.passerelle.client.core.designsystem.component.PasserelleSearchBar
@@ -45,6 +48,7 @@ import fr.passerelle.client.core.designsystem.component.PasserelleStatusPill
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
 import fr.passerelle.client.core.designsystem.component.PasserelleToolbarButton
 import fr.passerelle.client.core.designsystem.component.SvgQrCodeView
+import fr.passerelle.client.core.designsystem.component.rememberCollapsibleHeaderState
 import fr.passerelle.client.core.designsystem.error.resolveMessage
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
@@ -157,6 +161,19 @@ fun SharesScreenContent(
     val totalCount = uiState.allShares.size
     val activeCount = remember(uiState.allShares) { uiState.allShares.count { it.isActive } }
     val inactiveCount = totalCount - activeCount
+    val gridState = rememberLazyGridState()
+    val collapsibleHeaderState = rememberCollapsibleHeaderState(
+        canCollapse = {
+            uiState.searchQuery.isBlank() &&
+                (gridState.canScrollForward || gridState.canScrollBackward)
+        },
+    )
+
+    LaunchedEffect(uiState.searchQuery.isNotBlank()) {
+        if (uiState.searchQuery.isNotBlank()) {
+            collapsibleHeaderState.expand()
+        }
+    }
 
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -167,87 +184,101 @@ fun SharesScreenContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(innerPadding),
+                .padding(innerPadding)
+                .nestedScroll(collapsibleHeaderState.nestedScrollConnection),
         ) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Spacing.md, vertical = Spacing.sm + Spacing.xs),
-                verticalArrangement = Arrangement.spacedBy(Spacing.sm + Spacing.xs),
+                    .padding(
+                        start = Spacing.md,
+                        end = Spacing.md,
+                        top = Spacing.sm + Spacing.xs,
+                        bottom = Spacing.xs,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    ) {
-                        Text(
-                            text = stringResource(Res.string.shares_title),
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                        )
-                        val activeBadgeLabel = if (activeCount == 1) {
-                            stringResource(Res.string.shares_active_count_single)
-                        } else {
-                            stringResource(Res.string.shares_active_count, activeCount)
-                        }
-                        PasserelleStatusPill(
-                            label = activeBadgeLabel,
-                            tone = PasserelleStatusTone.PRIMARY,
-                        )
-                    }
+                Text(
+                    text = stringResource(Res.string.shares_title),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                val activeBadgeLabel = if (activeCount == 1) {
+                    stringResource(Res.string.shares_active_count_single)
+                } else {
+                    stringResource(Res.string.shares_active_count, activeCount)
+                }
+                PasserelleStatusPill(
+                    label = activeBadgeLabel,
+                    tone = PasserelleStatusTone.PRIMARY,
+                )
+            }
+
+            PasserelleCollapsibleSection(state = collapsibleHeaderState) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(
+                            start = Spacing.md,
+                            end = Spacing.md,
+                            bottom = Spacing.sm + Spacing.xs,
+                        ),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.sm + Spacing.xs),
+                ) {
                     Text(
                         text = stringResource(Res.string.shares_subtitle),
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    PasserelleSearchBar(
-                        query = uiState.searchQuery,
-                        onQueryChange = onSearchQueryChanged,
-                        placeholder = stringResource(Res.string.shares_search_placeholder),
-                        clearContentDescription = stringResource(Res.string.files_clear_search),
-                        modifier = Modifier.weight(1f),
-                    )
-                    PasserelleToolbarButton(
-                        tooltipText = stringResource(Res.string.action_refresh),
-                        icon = Icons.Default.Refresh,
-                        onClick = onRefresh,
-                    )
-                }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        PasserelleSearchBar(
+                            query = uiState.searchQuery,
+                            onQueryChange = onSearchQueryChanged,
+                            placeholder = stringResource(Res.string.shares_search_placeholder),
+                            clearContentDescription = stringResource(Res.string.files_clear_search),
+                            modifier = Modifier.weight(1f),
+                        )
+                        PasserelleToolbarButton(
+                            tooltipText = stringResource(Res.string.action_refresh),
+                            icon = Icons.Default.Refresh,
+                            onClick = onRefresh,
+                        )
+                    }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                ) {
-                    PasserelleFilterPill(
-                        label = stringResource(Res.string.shares_filter_all),
-                        selected = uiState.filter == ShareFilter.ALL,
-                        count = totalCount,
-                        showCheckOnSelected = true,
-                        onClick = { onFilterChanged(ShareFilter.ALL) },
-                    )
-                    PasserelleFilterPill(
-                        label = stringResource(Res.string.shares_filter_active),
-                        selected = uiState.filter == ShareFilter.ACTIVE,
-                        count = activeCount,
-                        showCheckOnSelected = true,
-                        onClick = { onFilterChanged(ShareFilter.ACTIVE) },
-                    )
-                    PasserelleFilterPill(
-                        label = stringResource(Res.string.shares_filter_inactive),
-                        selected = uiState.filter == ShareFilter.INACTIVE,
-                        count = inactiveCount,
-                        showCheckOnSelected = true,
-                        onClick = { onFilterChanged(ShareFilter.INACTIVE) },
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    ) {
+                        PasserelleFilterPill(
+                            label = stringResource(Res.string.shares_filter_all),
+                            selected = uiState.filter == ShareFilter.ALL,
+                            count = totalCount,
+                            showCheckOnSelected = true,
+                            onClick = { onFilterChanged(ShareFilter.ALL) },
+                        )
+                        PasserelleFilterPill(
+                            label = stringResource(Res.string.shares_filter_active),
+                            selected = uiState.filter == ShareFilter.ACTIVE,
+                            count = activeCount,
+                            showCheckOnSelected = true,
+                            onClick = { onFilterChanged(ShareFilter.ACTIVE) },
+                        )
+                        PasserelleFilterPill(
+                            label = stringResource(Res.string.shares_filter_inactive),
+                            selected = uiState.filter == ShareFilter.INACTIVE,
+                            count = inactiveCount,
+                            showCheckOnSelected = true,
+                            onClick = { onFilterChanged(ShareFilter.INACTIVE) },
+                        )
+                    }
                 }
             }
 
@@ -286,6 +317,7 @@ fun SharesScreenContent(
                     }
                     else -> {
                         LazyVerticalGrid(
+                            state = gridState,
                             columns = GridCells.Adaptive(minSize = 340.dp),
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(Spacing.md),
