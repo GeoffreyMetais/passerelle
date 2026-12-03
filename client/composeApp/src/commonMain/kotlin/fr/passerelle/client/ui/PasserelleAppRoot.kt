@@ -22,6 +22,7 @@ import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.window.core.layout.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -93,6 +94,14 @@ sealed interface AppDestination {
 
 internal fun isFilesDestination(isSharesRoute: Boolean?): Boolean = isSharesRoute != true
 
+internal fun navigationSuiteTypeFor(
+    widthSizeClass: WindowWidthSizeClass,
+): NavigationSuiteType = if (widthSizeClass == WindowWidthSizeClass.COMPACT) {
+    NavigationSuiteType.NavigationBar
+} else {
+    NavigationSuiteType.NavigationRail
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun PasserelleAppRoot() {
@@ -106,7 +115,10 @@ fun PasserelleAppRoot() {
     val authStateFlow = remember(observeAuthStateUseCase) { observeAuthStateUseCase() }
     val isAuthenticated by authStateFlow.collectAsStateWithLifecycle()
     val coroutineScope = rememberCoroutineScope()
-    val isRailLayout = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass != WindowWidthSizeClass.COMPACT
+    val navigationLayoutType = navigationSuiteTypeFor(
+        widthSizeClass = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass,
+    )
+    val isRailLayout = navigationLayoutType == NavigationSuiteType.NavigationRail
 
     PasserelleTheme(darkTheme = useDarkTheme) {
         if (!isAuthenticated) {
@@ -133,6 +145,7 @@ fun PasserelleAppRoot() {
             }
 
             NavigationSuiteScaffold(
+                layoutType = navigationLayoutType,
                 modifier = Modifier
                     .fillMaxSize()
                     .onPreviewKeyEvent { event ->

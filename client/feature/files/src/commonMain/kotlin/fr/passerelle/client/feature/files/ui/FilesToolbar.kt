@@ -24,6 +24,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
+import fr.passerelle.client.core.designsystem.component.CollapsibleHeaderState
+import fr.passerelle.client.core.designsystem.component.PasserelleCollapsibleSection
 import fr.passerelle.client.core.designsystem.component.PasserelleFilterPill
 import fr.passerelle.client.core.designsystem.component.PasserelleSearchBar
 import fr.passerelle.client.core.designsystem.component.PasserelleToolbarButton
@@ -53,6 +55,7 @@ import org.jetbrains.compose.resources.stringResource
 internal fun FilesHeaderToolbar(
     uiState: FilesUiState,
     isExpanded: Boolean,
+    collapsibleState: CollapsibleHeaderState,
     searchFocusRequester: FocusRequester,
     onBreadcrumbClick: (Breadcrumb) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
@@ -65,51 +68,98 @@ internal fun FilesHeaderToolbar(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = Spacing.md, vertical = Spacing.sm + Spacing.xs),
-        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            .background(MaterialTheme.colorScheme.surface),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            PasserelleSearchBar(
-                query = uiState.searchQuery,
-                onQueryChange = onSearchQueryChanged,
-                placeholder = stringResource(Res.string.files_search_placeholder_short),
-                clearContentDescription = stringResource(Res.string.files_clear_search),
-                shortcutHint = if (isExpanded) stringResource(Res.string.files_search_shortcut) else null,
-                onClear = onClearSearch,
+        PasserelleCollapsibleSection(state = collapsibleState) {
+            Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .focusRequester(searchFocusRequester),
-            )
+                    .fillMaxWidth()
+                    .padding(
+                        start = Spacing.md,
+                        end = Spacing.md,
+                        top = Spacing.sm + Spacing.xs,
+                        bottom = Spacing.xs,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                ) {
+                    PasserelleSearchBar(
+                        query = uiState.searchQuery,
+                        onQueryChange = onSearchQueryChanged,
+                        placeholder = stringResource(Res.string.files_search_placeholder_short),
+                        clearContentDescription = stringResource(Res.string.files_clear_search),
+                        shortcutHint = if (isExpanded) stringResource(Res.string.files_search_shortcut) else null,
+                        onClear = onClearSearch,
+                        modifier = Modifier
+                            .weight(1f)
+                            .focusRequester(searchFocusRequester),
+                    )
 
-            PasserelleToolbarButton(
-                tooltipText = if (uiState.viewMode == FilesViewMode.LIST) {
-                    stringResource(Res.string.files_view_grid)
-                } else {
-                    stringResource(Res.string.files_view_list)
-                },
-                icon = if (uiState.viewMode == FilesViewMode.LIST) {
-                    PasserelleIcons.GridView
-                } else {
-                    PasserelleIcons.ViewList
-                },
-                onClick = onToggleViewMode,
-            )
+                    PasserelleToolbarButton(
+                        tooltipText = if (uiState.viewMode == FilesViewMode.LIST) {
+                            stringResource(Res.string.files_view_grid)
+                        } else {
+                            stringResource(Res.string.files_view_list)
+                        },
+                        icon = if (uiState.viewMode == FilesViewMode.LIST) {
+                            PasserelleIcons.GridView
+                        } else {
+                            PasserelleIcons.ViewList
+                        },
+                        onClick = onToggleViewMode,
+                    )
 
-            PasserelleToolbarButton(
-                tooltipText = stringResource(Res.string.action_refresh),
-                icon = Icons.Default.Refresh,
-                onClick = onRefresh,
-            )
+                    PasserelleToolbarButton(
+                        tooltipText = stringResource(Res.string.action_refresh),
+                        icon = Icons.Default.Refresh,
+                        onClick = onRefresh,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SortChip(
+                        label = stringResource(Res.string.files_sort_name),
+                        selected = uiState.sortOption == SortOption.NAME,
+                        direction = uiState.sortDirection,
+                        onClick = { onSortSelected(SortOption.NAME) },
+                    )
+                    SortChip(
+                        label = stringResource(Res.string.files_sort_size),
+                        selected = uiState.sortOption == SortOption.SIZE,
+                        direction = uiState.sortDirection,
+                        onClick = { onSortSelected(SortOption.SIZE) },
+                    )
+                    SortChip(
+                        label = stringResource(Res.string.files_sort_date),
+                        selected = uiState.sortOption == SortOption.MODIFIED_AT,
+                        direction = uiState.sortDirection,
+                        onClick = { onSortSelected(SortOption.MODIFIED_AT) },
+                    )
+                    PasserelleFilterPill(
+                        label = stringResource(Res.string.files_show_hidden),
+                        selected = uiState.showHidden,
+                        onClick = onToggleShowHidden,
+                        leadingIcon = if (uiState.showHidden) PasserelleIcons.Visibility else PasserelleIcons.VisibilityOff,
+                    )
+                }
+            }
         }
 
         if (!uiState.isSearchActive) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.md, vertical = Spacing.xs),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
@@ -157,39 +207,6 @@ internal fun FilesHeaderToolbar(
                     modifier = Modifier.padding(start = Spacing.sm),
                 )
             }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SortChip(
-                label = stringResource(Res.string.files_sort_name),
-                selected = uiState.sortOption == SortOption.NAME,
-                direction = uiState.sortDirection,
-                onClick = { onSortSelected(SortOption.NAME) },
-            )
-            SortChip(
-                label = stringResource(Res.string.files_sort_size),
-                selected = uiState.sortOption == SortOption.SIZE,
-                direction = uiState.sortDirection,
-                onClick = { onSortSelected(SortOption.SIZE) },
-            )
-            SortChip(
-                label = stringResource(Res.string.files_sort_date),
-                selected = uiState.sortOption == SortOption.MODIFIED_AT,
-                direction = uiState.sortDirection,
-                onClick = { onSortSelected(SortOption.MODIFIED_AT) },
-            )
-            PasserelleFilterPill(
-                label = stringResource(Res.string.files_show_hidden),
-                selected = uiState.showHidden,
-                onClick = onToggleShowHidden,
-                leadingIcon = if (uiState.showHidden) PasserelleIcons.Visibility else PasserelleIcons.VisibilityOff,
-            )
         }
     }
 }
