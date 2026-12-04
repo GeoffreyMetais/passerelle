@@ -17,6 +17,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -24,6 +26,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
 import fr.passerelle.client.core.designsystem.component.CollapsibleHeaderState
 import fr.passerelle.client.core.designsystem.component.PasserelleCollapsibleSection
 import fr.passerelle.client.core.designsystem.component.PasserelleFilterPill
@@ -156,58 +162,99 @@ internal fun FilesHeaderToolbar(
         }
 
         if (!uiState.isSearchActive) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.md, vertical = Spacing.xs),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .horizontalScroll(rememberScrollState()),
-                    verticalAlignment = Alignment.CenterVertically,
+            val itemCountLabel = if (uiState.entries.size == 1) {
+                stringResource(Res.string.files_item_count_single)
+            } else {
+                stringResource(Res.string.files_item_count, uiState.entries.size)
+            }
+            FilesBreadcrumbBar(
+                breadcrumbs = uiState.breadcrumbs,
+                itemCountLabel = itemCountLabel,
+                onBreadcrumbClick = onBreadcrumbClick,
+            )
+        }
+    }
+}
+
+/**
+ * Follows measured horizontal scroll limits and positions the breadcrumb bar at the end so the
+ * current directory and its immediate parents remain visible.
+ */
+internal suspend fun followBreadcrumbEndScroll(
+    maxScrollValues: Flow<Int>,
+    scrollTo: suspend (Int) -> Unit,
+) {
+    maxScrollValues
+        .filter { it in 0 until Int.MAX_VALUE }
+        .distinctUntilChanged()
+        .collectLatest { maxValue ->
+            scrollTo(maxValue)
+        }
+}
+
+@Composable
+internal fun FilesBreadcrumbBar(
+    breadcrumbs: List<Breadcrumb>,
+    itemCountLabel: String,
+    onBreadcrumbClick: (Breadcrumb) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scrollState = rememberScrollState()
+
+    LaunchedEffect(breadcrumbs) {
+        followBreadcrumbEndScroll(
+            maxScrollValues = snapshotFlow { scrollState.maxValue },
+            scrollTo = { target -> scrollState.scrollTo(target) },
+        )
+    }
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .horizontalScroll(scrollState),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            breadcrumbs.forEachIndexed { index, crumb ->
+                if (index > 0) {
+                    Icon(
+                        imageVector = PasserelleIcons.ChevronRight,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                TextButton(
+                    onClick = { onBreadcrumbClick(crumb) },
+                    contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = Spacing.xs),
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
                 ) {
-                    uiState.breadcrumbs.forEachIndexed { index, crumb ->
-                        if (index > 0) {
-                            Icon(
-                                imageVector = PasserelleIcons.ChevronRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(16.dp),
-                            )
-                        }
-                        TextButton(
-                            onClick = { onBreadcrumbClick(crumb) },
-                            contentPadding = PaddingValues(horizontal = Spacing.sm, vertical = Spacing.xs),
-                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
-                        ) {
-                            Text(
-                                text = crumb.name,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (index == uiState.breadcrumbs.lastIndex) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                            )
-                        }
-                    }
+                    Text(
+                        text = crumb.name,
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1,
+                        softWrap = false,
+                        color = if (index == breadcrumbs.lastIndex) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
                 }
-                val itemCountLabel = if (uiState.entries.size == 1) {
-                    stringResource(Res.string.files_item_count_single)
-                } else {
-                    stringResource(Res.string.files_item_count, uiState.entries.size)
-                }
-                Text(
-                    text = itemCountLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = Spacing.sm),
-                )
             }
         }
+        Text(
+            text = itemCountLabel,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(start = Spacing.sm),
+        )
     }
 }
 
