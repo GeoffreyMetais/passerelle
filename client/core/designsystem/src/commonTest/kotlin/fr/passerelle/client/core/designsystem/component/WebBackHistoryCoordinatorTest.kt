@@ -95,4 +95,57 @@ class WebBackHistoryCoordinatorTest {
         assertEquals(listOf("outer"), calls)
         assertEquals(0, coordinator.pushedEntries)
     }
+
+    @Test
+    fun `multi-level back navigation pops each level without pushing synthetic entries during popstate`() {
+        val history = FakeBrowserHistoryAdapter()
+        val coordinator = WebBackHistoryCoordinator(history)
+        var depth = 0
+        val id = "nav-host"
+
+        fun syncNav(newDepth: Int) {
+            depth = newDepth
+            coordinator.update(
+                id = id,
+                enabled = depth > 0,
+                backDepth = depth,
+                onBack = { syncNav((depth - 1).coerceAtLeast(0)) },
+            )
+        }
+
+        coordinator.register(
+            id = id,
+            enabled = false,
+            backDepth = 0,
+            onBack = { syncNav((depth - 1).coerceAtLeast(0)) },
+        )
+
+        // Navigate Racine -> A -> A/B -> A/B/C
+        syncNav(1)
+        syncNav(2)
+        syncNav(3)
+        assertEquals(3, history.pushCount)
+        assertEquals(emptyList(), history.goCalls)
+        assertEquals(3, coordinator.pushedEntries)
+
+        // Three consecutive Back presses walk A/B/C -> A/B -> A -> Racine
+        // without ever re-pushing history entries or calling history.go().
+        coordinator.onPopState()
+        assertEquals(2, depth)
+        assertEquals(2, coordinator.pushedEntries)
+        assertEquals(3, history.pushCount)
+        assertEquals(emptyList(), history.goCalls)
+
+        coordinator.onPopState()
+        assertEquals(1, depth)
+        assertEquals(1, coordinator.pushedEntries)
+        assertEquals(3, history.pushCount)
+        assertEquals(emptyList(), history.goCalls)
+
+        coordinator.onPopState()
+        assertEquals(0, depth)
+        assertEquals(0, coordinator.pushedEntries)
+        assertEquals(3, history.pushCount)
+        assertEquals(emptyList(), history.goCalls)
+    }
 }

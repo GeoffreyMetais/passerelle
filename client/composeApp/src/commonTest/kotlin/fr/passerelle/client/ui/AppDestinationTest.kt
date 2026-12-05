@@ -46,4 +46,14 @@ class AppDestinationTest {
         assertEquals(nestedFiles, Json.decodeFromString<AppDestination>(nestedEncoded))
         assertEquals(AppDestination.Shares, Json.decodeFromString<AppDestination>(sharesEncoded))
     }
+
+    @Test
+    fun navBackDepthReflectsFolderNestingAndSharesRootDepth() {
+        assertEquals(0, navBackDepthFor(null))
+        assertEquals(0, navBackDepthFor(AppDestination.Files()))
+        assertEquals(1, navBackDepthFor(AppDestination.Files(path = "Photos")))
+        assertEquals(3, navBackDepthFor(AppDestination.Files(path = "Photos/2025/Summer")))
+        assertEquals(2, navBackDepthFor(AppDestination.Files(path = "/Photos/2025/")))
+        assertEquals(1, navBackDepthFor(AppDestination.Shares))
+    }
 }

@@ -127,5 +127,6 @@ expect fun PlatformBackHandler(
 @Composable
 expect fun PlatformNavBackHandler(
     enabled: Boolean = true,
+    backDepth: Int = 1,
     onBack: () -> Unit,
 )

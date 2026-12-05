@@ -94,6 +94,14 @@ sealed interface AppDestination {
 
 internal fun isFilesDestination(isSharesRoute: Boolean?): Boolean = isSharesRoute != true
 
+internal fun navBackDepthFor(destination: AppDestination?): Int = when (destination) {
+    is AppDestination.Files -> destination.path
+        .split('/')
+        .count { it.isNotEmpty() }
+    AppDestination.Shares -> 1
+    null -> 0
+}
+
 internal fun navigationSuiteTypeFor(
     widthSizeClass: WindowWidthSizeClass,
 ): NavigationSuiteType = if (widthSizeClass == WindowWidthSizeClass.COMPACT) {
@@ -130,9 +138,24 @@ fun PasserelleAppRoot() {
         } else {
             val navController = rememberNavController()
             val backStackEntry by navController.currentBackStackEntryAsState()
+            val currentDestination: AppDestination? = when {
+                backStackEntry == null -> null
+                backStackEntry?.destination?.hasRoute<AppDestination.Shares>() == true -> AppDestination.Shares
+                backStackEntry?.destination?.hasRoute<AppDestination.Files>() == true ->
+                    backStackEntry?.toRoute<AppDestination.Files>()
+                else -> null
+            }
             val isFilesSelected = isFilesDestination(
-                isSharesRoute = backStackEntry?.destination?.hasRoute<AppDestination.Shares>(),
+                isSharesRoute = currentDestination is AppDestination.Shares,
             )
+            val navBackDepth = navBackDepthFor(currentDestination)
+
+            PlatformNavBackHandler(
+                enabled = navBackDepth > 0,
+                backDepth = navBackDepth,
+            ) {
+                navController.popBackStack()
+            }
 
             fun navigateTo(dest: AppDestination) {
                 navController.navigate(dest) {
@@ -280,9 +303,6 @@ fun PasserelleAppRoot() {
                             ) {
                                 composable<AppDestination.Files> { backStackEntry ->
                                     val route = backStackEntry.toRoute<AppDestination.Files>()
-                                    PlatformNavBackHandler(enabled = route.path.isNotEmpty()) {
-                                        navController.popBackStack()
-                                    }
                                     val filesViewModel: FilesViewModel = koinViewModel(
                                         parameters = { parametersOf(route.path) },
                                     )
@@ -304,9 +324,6 @@ fun PasserelleAppRoot() {
                                     )
                                 }
                                 composable<AppDestination.Shares> {
-                                    PlatformNavBackHandler(enabled = true) {
-                                        navController.popBackStack()
-                                    }
                                     val sharesViewModel: SharesViewModel = koinViewModel()
                                     SharesRoute(viewModel = sharesViewModel)
                                 }
