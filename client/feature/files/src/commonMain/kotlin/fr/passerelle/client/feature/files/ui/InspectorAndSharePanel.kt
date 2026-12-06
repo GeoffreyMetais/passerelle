@@ -46,6 +46,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import fr.passerelle.client.core.designsystem.component.PasserelleActionStrip
 import fr.passerelle.client.core.designsystem.component.PasserelleFilterPill
 import fr.passerelle.client.core.designsystem.component.PasserelleIconBadge
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
@@ -54,9 +55,12 @@ import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_close
 import fr.passerelle.client.core.designsystem.resources.action_copy_link
+import fr.passerelle.client.core.designsystem.resources.action_delete
 import fr.passerelle.client.core.designsystem.resources.action_download
 import fr.passerelle.client.core.designsystem.resources.action_qr_code
+import fr.passerelle.client.core.designsystem.resources.action_rename
 import fr.passerelle.client.core.designsystem.resources.action_share
+import fr.passerelle.client.core.designsystem.resources.copy_to_title
 import fr.passerelle.client.core.designsystem.resources.files_create_share_button
 import fr.passerelle.client.core.designsystem.resources.files_create_share_title
 import fr.passerelle.client.core.designsystem.resources.files_custom_slug_optional
@@ -77,6 +81,7 @@ import fr.passerelle.client.core.designsystem.resources.files_quota_label
 import fr.passerelle.client.core.designsystem.resources.files_quota_unlimited
 import fr.passerelle.client.core.designsystem.resources.files_share_action_quick
 import fr.passerelle.client.core.designsystem.resources.files_share_created_title
+import fr.passerelle.client.core.designsystem.resources.move_to_title
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.FileItem
 import fr.passerelle.client.core.domain.model.ShareLink
@@ -109,6 +114,14 @@ internal fun InspectorAndSharePanel(
     onShareLink: (ShareLink) -> Unit,
     onOpenQr: (ShareLink) -> Unit,
     onOpenParentFolder: (() -> Unit)? = null,
+    canRename: Boolean = false,
+    canCopy: Boolean = false,
+    canMove: Boolean = false,
+    canDelete: Boolean = false,
+    onRename: () -> Unit = {},
+    onCopy: () -> Unit = {},
+    onMove: () -> Unit = {},
+    onDelete: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -192,6 +205,45 @@ internal fun InspectorAndSharePanel(
             }
         }
 
+        if (canRename || canCopy || canMove || canDelete) {
+            PasserelleActionStrip {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (canRename) {
+                        TooltipIconButton(
+                            tooltipText = stringResource(Res.string.action_rename),
+                            icon = PasserelleIcons.Edit,
+                            onClick = onRename,
+                        )
+                    }
+                    if (canCopy) {
+                        TooltipIconButton(
+                            tooltipText = stringResource(Res.string.copy_to_title),
+                            icon = PasserelleIcons.ContentCopy,
+                            onClick = onCopy,
+                        )
+                    }
+                    if (canMove) {
+                        TooltipIconButton(
+                            tooltipText = stringResource(Res.string.move_to_title),
+                            icon = PasserelleIcons.DriveFileMove,
+                            onClick = onMove,
+                        )
+                    }
+                }
+                if (canDelete) {
+                    TooltipIconButton(
+                        tooltipText = stringResource(Res.string.action_delete),
+                        icon = PasserelleIcons.Delete,
+                        tint = MaterialTheme.colorScheme.error,
+                        onClick = onDelete,
+                    )
+                }
+            }
+        }
+
         if (onOpenParentFolder != null) {
             OutlinedButton(
                 onClick = onOpenParentFolder,
@@ -203,7 +255,7 @@ internal fun InspectorAndSharePanel(
             ) {
                 Icon(PasserelleIcons.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Spacing.xs))
-                Text(stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.files_open_parent_folder))
+                Text(stringResource(Res.string.files_open_parent_folder))
             }
         }
 

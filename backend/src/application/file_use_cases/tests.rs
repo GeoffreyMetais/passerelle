@@ -1,15 +1,24 @@
 use super::*;
-use crate::application::fakes::{FakeFileSystem, FakeShareRepository, FakeThumbnailer};
+use crate::application::fakes::{
+    FakeFileMutationPort, FakeFileSystem, FakeShareRepository, FakeThumbnailer,
+};
 use crate::domain::entities::ShareLink;
 use crate::domain::value_objects::Slug;
 use chrono::Duration;
+use std::sync::atomic::Ordering;
 use uuid::Uuid;
 
-fn setup_fs() -> (FileUseCases, Arc<FakeShareRepository>) {
+fn setup_fs() -> (
+    FileUseCases,
+    Arc<FakeShareRepository>,
+    Arc<FakeFileMutationPort>,
+    Arc<FakeThumbnailer>,
+) {
     let now = Utc::now();
     let fs = Arc::new(FakeFileSystem::default());
+    let mutations = Arc::new(FakeFileMutationPort::default());
     let shares = Arc::new(FakeShareRepository::default());
-    let thumb = Arc::new(FakeThumbnailer);
+    let thumb = Arc::new(FakeThumbnailer::default());
 
     let entries = vec![
         FileEntry {
@@ -21,6 +30,7 @@ fn setup_fs() -> (FileUseCases, Arc<FakeShareRepository>) {
             mime_type: Some("text/plain".to_string()),
             has_thumbnail: false,
             active_share_count: 0,
+            is_writable: true,
         },
         FileEntry {
             name: "Japon".to_string(),
@@ -31,6 +41,7 @@ fn setup_fs() -> (FileUseCases, Arc<FakeShareRepository>) {
             mime_type: None,
             has_thumbnail: false,
             active_share_count: 0,
+            is_writable: true,
         },
         FileEntry {
             name: "alpha.jpg".to_string(),
@@ -41,6 +52,7 @@ fn setup_fs() -> (FileUseCases, Arc<FakeShareRepository>) {
             mime_type: Some("image/jpeg".to_string()),
             has_thumbnail: true,
             active_share_count: 0,
+            is_writable: true,
         },
     ];
 
@@ -76,12 +88,26 @@ fn setup_fs() -> (FileUseCases, Arc<FakeShareRepository>) {
         ));
     }
 
-    (FileUseCases::new(fs, shares.clone(), thumb), shares)
+    {
+        let mut mlock = mutations.existing.lock().unwrap();
+        mlock.insert("Photos/Vacances".to_string(), true);
+        mlock.insert("Photos/Vacances/Japon".to_string(), true);
+        mlock.insert("Photos/Vacances/alpha.jpg".to_string(), false);
+        mlock.insert("Photos/Vacances/zeta.txt".to_string(), false);
+        mlock.insert("Archives".to_string(), true);
+    }
+
+    (
+        FileUseCases::new(fs, mutations.clone(), shares.clone(), thumb.clone()),
+        shares,
+        mutations,
+        thumb,
+    )
 }
 
 #[tokio::test]
 async fn list_directory_groups_folders_first_builds_breadcrumbs_and_enriches_shares() {
-    let (uc, shares) = setup_fs();
+    let (uc, shares, _, _) = setup_fs();
     shares
         .create(&ShareLink {
             id: Uuid::now_v7(),
@@ -107,6 +133,7 @@ async fn list_directory_groups_folders_first_builds_breadcrumbs_and_enriches_sha
 
     assert_eq!(listing.current_path, "Photos/Vacances");
     assert_eq!(listing.parent_path.as_deref(), Some("Photos"));
+    assert!(listing.is_writable);
     assert_eq!(listing.breadcrumbs.len(), 3);
     assert_eq!(listing.breadcrumbs[0].name, "Racine");
     assert_eq!(listing.breadcrumbs[1].path, "Photos");
@@ -121,7 +148,7 @@ async fn list_directory_groups_folders_first_builds_breadcrumbs_and_enriches_sha
 
 #[tokio::test]
 async fn search_files_rejects_empty_query_and_returns_matches() {
-    let (uc, _) = setup_fs();
+    let (uc, _, _, _) = setup_fs();
     assert_eq!(
         uc.search_files(SearchOptions {
             query: "   ".to_string(),
@@ -160,11 +187,55 @@ async fn search_files_rejects_empty_query_and_returns_matches() {
 
 #[tokio::test]
 async fn thumbnail_only_allowed_for_supported_files() {
-    let (uc, _) = setup_fs();
+    let (uc, _, _, _) = setup_fs();
     assert_eq!(
         uc.get_thumbnail("Photos/Vacances").await.unwrap_err(),
         DomainError::NotFound
     );
     let payload = uc.get_thumbnail("Photos/Vacances/alpha.jpg").await.unwrap();
     assert!(!payload.bytes.is_empty());
+}
+
+#[tokio::test]
+async fn mutations_sync_shares_and_invalidate_thumbnails() {
+    let (uc, shares, _, thumb) = setup_fs();
+    shares
+        .create(&ShareLink {
+            id: Uuid::now_v7(),
+            slug: Slug::from_trusted("vacances-link"),
+            relative_path: RelativeFilePath::from_trusted("Photos/Vacances"),
+            target_name: "Vacances".to_string(),
+            is_directory: true,
+            password_hash: None,
+            expires_at: None,
+            max_downloads: None,
+            download_count: 0,
+            is_revoked: false,
+            created_at: Utc::now(),
+            last_accessed_at: None,
+        })
+        .await
+        .unwrap();
+
+    let renamed = uc
+        .rename_file("Photos/Vacances", "Trips", false)
+        .await
+        .unwrap();
+    assert_eq!(renamed.entry.path, "Photos/Trips");
+    assert_eq!(renamed.updated_share_count, 1);
+    assert_eq!(thumb.invalidations.load(Ordering::Relaxed), 1);
+
+    let preview = uc
+        .delete_preview(&["Photos/Trips".to_string()])
+        .await
+        .unwrap();
+    assert_eq!(preview.affected_share_count, 1);
+
+    let deleted = uc
+        .delete_files(&["Photos/Trips".to_string()])
+        .await
+        .unwrap();
+    assert_eq!(deleted.deleted_count, 1);
+    assert_eq!(deleted.revoked_share_count, 1);
+    assert_eq!(thumb.invalidations.load(Ordering::Relaxed), 2);
 }

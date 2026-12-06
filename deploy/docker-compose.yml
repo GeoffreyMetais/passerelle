@@ -21,9 +21,10 @@ services:
       MAX_ZIP_SIZE_BYTES: "${MAX_ZIP_SIZE_BYTES:-10737418240}"
       RUST_LOG: "${RUST_LOG:-info}"
     volumes:
+      # Use :rw to enable file mutations (rename, delete, copy, move), or :ro to enforce OS-level read-only.
       - "${HOST_DATA_DIR:-./sample-data}:/data:ro"
-      # Optional: mount additional read-only folders and list them in DATA_DIRS
-      # (or add them dynamically from the admin UI):
+      # Optional: mount additional folders (with :rw or :ro) and list them in DATA_DIRS
+      # (e.g. DATA_DIRS="Photos=/data,Videos=/data-videos:ro"), or add them dynamically from the admin UI:
       # - "/mnt/nas/videos:/data-videos:ro"
       - passerelle_state:/var/lib/passerelle
     healthcheck:

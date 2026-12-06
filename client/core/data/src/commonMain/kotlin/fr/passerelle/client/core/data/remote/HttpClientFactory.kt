@@ -245,7 +245,10 @@ internal fun mapApiError(status: HttpStatusCode, dto: ApiErrorDto?): AppError {
             "UNAUTHORIZED" -> return AppError.Unauthorized
             "TOKEN_EXPIRED" -> return AppError.TokenExpired
             "FORBIDDEN_PATH" -> return AppError.ForbiddenPath
+            "READ_ONLY" -> return AppError.ReadOnly(dto.message)
             "NOT_FOUND" -> return AppError.NotFound
+            "ALREADY_EXISTS" -> return AppError.AlreadyExists(dto.message)
+            "INVALID_OPERATION" -> return AppError.InvalidOperation(dto.message)
             "SLUG_ALREADY_EXISTS" -> return AppError.SlugAlreadyExists
             "RESERVED_SLUG" -> return AppError.ReservedSlug
             "ROOT_ALREADY_EXISTS" -> return AppError.RootAlreadyExists

@@ -4,7 +4,9 @@ import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
 import fr.passerelle.client.core.designsystem.error.UiError
 import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.model.Breadcrumb
+import fr.passerelle.client.core.domain.model.FileCategory
 import fr.passerelle.client.core.domain.model.FileItem
+import fr.passerelle.client.core.domain.model.RootFolder
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.SortDirection
 import fr.passerelle.client.core.domain.model.SortOption
@@ -30,6 +32,11 @@ enum class QuotaPreset(val limit: Int?) {
     UNLIMITED(null),
 }
 
+enum class TransferMode {
+    COPY,
+    MOVE,
+}
+
 data class CreateShareFormState(
     val expiryPreset: ExpiryPreset = ExpiryPreset.SEVEN_DAYS,
     val quotaPreset: QuotaPreset = QuotaPreset.UNLIMITED,
@@ -40,14 +47,59 @@ data class CreateShareFormState(
     val error: UiError? = null,
 )
 
+data class RenameDialogState(
+    val item: FileItem,
+    val newName: String,
+    val isSubmitting: Boolean = false,
+    val validationError: Boolean = false,
+    val error: UiError? = null,
+)
+
+data class DeleteDialogState(
+    val items: List<FileItem>,
+    val isLoadingPreview: Boolean = true,
+    val affectedShareCount: Long = 0L,
+    val isDeleting: Boolean = false,
+    val error: UiError? = null,
+) {
+    val hasDirectory: Boolean
+        get() = items.any { it.isDirectory }
+}
+
+data class DestinationPickerState(
+    val mode: TransferMode,
+    val sourcePaths: List<String>,
+    val currentPath: String = "",
+    val parentPath: String? = null,
+    val breadcrumbs: List<Breadcrumb> = listOf(Breadcrumb("Racine", "")),
+    val directories: List<FileItem> = emptyList(),
+    val isCurrentDirWritable: Boolean = false,
+    val isLoading: Boolean = true,
+    val isSubmitting: Boolean = false,
+    val error: UiError? = null,
+)
+
+sealed interface PendingOverwriteAction {
+    data class Rename(val path: String, val newName: String) : PendingOverwriteAction
+    data class Copy(val paths: List<String>, val destinationDir: String) : PendingOverwriteAction
+    data class Move(val paths: List<String>, val destinationDir: String) : PendingOverwriteAction
+}
+
+data class OverwriteConfirmState(
+    val action: PendingOverwriteAction,
+    val isSubmitting: Boolean = false,
+    val error: UiError? = null,
+)
+
 data class FilesUiState(
     val currentPath: String = "",
     val parentPath: String? = null,
     val breadcrumbs: List<Breadcrumb> = listOf(Breadcrumb("Racine", "")),
     val entries: List<FileItem> = emptyList(),
+    val isCurrentDirectoryWritable: Boolean = true,
     val searchQuery: String = "",
     val isSearchActive: Boolean = false,
-    val searchCategory: fr.passerelle.client.core.domain.model.FileCategory? = null,
+    val searchCategory: FileCategory? = null,
     val searchAllRoots: Boolean = false,
     val searchTotalCount: Int = 0,
     val searchTruncated: Boolean = false,
@@ -67,18 +119,65 @@ data class FilesUiState(
     val thumbnails: Map<String, ByteArray> = emptyMap(),
     val qrSvgForModal: String? = null,
     val qrShareTitle: String? = null,
-    val isRootsDialogOpen: Boolean = false,
-    val rootFolders: List<fr.passerelle.client.core.domain.model.RootFolder> = emptyList(),
-    val isLoadingRoots: Boolean = false,
-    val isSubmittingRoot: Boolean = false,
-    val newRootPath: String = "",
-    val newRootName: String = "",
-    val rootsError: UiError? = null,
+    val rootFolders: List<RootFolder> = emptyList(),
+    val isSelectionMode: Boolean = false,
+    val selectedPaths: Set<String> = emptySet(),
+    val renameDialog: RenameDialogState? = null,
+    val deleteDialog: DeleteDialogState? = null,
+    val destinationPicker: DestinationPickerState? = null,
+    val overwriteConfirm: OverwriteConfirmState? = null,
 ) {
+    val hasWritableRoot: Boolean
+        get() = if (rootFolders.isNotEmpty()) {
+            rootFolders.any { !it.isReadOnly }
+        } else {
+            isCurrentDirectoryWritable || (currentPath.isEmpty() && entries.any { it.isWritable })
+        }
+
+    val selectedEntries: List<FileItem>
+        get() = entries.filter { it.path in selectedPaths }
+
+    val canCopySelected: Boolean
+        get() = selectedEntries.isNotEmpty() && hasWritableRoot
+
+    val canMoveSelected: Boolean
+        get() = selectedEntries.isNotEmpty() && selectedEntries.all { canMoveItem(it) }
+
+    val canDeleteSelected: Boolean
+        get() = selectedEntries.isNotEmpty() && selectedEntries.all { canDeleteItem(it) }
+
+    val showReadOnlyDirectoryNotice: Boolean
+        get() = !isSearchActive &&
+            !isCurrentDirectoryWritable &&
+            !(currentPath.isEmpty() && isVirtualMultiRootTopLevel())
+
+    fun isVirtualMultiRootTopLevel(): Boolean =
+        rootFolders.size > 1 ||
+            (!isSearchActive && currentPath.isEmpty() && !isCurrentDirectoryWritable && entries.any { it.isWritable })
+
+    fun isRootFolderEntry(item: FileItem): Boolean =
+        isVirtualMultiRootTopLevel() && !item.path.contains('/')
+
+    fun canRenameItem(item: FileItem): Boolean =
+        item.isWritable && !isRootFolderEntry(item)
+
+    fun canCopyItem(item: FileItem): Boolean =
+        hasWritableRoot
+
+    fun canMoveItem(item: FileItem): Boolean =
+        item.isWritable && !isRootFolderEntry(item)
+
+    fun canDeleteItem(item: FileItem): Boolean =
+        item.isWritable && !isRootFolderEntry(item)
+
     val localBackDepth: Int
         get() = (if (isSearchActive) 1 else 0) +
             (if (qrSvgForModal != null) 1 else 0) +
-            (if (isRootsDialogOpen) 1 else 0)
+            (if (isSelectionMode) 1 else 0) +
+            (if (renameDialog != null) 1 else 0) +
+            (if (deleteDialog != null) 1 else 0) +
+            (if (destinationPicker != null) 1 else 0) +
+            (if (overwriteConfirm != null) 1 else 0)
 
     val hasLocalBackHandler: Boolean
         get() = localBackDepth > 0
@@ -103,12 +202,18 @@ fun resolveParentPath(
 }
 
 sealed interface FilesEvent {
-    data class ShowMessage(val type: MessageType) : FilesEvent {
+    data class ShowMessage(
+        val type: MessageType,
+        val count: Int = 1,
+        val secondaryCount: Int = 0,
+    ) : FilesEvent {
         enum class MessageType {
             LINK_COPIED,
             SHARE_CREATED,
-            ROOT_ADDED,
-            ROOT_DELETED,
+            FILE_RENAMED,
+            FILES_DELETED,
+            FILES_COPIED,
+            FILES_MOVED,
         }
     }
     data class OpenUrl(val url: String) : FilesEvent
@@ -117,7 +222,10 @@ sealed interface FilesEvent {
 internal fun AppError.toFilesUiError(): UiError = when (this) {
     AppError.Unauthorized, AppError.TokenExpired -> UiError(ErrorMessageKey.UNAUTHORIZED)
     AppError.ForbiddenPath -> UiError(ErrorMessageKey.FORBIDDEN_PATH)
+    is AppError.ReadOnly -> UiError(ErrorMessageKey.READ_ONLY)
     AppError.NotFound -> UiError(ErrorMessageKey.NOT_FOUND)
+    is AppError.AlreadyExists -> UiError(ErrorMessageKey.ALREADY_EXISTS)
+    is AppError.InvalidOperation -> UiError(ErrorMessageKey.INVALID_OPERATION)
     AppError.SlugAlreadyExists -> UiError(ErrorMessageKey.SLUG_ALREADY_EXISTS)
     AppError.ReservedSlug -> UiError(ErrorMessageKey.RESERVED_SLUG)
     AppError.InvalidSlugFormat -> UiError(ErrorMessageKey.INVALID_SLUG_FORMAT)

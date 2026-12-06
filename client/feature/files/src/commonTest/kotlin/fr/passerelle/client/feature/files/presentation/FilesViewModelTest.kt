@@ -42,13 +42,16 @@ import kotlin.test.assertTrue
 private val SAMPLE_DATE = Instant.parse("2026-11-27T09:00:00Z")
 
 private class FakeFileRepositoryForVm : FileRepository {
-    val dir = FileItem("Photos", "Photos", true, null, SAMPLE_DATE, null, false, 1)
-    val file = FileItem("plage.jpg", "Photos/plage.jpg", false, 1024L, SAMPLE_DATE, "image/jpeg", true, 0)
+    val dir = FileItem("Photos", "Photos", true, null, SAMPLE_DATE, null, false, 1, isWritable = true)
+    val file = FileItem("plage.jpg", "Photos/plage.jpg", false, 1024L, SAMPLE_DATE, "image/jpeg", true, 0, isWritable = true)
+    val readOnlyFile = FileItem("archive.zip", "ReadOnly/archive.zip", false, 2048L, SAMPLE_DATE, "application/zip", false, 0, isWritable = false)
+
     var lastPath: String = ""
     var browseCallCount: Int = 0
     var lastSortBy: SortOption = SortOption.NAME
     var lastSortOrder: SortDirection = SortDirection.ASC
     var lastShowHidden: Boolean = false
+    var browseResultsByPath: MutableMap<String, DirectoryContent> = mutableMapOf()
 
     override suspend fun browse(
         path: String,
@@ -61,12 +64,14 @@ private class FakeFileRepositoryForVm : FileRepository {
         lastSortBy = sortBy
         lastSortOrder = sortOrder
         lastShowHidden = showHidden
+        browseResultsByPath[path]?.let { return Resource.Success(it) }
         return Resource.Success(
             DirectoryContent(
                 currentPath = path,
                 parentPath = null,
                 breadcrumbs = listOf(Breadcrumb("Racine", "")),
                 entries = listOf(dir, file),
+                isWritable = true,
             )
         )
     }
@@ -108,6 +113,111 @@ private class FakeFileRepositoryForVm : FileRepository {
 
     override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> =
         Resource.Success("https://s.domaine.fr/api/v1/files/download?path=$path&ticket=test-ticket")
+
+    var renameCalls = mutableListOf<Triple<String, String, Boolean>>()
+    var nextRenameResult: ((String, String, Boolean) -> Resource<fr.passerelle.client.core.domain.model.FileRenameResult>)? = null
+
+    override suspend fun renameFile(
+        path: String,
+        newName: String,
+        overwrite: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.FileRenameResult> {
+        renameCalls.add(Triple(path, newName, overwrite))
+        nextRenameResult?.let { return it(path, newName, overwrite) }
+        val parent = path.substringBeforeLast('/', missingDelimiterValue = "")
+        val newPath = if (parent.isEmpty()) newName else "$parent/$newName"
+        return Resource.Success(
+            fr.passerelle.client.core.domain.model.FileRenameResult(
+                entry = file.copy(name = newName, path = newPath),
+                updatedShareCount = 0L,
+            )
+        )
+    }
+
+    var previewDeleteCalls = mutableListOf<List<String>>()
+    var nextPreviewDeleteResult: Resource<fr.passerelle.client.core.domain.model.FileDeletePreview> =
+        Resource.Success(fr.passerelle.client.core.domain.model.FileDeletePreview(affectedShareCount = 0L))
+
+    override suspend fun previewDelete(
+        paths: List<String>,
+    ): Resource<fr.passerelle.client.core.domain.model.FileDeletePreview> {
+        previewDeleteCalls.add(paths)
+        return nextPreviewDeleteResult
+    }
+
+    var deleteCalls = mutableListOf<List<String>>()
+    var nextDeleteResult: Resource<fr.passerelle.client.core.domain.model.FileDeleteResult> =
+        Resource.Success(fr.passerelle.client.core.domain.model.FileDeleteResult(deletedCount = 1L, revokedShareCount = 0L))
+
+    override suspend fun deleteFiles(
+        paths: List<String>,
+    ): Resource<fr.passerelle.client.core.domain.model.FileDeleteResult> {
+        deleteCalls.add(paths)
+        return nextDeleteResult
+    }
+
+    var copyCalls = mutableListOf<Triple<List<String>, String, Boolean>>()
+    var nextCopyResult: ((List<String>, String, Boolean) -> Resource<List<FileItem>>)? = null
+
+    override suspend fun copyFiles(
+        paths: List<String>,
+        destinationDir: String,
+        overwrite: Boolean,
+    ): Resource<List<FileItem>> {
+        copyCalls.add(Triple(paths, destinationDir, overwrite))
+        nextCopyResult?.let { return it(paths, destinationDir, overwrite) }
+        return Resource.Success(
+            paths.map { p ->
+                val name = p.substringAfterLast('/')
+                val destPath = if (destinationDir.isEmpty()) name else "$destinationDir/$name"
+                file.copy(name = name, path = destPath)
+            }
+        )
+    }
+
+    var moveCalls = mutableListOf<Triple<List<String>, String, Boolean>>()
+    var nextMoveResult: ((List<String>, String, Boolean) -> Resource<fr.passerelle.client.core.domain.model.FileMoveResult>)? = null
+
+    override suspend fun moveFiles(
+        paths: List<String>,
+        destinationDir: String,
+        overwrite: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.FileMoveResult> {
+        moveCalls.add(Triple(paths, destinationDir, overwrite))
+        nextMoveResult?.let { return it(paths, destinationDir, overwrite) }
+        return Resource.Success(
+            fr.passerelle.client.core.domain.model.FileMoveResult(
+                entries = paths.map { p ->
+                    val name = p.substringAfterLast('/')
+                    val destPath = if (destinationDir.isEmpty()) name else "$destinationDir/$name"
+                    file.copy(name = name, path = destPath)
+                },
+                updatedShareCount = 0L,
+            )
+        )
+    }
+}
+
+private class FakeRootFolderRepositoryForVm(
+    initialRoots: List<fr.passerelle.client.core.domain.model.RootFolder> = emptyList(),
+) : fr.passerelle.client.core.domain.repository.RootFolderRepository {
+    val rootsFlow = kotlinx.coroutines.flow.MutableStateFlow(initialRoots)
+
+    override fun observeRoots(): kotlinx.coroutines.flow.StateFlow<List<fr.passerelle.client.core.domain.model.RootFolder>> =
+        rootsFlow
+
+    override suspend fun getRoots(): Resource<List<fr.passerelle.client.core.domain.model.RootFolder>> =
+        Resource.Success(rootsFlow.value)
+
+    override suspend fun addRoot(
+        name: String?,
+        path: String,
+        isReadOnly: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.RootFolder> =
+        Resource.Error(AppError.UnexpectedError("Not used"))
+
+    override suspend fun deleteRoot(id: String): Resource<Unit> =
+        Resource.Error(AppError.UnexpectedError("Not used"))
 }
 
 private class FakeShareRepositoryForFilesVm : ShareRepository {
@@ -176,6 +286,7 @@ class FilesViewModelTest {
 
     private val fileRepo = FakeFileRepositoryForVm()
     private val shareRepo = FakeShareRepositoryForFilesVm()
+    private val rootRepo = FakeRootFolderRepositoryForVm()
     private val platform = FakePlatformActionsForFilesVm()
     private lateinit var viewModel: FilesViewModel
 
@@ -191,6 +302,13 @@ class FilesViewModelTest {
             getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
             fileRepository = fileRepo,
             platformActions = platform,
+            observeRootFoldersUseCase = fr.passerelle.client.core.domain.usecase.ObserveRootFoldersUseCase(rootRepo),
+            getRootFoldersUseCase = fr.passerelle.client.core.domain.usecase.GetRootFoldersUseCase(rootRepo),
+            renameFileUseCase = fr.passerelle.client.core.domain.usecase.RenameFileUseCase(fileRepo),
+            previewDeleteFilesUseCase = fr.passerelle.client.core.domain.usecase.PreviewDeleteFilesUseCase(fileRepo),
+            deleteFilesUseCase = fr.passerelle.client.core.domain.usecase.DeleteFilesUseCase(fileRepo),
+            copyFilesUseCase = fr.passerelle.client.core.domain.usecase.CopyFilesUseCase(fileRepo),
+            moveFilesUseCase = fr.passerelle.client.core.domain.usecase.MoveFilesUseCase(fileRepo),
         )
     }
 
@@ -828,6 +946,276 @@ class FilesViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf("p", "plage"), executedQueries)
+    }
+
+    @Test
+    fun `rename validates name locally, updates inspected item, refreshes directory, and emits snackbar`() = runTest {
+        viewModel.onInspectItem(fileRepo.file)
+        viewModel.openRenameDialog(fileRepo.file)
+        assertEquals("plage.jpg", viewModel.uiState.value.renameDialog?.newName)
+
+        viewModel.onRenameNameChanged("bad/name.jpg")
+        viewModel.confirmRename()
+        assertEquals(true, viewModel.uiState.value.renameDialog?.validationError)
+        assertTrue(fileRepo.renameCalls.isEmpty())
+
+        viewModel.onRenameNameChanged("soleil.jpg")
+        val browseCountBefore = fileRepo.browseCallCount
+        viewModel.events.test {
+            viewModel.confirmRename()
+            assertEquals(listOf(Triple("Photos/plage.jpg", "soleil.jpg", false)), fileRepo.renameCalls)
+            assertNull(viewModel.uiState.value.renameDialog)
+            assertEquals("soleil.jpg", viewModel.uiState.value.selectedItem?.name)
+            assertEquals("Photos/soleil.jpg", viewModel.uiState.value.selectedItem?.path)
+            assertTrue(fileRepo.browseCallCount > browseCountBefore)
+            assertEquals(
+                FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.FILE_RENAMED, count = 1, secondaryCount = 0),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `rename conflict opens overwrite dialog and confirm retries with overwrite true`() = runTest {
+        fileRepo.nextRenameResult = { path, newName, overwrite ->
+            if (!overwrite) {
+                Resource.Error(AppError.AlreadyExists())
+            } else {
+                Resource.Success(
+                    fr.passerelle.client.core.domain.model.FileRenameResult(
+                        entry = fileRepo.file.copy(name = newName, path = "Photos/$newName"),
+                        updatedShareCount = 2L,
+                    )
+                )
+            }
+        }
+
+        viewModel.openRenameDialog(fileRepo.file)
+        viewModel.onRenameNameChanged("existing.jpg")
+        viewModel.confirmRename()
+
+        assertNotNull(viewModel.uiState.value.renameDialog)
+        assertNotNull(viewModel.uiState.value.overwriteConfirm)
+
+        viewModel.events.test {
+            viewModel.confirmOverwrite()
+            assertEquals(
+                listOf(
+                    Triple("Photos/plage.jpg", "existing.jpg", false),
+                    Triple("Photos/plage.jpg", "existing.jpg", true),
+                ),
+                fileRepo.renameCalls,
+            )
+            assertNull(viewModel.uiState.value.overwriteConfirm)
+            assertNull(viewModel.uiState.value.renameDialog)
+            assertEquals(
+                FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.FILE_RENAMED, count = 1, secondaryCount = 2),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `delete preview loads affected shares and confirm deletes, clears selection and inspector, and emits snackbar`() = runTest {
+        fileRepo.nextPreviewDeleteResult = Resource.Success(
+            fr.passerelle.client.core.domain.model.FileDeletePreview(affectedShareCount = 3L)
+        )
+        fileRepo.nextDeleteResult = Resource.Success(
+            fr.passerelle.client.core.domain.model.FileDeleteResult(deletedCount = 2L, revokedShareCount = 3L)
+        )
+
+        viewModel.onInspectItem(fileRepo.file)
+        viewModel.enterSelectionMode(fileRepo.file)
+        viewModel.toggleItemSelection(fileRepo.dir)
+
+        viewModel.openDeleteDialog(listOf(fileRepo.file, fileRepo.dir))
+        assertEquals(listOf(listOf("Photos/plage.jpg", "Photos")), fileRepo.previewDeleteCalls)
+        assertEquals(3L, viewModel.uiState.value.deleteDialog?.affectedShareCount)
+        assertEquals(true, viewModel.uiState.value.deleteDialog?.hasDirectory)
+
+        viewModel.events.test {
+            viewModel.confirmDelete()
+            assertEquals(listOf(listOf("Photos/plage.jpg", "Photos")), fileRepo.deleteCalls)
+            assertNull(viewModel.uiState.value.deleteDialog)
+            assertFalse(viewModel.uiState.value.isSelectionMode)
+            assertTrue(viewModel.uiState.value.selectedPaths.isEmpty())
+            assertNull(viewModel.uiState.value.selectedItem)
+            assertEquals(
+                FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.FILES_DELETED, count = 2, secondaryCount = 3),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `copy destination picker browses directories, checks writable state, and handles overwrite conflict`() = runTest {
+        val roSubdir = FileItem("ReadOnlySub", "ReadOnlySub", true, null, SAMPLE_DATE, null, false, 0, isWritable = false)
+        val rwSubdir = FileItem("Dest", "Dest", true, null, SAMPLE_DATE, null, false, 0, isWritable = true)
+        fileRepo.browseResultsByPath[""] = DirectoryContent(
+            currentPath = "",
+            parentPath = null,
+            breadcrumbs = listOf(Breadcrumb("Racine", "")),
+            entries = listOf(roSubdir, rwSubdir, fileRepo.file),
+            isWritable = false,
+        )
+        fileRepo.browseResultsByPath["ReadOnlySub"] = DirectoryContent(
+            currentPath = "ReadOnlySub",
+            parentPath = "",
+            breadcrumbs = listOf(Breadcrumb("Racine", ""), Breadcrumb("ReadOnlySub", "ReadOnlySub")),
+            entries = emptyList(),
+            isWritable = false,
+        )
+        fileRepo.browseResultsByPath["Dest"] = DirectoryContent(
+            currentPath = "Dest",
+            parentPath = "",
+            breadcrumbs = listOf(Breadcrumb("Racine", ""), Breadcrumb("Dest", "Dest")),
+            entries = emptyList(),
+            isWritable = true,
+        )
+        rootRepo.rootsFlow.value = listOf(
+            fr.passerelle.client.core.domain.model.RootFolder("r1", "ReadOnlySub", "/ro", false, isReadOnly = true),
+            fr.passerelle.client.core.domain.model.RootFolder("r2", "Dest", "/rw", false, isReadOnly = false),
+        )
+        fileRepo.nextCopyResult = { paths, dest, overwrite ->
+            if (!overwrite) {
+                Resource.Error(AppError.AlreadyExists())
+            } else {
+                Resource.Success(paths.map { fileRepo.file.copy(path = "$dest/${it.substringAfterLast('/')}") })
+            }
+        }
+
+        viewModel.loadDirectory("ReadOnlySub")
+        assertTrue(viewModel.uiState.value.hasWritableRoot)
+        assertFalse(viewModel.uiState.value.isCurrentDirectoryWritable)
+
+        viewModel.openCopyPicker(listOf(fileRepo.readOnlyFile))
+        val initialPicker = viewModel.uiState.value.destinationPicker
+        assertNotNull(initialPicker)
+        assertFalse(initialPicker.isCurrentDirWritable)
+
+        viewModel.navigateDestinationPickerUp()
+        val rootPicker = viewModel.uiState.value.destinationPicker!!
+        assertEquals("", rootPicker.currentPath)
+        assertEquals(listOf("ReadOnlySub", "Dest"), rootPicker.directories.map { it.name })
+        assertFalse(rootPicker.isCurrentDirWritable)
+
+        viewModel.navigateDestinationPicker("Dest")
+        assertTrue(viewModel.uiState.value.destinationPicker!!.isCurrentDirWritable)
+
+        viewModel.confirmDestinationPicker()
+        assertNotNull(viewModel.uiState.value.overwriteConfirm)
+
+        viewModel.events.test {
+            viewModel.confirmOverwrite()
+            assertEquals(
+                listOf(
+                    Triple(listOf("ReadOnly/archive.zip"), "Dest", false),
+                    Triple(listOf("ReadOnly/archive.zip"), "Dest", true),
+                ),
+                fileRepo.copyCalls,
+            )
+            assertNull(viewModel.uiState.value.overwriteConfirm)
+            assertNull(viewModel.uiState.value.destinationPicker)
+            assertEquals(
+                FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.FILES_COPIED, count = 1, secondaryCount = 0),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `move destination picker moves selected items, clears selection, and emits snackbar`() = runTest {
+        fileRepo.browseResultsByPath["Dest"] = DirectoryContent(
+            currentPath = "Dest",
+            parentPath = "",
+            breadcrumbs = listOf(Breadcrumb("Racine", ""), Breadcrumb("Dest", "Dest")),
+            entries = emptyList(),
+            isWritable = true,
+        )
+        fileRepo.nextMoveResult = { paths, dest, _ ->
+            Resource.Success(
+                fr.passerelle.client.core.domain.model.FileMoveResult(
+                    entries = paths.map { fileRepo.file.copy(path = "$dest/${it.substringAfterLast('/')}") },
+                    updatedShareCount = 1L,
+                )
+            )
+        }
+
+        viewModel.enterSelectionMode(fileRepo.file)
+        viewModel.openMovePicker(listOf(fileRepo.file))
+        viewModel.navigateDestinationPicker("Dest")
+
+        viewModel.events.test {
+            viewModel.confirmDestinationPicker()
+            assertEquals(listOf(Triple(listOf("Photos/plage.jpg"), "Dest", false)), fileRepo.moveCalls)
+            assertNull(viewModel.uiState.value.destinationPicker)
+            assertFalse(viewModel.uiState.value.isSelectionMode)
+            assertTrue(viewModel.uiState.value.selectedPaths.isEmpty())
+            assertEquals(
+                FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.FILES_MOVED, count = 1, secondaryCount = 1),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `multi-selection toggles, selects all, disables move and delete for read-only items, and navigateUp clears selection first`() = runTest {
+        val roItem = FileItem("notes.txt", "Photos/notes.txt", false, 100L, SAMPLE_DATE, "text/plain", false, 0, isWritable = false)
+        fileRepo.browseResultsByPath["Photos"] = DirectoryContent(
+            currentPath = "Photos",
+            parentPath = "",
+            breadcrumbs = listOf(Breadcrumb("Racine", ""), Breadcrumb("Photos", "Photos")),
+            entries = listOf(fileRepo.file, roItem),
+            isWritable = true,
+        )
+        rootRepo.rootsFlow.value = listOf(
+            fr.passerelle.client.core.domain.model.RootFolder("r1", "Photos", "/photos", false, isReadOnly = false)
+        )
+
+        viewModel.loadDirectory("Photos")
+        viewModel.enterSelectionMode(fileRepo.file)
+        assertTrue(viewModel.uiState.value.isSelectionMode)
+        assertEquals(setOf("Photos/plage.jpg"), viewModel.uiState.value.selectedPaths)
+        assertTrue(viewModel.uiState.value.canCopySelected)
+        assertTrue(viewModel.uiState.value.canMoveSelected)
+        assertTrue(viewModel.uiState.value.canDeleteSelected)
+
+        viewModel.selectAll()
+        assertEquals(setOf("Photos/plage.jpg", "Photos/notes.txt"), viewModel.uiState.value.selectedPaths)
+        assertTrue(viewModel.uiState.value.canCopySelected)
+        assertFalse(viewModel.uiState.value.canMoveSelected)
+        assertFalse(viewModel.uiState.value.canDeleteSelected)
+
+        assertTrue(viewModel.navigateUp())
+        assertFalse(viewModel.uiState.value.isSelectionMode)
+        assertTrue(viewModel.uiState.value.selectedPaths.isEmpty())
+        assertEquals("Photos", viewModel.uiState.value.currentPath)
+    }
+
+    @Test
+    fun `virtual multi-root top level allows copy when writable root exists but disallows rename move and delete of root entries`() = runTest {
+        val rootOne = FileItem("Photos", "Photos", true, null, SAMPLE_DATE, null, false, 0, isWritable = true)
+        val rootTwo = FileItem("Archives", "Archives", true, null, SAMPLE_DATE, null, false, 0, isWritable = false)
+        fileRepo.browseResultsByPath[""] = DirectoryContent(
+            currentPath = "",
+            parentPath = null,
+            breadcrumbs = listOf(Breadcrumb("Racine", "")),
+            entries = listOf(rootOne, rootTwo),
+            isWritable = false,
+        )
+        rootRepo.rootsFlow.value = listOf(
+            fr.passerelle.client.core.domain.model.RootFolder("r1", "Photos", "/photos", false, isReadOnly = false),
+            fr.passerelle.client.core.domain.model.RootFolder("r2", "Archives", "/archives", false, isReadOnly = true),
+        )
+
+        viewModel.loadDirectory("")
+        val state = viewModel.uiState.value
+        assertTrue(state.isVirtualMultiRootTopLevel())
+        assertFalse(state.canRenameItem(rootOne))
+        assertFalse(state.canMoveItem(rootOne))
+        assertFalse(state.canDeleteItem(rootOne))
+        assertTrue(state.canCopyItem(rootOne))
+        assertTrue(state.canCopyItem(rootTwo))
     }
 }
 

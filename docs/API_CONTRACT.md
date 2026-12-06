@@ -27,7 +27,7 @@ Any API error (`4xx` / `5xx`) returns:
   "message": "Identifiants administrateur invalides."
 }
 ```
-Standard codes: `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `TOKEN_EXPIRED`, `FORBIDDEN_PATH`, `NOT_FOUND`, `SLUG_ALREADY_EXISTS`, `RESERVED_SLUG`, `ROOT_ALREADY_EXISTS`, `PAYLOAD_TOO_LARGE`, `SHARE_EXPIRED`, `SHARE_REVOKED`, `QUOTA_EXCEEDED`, `INVALID_PASSWORD`, `RATE_LIMITED`, `INTERNAL_ERROR`.
+Standard codes: `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `TOKEN_EXPIRED`, `FORBIDDEN_PATH`, `READ_ONLY`, `NOT_FOUND`, `ALREADY_EXISTS`, `INVALID_OPERATION`, `SLUG_ALREADY_EXISTS`, `RESERVED_SLUG`, `ROOT_ALREADY_EXISTS`, `PAYLOAD_TOO_LARGE`, `SHARE_EXPIRED`, `SHARE_REVOKED`, `QUOTA_EXCEEDED`, `INVALID_PASSWORD`, `RATE_LIMITED`, `INTERNAL_ERROR`.
 
 > Note: `message` is the literal human-readable string returned by the server (currently in French); only `code` is part of the machine-readable contract.
 
@@ -93,6 +93,7 @@ Query params:
 {
   "currentPath": "Photos/Holidays",
   "parentPath": "Photos",
+  "isWritable": true,
   "breadcrumbs": [
     { "name": "Racine", "path": "" },
     { "name": "Photos", "path": "Photos" },
@@ -107,7 +108,8 @@ Query params:
       "modifiedAt": "2026-10-12T14:20:00Z",
       "mimeType": null,
       "hasThumbnail": false,
-      "activeShareCount": 1
+      "activeShareCount": 1,
+      "isWritable": true
     },
     {
       "name": "beach.jpg",
@@ -117,12 +119,13 @@ Query params:
       "modifiedAt": "2026-10-14T08:15:30Z",
       "mimeType": "image/jpeg",
       "hasThumbnail": true,
-      "activeShareCount": 0
+      "activeShareCount": 0,
+      "isWritable": true
     }
   ]
 }
 ```
-*(Note: at the root, `currentPath = ""`, `parentPath = null` and `breadcrumbs = [{ "name": "Racine", "path": "" }]` — the root breadcrumb name `"Racine"` is a literal server-side label.)*
+*(Note: at the root, `currentPath = ""`, `parentPath = null` and `breadcrumbs = [{ "name": "Racine", "path": "" }]` — the root breadcrumb name `"Racine"` is a literal server-side label. `isWritable` is `true` when the root owning the directory/entry allows write operations and is not OS-mounted read-only; at the multi-root virtual root, `DirectoryListing.isWritable` is `false` while each root entry reflects its own `isWritable`.)*
 
 ### `GET /api/v1/files/search`
 Query params:
@@ -150,7 +153,8 @@ Query params:
       "modifiedAt": "2026-10-14T08:15:30Z",
       "mimeType": "image/jpeg",
       "hasThumbnail": true,
-      "activeShareCount": 0
+      "activeShareCount": 0,
+      "isWritable": true
     }
   ]
 }
@@ -180,6 +184,111 @@ Response (`200 OK`):
 ### `GET /api/v1/files/download?path=...`
 - Direct file download for the administrator (`Content-Disposition: attachment`, or `inline` if `?inline=true`).
 - Accepts either `Authorization: Bearer <accessToken>` header or a valid `?ticket=<ticket>` issued by `POST /api/v1/files/download-ticket` for the same `path`.
+
+### `POST /api/v1/files/rename`
+Renames a file or directory within its parent directory. Automatically updates `relativePath` (and `targetName` when directly targeted) for all share links matching the item or its descendants, and invalidates the search index and thumbnail cache.
+
+Request:
+```json
+{
+  "path": "Photos/Holidays/beach.jpg",
+  "newName": "sunset.jpg",
+  "overwrite": false
+}
+```
+- `newName`: single path segment (no `/`, `\`, `\0`, not empty, `.` or `..`).
+- `overwrite` (optional, default `false`): when `false` and target already exists, returns `409 Conflict` (`ALREADY_EXISTS`). When `true`, overwrites an existing target of the same type (file over file, or dir over dir; mismatched types return `400 Bad Request` `INVALID_OPERATION`).
+- Returns `403 Forbidden` (`READ_ONLY`) if the owning root is read-only.
+- Cannot rename a root folder itself (`400 INVALID_OPERATION`).
+
+Response (`200 OK`):
+```json
+{
+  "entry": { /* FileEntry */ },
+  "updatedShareCount": 1
+}
+```
+
+### `POST /api/v1/files/delete-preview`
+Returns the number of active share links that would be revoked by deleting the given paths (exact matches and descendants).
+
+Request:
+```json
+{
+  "paths": ["Photos/Holidays/beach.jpg", "Photos/OldTrip"]
+}
+```
+Response (`200 OK`):
+```json
+{
+  "affectedShareCount": 2
+}
+```
+
+### `POST /api/v1/files/delete`
+Deletes one or more files or directories (recursively for directories). Automatically revokes all share links matching any deleted path or its descendants, and invalidates the search index and thumbnail cache.
+
+Request:
+```json
+{
+  "paths": ["Photos/Holidays/beach.jpg", "Photos/OldTrip"]
+}
+```
+- Returns `403 Forbidden` (`READ_ONLY`) if any target's owning root is read-only.
+- Cannot delete a root folder itself (`400 INVALID_OPERATION`).
+
+Response (`200 OK`):
+```json
+{
+  "deletedCount": 2,
+  "revokedShareCount": 2
+}
+```
+
+### `POST /api/v1/files/copy`
+Copies one or more files or directories (recursively) into `destinationDir` (cross-root copy is supported as long as `destinationDir` is writable; source root may be read-only).
+
+Request:
+```json
+{
+  "paths": ["Photos/Holidays/beach.jpg"],
+  "destinationDir": "Archives/2026",
+  "overwrite": false
+}
+```
+- Returns `403 Forbidden` (`READ_ONLY`) if `destinationDir` is not writable (including virtual multi-root top level).
+- Returns `409 Conflict` (`ALREADY_EXISTS`) if `overwrite` is `false` and any target already exists in `destinationDir`.
+- Returns `400 Bad Request` (`INVALID_OPERATION`) if copying a directory into itself or its own descendant, or overwriting across mismatched types (file vs directory).
+
+Response (`200 OK`):
+```json
+{
+  "entries": [ /* FileEntry[] */ ]
+}
+```
+
+### `POST /api/v1/files/move`
+Moves one or more files or directories into `destinationDir` (supports cross-root / cross-filesystem moves with copy+delete fallback). Automatically updates `relativePath` (and `targetName`) for all share links matching moved items or their descendants, and invalidates the search index and thumbnail cache.
+
+Request:
+```json
+{
+  "paths": ["Photos/Holidays/beach.jpg"],
+  "destinationDir": "Archives/2026",
+  "overwrite": false
+}
+```
+- Returns `403 Forbidden` (`READ_ONLY`) if any source root OR `destinationDir` is read-only.
+- Returns `409 Conflict` (`ALREADY_EXISTS`) if `overwrite` is `false` and any target already exists in `destinationDir`.
+- Returns `400 Bad Request` (`INVALID_OPERATION`) if moving a root folder itself, moving a directory into itself or its own descendant, or overwriting across mismatched types.
+
+Response (`200 OK`):
+```json
+{
+  "entries": [ /* FileEntry[] */ ],
+  "updatedShareCount": 1
+}
+```
 
 ---
 
@@ -262,7 +371,7 @@ Request (optional fields for partial update):
 
 ## 6. Admin Root Folders Management (`Authorization: Bearer <accessToken>`)
 
-Passerelle supports configuring one or more accessible root directories via environment variables (`DATA_DIR` for a single legacy root, or `DATA_DIRS` as a comma-separated list with optional `Alias=/path` syntax) as well as dynamically via this API (persisted in SQLite).
+Passerelle supports configuring one or more accessible root directories via environment variables (`DATA_DIR` for a single legacy root, or `DATA_DIRS` as a comma-separated list with optional `Alias=/path` and optional `:ro` / `:rw` suffix, defaulting to read-write unless OS-mounted read-only) as well as dynamically via this API (persisted in SQLite).
 
 - When **1** root directory is configured, `GET /api/v1/files?path=` lists its contents directly (100% backward compatible).
 - When **2 or more** root directories are configured, `GET /api/v1/files?path=` exposes a **virtual root** (`Racine`) listing each configured folder as a top-level directory identified by its alias (or folder basename).
@@ -274,10 +383,12 @@ Passerelle supports configuring one or more accessible root directories via envi
   "name": "Videos",
   "path": "/mnt/nas/videos",
   "isStatic": false,
+  "isReadOnly": false,
+  "isOsReadOnly": false,
   "createdAt": "2026-11-27T09:30:00Z"
 }
 ```
-*(For static roots configured via `DATA_DIR` / `DATA_DIRS`, `id` is `null`, `isStatic` is `true`, and `createdAt` is `null`. Static roots cannot be deleted via the API.)*
+*(For static roots configured via `DATA_DIR` / `DATA_DIRS`, `id` is `null`, `isStatic` is `true`, and `createdAt` is `null`. Static roots cannot be deleted or patched via the API. `isReadOnly` is the effective read-only status (`true` if configured read-only OR `isOsReadOnly` is `true`). `isOsReadOnly` indicates that the underlying filesystem mount is read-only.)*
 
 ### `GET /api/v1/roots`
 `200 OK` response:
@@ -292,14 +403,28 @@ Request:
 ```json
 {
   "name": "Videos",
-  "path": "/mnt/nas/videos"
+  "path": "/mnt/nas/videos",
+  "isReadOnly": false
 }
 ```
 - `path` (required): directory path on the server filesystem (canonicalized and verified to exist as a readable directory).
 - `name` (optional): display alias (`1..=64` characters, no `/`, `\`, `\0`, not `.` or `..`). If `null` or blank, defaults to the directory's basename.
+- `isReadOnly` (optional, default `false`): if `true`, disables file mutations under this root. If the underlying OS mount is read-only, `isOsReadOnly` and `isReadOnly` are automatically `true`.
 - Returns `409 Conflict` (`ROOT_ALREADY_EXISTS`) if the name (case-insensitive) or canonical path already exists.
 - Returns `400 Bad Request` (`VALIDATION_ERROR`) if the path does not exist, is not a directory, or the name is invalid.
 - `201 Created` response: `RootFolderDto`.
+
+### `PATCH /api/v1/roots/{id}`
+Updates a dynamically added root folder's configuration.
+Request:
+```json
+{
+  "isReadOnly": true
+}
+```
+- `200 OK` response: updated `RootFolderDto`.
+- `404 Not Found` if the ID does not match any dynamic root folder.
+- `403 Forbidden` (`READ_ONLY`) if `isReadOnly: false` is requested on a folder whose underlying OS mount is read-only (`isOsReadOnly == true`).
 
 ### `DELETE /api/v1/roots/{id}`
 Removes a dynamically added root folder by its UUID.

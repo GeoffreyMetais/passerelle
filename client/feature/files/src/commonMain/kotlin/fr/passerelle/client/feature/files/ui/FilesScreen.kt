@@ -45,7 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isCtrlPressed
@@ -70,12 +69,21 @@ import fr.passerelle.client.core.designsystem.resources.files_empty_folder
 import fr.passerelle.client.core.designsystem.resources.files_empty_search
 import fr.passerelle.client.core.designsystem.resources.files_select_hint
 import fr.passerelle.client.core.designsystem.resources.shares_qr_title
+import fr.passerelle.client.core.designsystem.resources.snackbar_file_renamed
+import fr.passerelle.client.core.designsystem.resources.snackbar_file_renamed_shares_updated
+import fr.passerelle.client.core.designsystem.resources.snackbar_files_copied_plural
+import fr.passerelle.client.core.designsystem.resources.snackbar_files_copied_single
+import fr.passerelle.client.core.designsystem.resources.snackbar_files_deleted_plural
+import fr.passerelle.client.core.designsystem.resources.snackbar_files_deleted_shares_revoked
+import fr.passerelle.client.core.designsystem.resources.snackbar_files_deleted_single
+import fr.passerelle.client.core.designsystem.resources.snackbar_files_moved_plural
+import fr.passerelle.client.core.designsystem.resources.snackbar_files_moved_shares_updated
+import fr.passerelle.client.core.designsystem.resources.snackbar_files_moved_single
 import fr.passerelle.client.core.designsystem.resources.snackbar_link_copied
-import fr.passerelle.client.core.designsystem.resources.snackbar_root_added
-import fr.passerelle.client.core.designsystem.resources.snackbar_root_deleted
 import fr.passerelle.client.core.designsystem.resources.snackbar_share_created
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.Breadcrumb
+import fr.passerelle.client.core.domain.model.FileCategory
 import fr.passerelle.client.core.domain.model.FileItem
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.SortOption
@@ -85,6 +93,7 @@ import fr.passerelle.client.feature.files.presentation.FilesUiState
 import fr.passerelle.client.feature.files.presentation.FilesViewMode
 import fr.passerelle.client.feature.files.presentation.FilesViewModel
 import fr.passerelle.client.feature.files.presentation.QuotaPreset
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -98,20 +107,50 @@ fun FilesRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val copiedMessage = stringResource(Res.string.snackbar_link_copied)
-    val shareCreatedMessage = stringResource(Res.string.snackbar_share_created)
-    val rootAddedMessage = stringResource(Res.string.snackbar_root_added)
-    val rootDeletedMessage = stringResource(Res.string.snackbar_root_deleted)
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
                 is FilesEvent.ShowMessage -> {
                     val msg = when (event.type) {
-                        FilesEvent.ShowMessage.MessageType.LINK_COPIED -> copiedMessage
-                        FilesEvent.ShowMessage.MessageType.SHARE_CREATED -> shareCreatedMessage
-                        FilesEvent.ShowMessage.MessageType.ROOT_ADDED -> rootAddedMessage
-                        FilesEvent.ShowMessage.MessageType.ROOT_DELETED -> rootDeletedMessage
+                        FilesEvent.ShowMessage.MessageType.LINK_COPIED ->
+                            getString(Res.string.snackbar_link_copied)
+                        FilesEvent.ShowMessage.MessageType.SHARE_CREATED ->
+                            getString(Res.string.snackbar_share_created)
+                        FilesEvent.ShowMessage.MessageType.FILE_RENAMED ->
+                            if (event.secondaryCount > 0) {
+                                getString(Res.string.snackbar_file_renamed_shares_updated, event.secondaryCount)
+                            } else {
+                                getString(Res.string.snackbar_file_renamed)
+                            }
+                        FilesEvent.ShowMessage.MessageType.FILES_DELETED ->
+                            when {
+                                event.secondaryCount > 0 ->
+                                    getString(
+                                        Res.string.snackbar_files_deleted_shares_revoked,
+                                        event.count,
+                                        event.secondaryCount,
+                                    )
+                                event.count == 1 -> getString(Res.string.snackbar_files_deleted_single)
+                                else -> getString(Res.string.snackbar_files_deleted_plural, event.count)
+                            }
+                        FilesEvent.ShowMessage.MessageType.FILES_COPIED ->
+                            if (event.count == 1) {
+                                getString(Res.string.snackbar_files_copied_single)
+                            } else {
+                                getString(Res.string.snackbar_files_copied_plural, event.count)
+                            }
+                        FilesEvent.ShowMessage.MessageType.FILES_MOVED ->
+                            when {
+                                event.secondaryCount > 0 ->
+                                    getString(
+                                        Res.string.snackbar_files_moved_shares_updated,
+                                        event.count,
+                                        event.secondaryCount,
+                                    )
+                                event.count == 1 -> getString(Res.string.snackbar_files_moved_single)
+                                else -> getString(Res.string.snackbar_files_moved_plural, event.count)
+                            }
                     }
                     snackbarHostState.showSnackbar(msg)
                 }
@@ -125,6 +164,9 @@ fun FilesRoute(
         snackbarHostState = snackbarHostState,
         onNavigateBack = { viewModel.dismissLocalBackOverlay() },
         onBreadcrumbClick = { breadcrumb ->
+            if (uiState.isSelectionMode) {
+                viewModel.clearSelection()
+            }
             if (breadcrumb.path == uiState.currentPath) {
                 if (uiState.isSearchActive) {
                     viewModel.onClearSearch()
@@ -139,6 +181,7 @@ fun FilesRoute(
         onToggleSearchScope = viewModel::onToggleSearchScope,
         onOpenParentFolder = { item ->
             val parent = item.path.trim('/').substringBeforeLast('/', missingDelimiterValue = "")
+            viewModel.clearSelection()
             viewModel.onDismissSelection()
             onOpenDirectory(parent)
         },
@@ -148,12 +191,19 @@ fun FilesRoute(
         onRefresh = { viewModel.refresh(fromPullToRefresh = false) },
         onPullToRefresh = { viewModel.refresh(fromPullToRefresh = true) },
         onItemClick = { item, openDir ->
-            if (item.isDirectory && openDir) {
+            if (uiState.isSelectionMode) {
+                viewModel.toggleItemSelection(item)
+            } else if (item.isDirectory && openDir) {
                 onOpenDirectory(item.path)
             } else {
                 viewModel.onInspectItem(item)
             }
         },
+        onItemLongClick = { item -> viewModel.enterSelectionMode(item) },
+        onToggleItemSelection = viewModel::toggleItemSelection,
+        onEnterSelectionMode = { viewModel.enterSelectionMode() },
+        onSelectAll = viewModel::selectAll,
+        onClearSelection = viewModel::clearSelection,
         onInspectItem = viewModel::onInspectItem,
         onQuickShare = viewModel::createQuickShareAndTriggerNativeShare,
         onDismissSelection = viewModel::onDismissSelection,
@@ -168,12 +218,21 @@ fun FilesRoute(
         onOpenQr = viewModel::openQrModal,
         onDismissQr = viewModel::dismissQrModal,
         onDownloadDirect = viewModel::downloadDirect,
-        onOpenRootsDialog = viewModel::openRootsDialog,
-        onDismissRootsDialog = viewModel::dismissRootsDialog,
-        onNewRootPathChanged = viewModel::onNewRootPathChanged,
-        onNewRootNameChanged = viewModel::onNewRootNameChanged,
-        onAddRootFolder = viewModel::addRootFolder,
-        onDeleteRootFolder = viewModel::deleteRootFolder,
+        onOpenRename = viewModel::openRenameDialog,
+        onRenameNameChanged = viewModel::onRenameNameChanged,
+        onConfirmRename = viewModel::confirmRename,
+        onDismissRename = viewModel::dismissRenameDialog,
+        onOpenDelete = viewModel::openDeleteDialog,
+        onConfirmDelete = viewModel::confirmDelete,
+        onDismissDelete = viewModel::dismissDeleteDialog,
+        onOpenCopy = viewModel::openCopyPicker,
+        onOpenMove = viewModel::openMovePicker,
+        onNavigatePicker = viewModel::navigateDestinationPicker,
+        onNavigatePickerUp = viewModel::navigateDestinationPickerUp,
+        onConfirmPicker = viewModel::confirmDestinationPicker,
+        onDismissPicker = viewModel::dismissDestinationPicker,
+        onConfirmOverwrite = viewModel::confirmOverwrite,
+        onDismissOverwrite = viewModel::dismissOverwriteConfirm,
         modifier = modifier,
     )
 }
@@ -187,7 +246,7 @@ fun FilesScreenContent(
     onBreadcrumbClick: (Breadcrumb) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
     onClearSearch: () -> Unit,
-    onSearchCategorySelected: (fr.passerelle.client.core.domain.model.FileCategory?) -> Unit = {},
+    onSearchCategorySelected: (FileCategory?) -> Unit = {},
     onToggleSearchScope: () -> Unit = {},
     onOpenParentFolder: (FileItem) -> Unit = {},
     onSortSelected: (SortOption) -> Unit,
@@ -196,6 +255,11 @@ fun FilesScreenContent(
     onRefresh: () -> Unit,
     onPullToRefresh: () -> Unit,
     onItemClick: (FileItem, Boolean) -> Unit,
+    onItemLongClick: (FileItem) -> Unit = {},
+    onToggleItemSelection: (FileItem) -> Unit = {},
+    onEnterSelectionMode: () -> Unit = {},
+    onSelectAll: () -> Unit = {},
+    onClearSelection: () -> Unit = {},
     onInspectItem: (FileItem) -> Unit,
     onQuickShare: (FileItem) -> Unit,
     onDismissSelection: () -> Unit,
@@ -210,12 +274,21 @@ fun FilesScreenContent(
     onOpenQr: (ShareLink) -> Unit,
     onDismissQr: () -> Unit,
     onDownloadDirect: (FileItem) -> Unit,
-    onOpenRootsDialog: () -> Unit = {},
-    onDismissRootsDialog: () -> Unit = {},
-    onNewRootPathChanged: (String) -> Unit = {},
-    onNewRootNameChanged: (String) -> Unit = {},
-    onAddRootFolder: () -> Unit = {},
-    onDeleteRootFolder: (String) -> Unit = {},
+    onOpenRename: (FileItem) -> Unit = {},
+    onRenameNameChanged: (String) -> Unit = {},
+    onConfirmRename: () -> Unit = {},
+    onDismissRename: () -> Unit = {},
+    onOpenDelete: (List<FileItem>) -> Unit = {},
+    onConfirmDelete: () -> Unit = {},
+    onDismissDelete: () -> Unit = {},
+    onOpenCopy: (List<FileItem>) -> Unit = {},
+    onOpenMove: (List<FileItem>) -> Unit = {},
+    onNavigatePicker: (String) -> Unit = {},
+    onNavigatePickerUp: () -> Unit = {},
+    onConfirmPicker: () -> Unit = {},
+    onDismissPicker: () -> Unit = {},
+    onConfirmOverwrite: () -> Unit = {},
+    onDismissOverwrite: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val searchFocusRequester = remember { FocusRequester() }
@@ -225,7 +298,7 @@ fun FilesScreenContent(
     val gridState = rememberLazyGridState()
     val collapsibleHeaderState = rememberCollapsibleHeaderState(
         canCollapse = {
-            if (uiState.isSearchActive) {
+            if (uiState.isSearchActive || uiState.isSelectionMode) {
                 false
             } else if (uiState.viewMode == FilesViewMode.LIST) {
                 listState.canScrollForward || listState.canScrollBackward
@@ -235,7 +308,7 @@ fun FilesScreenContent(
         },
     )
 
-    LaunchedEffect(uiState.isSearchActive, uiState.currentPath) {
+    LaunchedEffect(uiState.isSearchActive, uiState.isSelectionMode, uiState.currentPath) {
         collapsibleHeaderState.expand()
     }
 
@@ -258,8 +331,28 @@ fun FilesScreenContent(
                         }
                         event.key == Key.Escape -> {
                             when {
+                                uiState.overwriteConfirm != null -> {
+                                    onDismissOverwrite()
+                                    true
+                                }
+                                uiState.renameDialog != null -> {
+                                    onDismissRename()
+                                    true
+                                }
+                                uiState.deleteDialog != null -> {
+                                    onDismissDelete()
+                                    true
+                                }
+                                uiState.destinationPicker != null -> {
+                                    onDismissPicker()
+                                    true
+                                }
                                 uiState.qrSvgForModal != null -> {
                                     onDismissQr()
+                                    true
+                                }
+                                uiState.isSelectionMode -> {
+                                    onClearSelection()
                                     true
                                 }
                                 uiState.isSearchActive -> {
@@ -314,7 +407,12 @@ fun FilesScreenContent(
                         onToggleViewMode = onToggleViewMode,
                         onToggleShowHidden = onToggleShowHidden,
                         onRefresh = onRefresh,
-                        onManageRoots = onOpenRootsDialog,
+                        onEnterSelectionMode = onEnterSelectionMode,
+                        onSelectAll = onSelectAll,
+                        onClearSelection = onClearSelection,
+                        onCopySelected = { onOpenCopy(uiState.selectedEntries) },
+                        onMoveSelected = { onOpenMove(uiState.selectedEntries) },
+                        onDeleteSelected = { onOpenDelete(uiState.selectedEntries) },
                     )
 
                     if (uiState.isLoadingIndicatorVisible) {
@@ -373,9 +471,21 @@ fun FilesScreenContent(
                                             item = item,
                                             thumbnailBytes = uiState.thumbnails[item.path],
                                             isSelected = uiState.selectedItem?.path == item.path,
+                                            isSelectionMode = uiState.isSelectionMode,
+                                            isMultiSelected = item.path in uiState.selectedPaths,
                                             onClick = { onItemClick(item, true) },
+                                            onLongClick = { onItemLongClick(item) },
+                                            onToggleSelection = { onToggleItemSelection(item) },
                                             onShareClick = { onInspectItem(item) },
                                             onQuickShareClick = { onQuickShare(item) },
+                                            canRename = uiState.canRenameItem(item),
+                                            canCopy = uiState.canCopyItem(item),
+                                            canMove = uiState.canMoveItem(item),
+                                            canDelete = uiState.canDeleteItem(item),
+                                            onRenameClick = { onOpenRename(item) },
+                                            onCopyClick = { onOpenCopy(listOf(item)) },
+                                            onMoveClick = { onOpenMove(listOf(item)) },
+                                            onDeleteClick = { onOpenDelete(listOf(item)) },
                                             isSearchActive = uiState.isSearchActive,
                                             searchQuery = uiState.searchQuery,
                                         )
@@ -396,8 +506,20 @@ fun FilesScreenContent(
                                             item = item,
                                             thumbnailBytes = uiState.thumbnails[item.path],
                                             isSelected = uiState.selectedItem?.path == item.path,
+                                            isSelectionMode = uiState.isSelectionMode,
+                                            isMultiSelected = item.path in uiState.selectedPaths,
                                             onClick = { onItemClick(item, true) },
+                                            onLongClick = { onItemLongClick(item) },
+                                            onToggleSelection = { onToggleItemSelection(item) },
                                             onShareClick = { onInspectItem(item) },
+                                            canRename = uiState.canRenameItem(item),
+                                            canCopy = uiState.canCopyItem(item),
+                                            canMove = uiState.canMoveItem(item),
+                                            canDelete = uiState.canDeleteItem(item),
+                                            onRenameClick = { onOpenRename(item) },
+                                            onCopyClick = { onOpenCopy(listOf(item)) },
+                                            onMoveClick = { onOpenMove(listOf(item)) },
+                                            onDeleteClick = { onOpenDelete(listOf(item)) },
                                             isSearchActive = uiState.isSearchActive,
                                             searchQuery = uiState.searchQuery,
                                         )
@@ -459,6 +581,14 @@ fun FilesScreenContent(
                                 } else {
                                     null
                                 },
+                                canRename = uiState.canRenameItem(selected),
+                                canCopy = uiState.canCopyItem(selected),
+                                canMove = uiState.canMoveItem(selected),
+                                canDelete = uiState.canDeleteItem(selected),
+                                onRename = { onOpenRename(selected) },
+                                onCopy = { onOpenCopy(listOf(selected)) },
+                                onMove = { onOpenMove(listOf(selected)) },
+                                onDelete = { onOpenDelete(listOf(selected)) },
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
@@ -501,6 +631,14 @@ fun FilesScreenContent(
                         } else {
                             null
                         },
+                        canRename = uiState.canRenameItem(selected),
+                        canCopy = uiState.canCopyItem(selected),
+                        canMove = uiState.canMoveItem(selected),
+                        canDelete = uiState.canDeleteItem(selected),
+                        onRename = { onOpenRename(selected) },
+                        onCopy = { onOpenCopy(listOf(selected)) },
+                        onMove = { onOpenMove(listOf(selected)) },
+                        onDelete = { onOpenDelete(listOf(selected)) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .imePadding()
@@ -540,19 +678,38 @@ fun FilesScreenContent(
         )
     }
 
-    if (uiState.isRootsDialogOpen) {
-        ManageRootsDialog(
-            roots = uiState.rootFolders,
-            isLoading = uiState.isLoadingRoots,
-            isSubmitting = uiState.isSubmittingRoot,
-            newPath = uiState.newRootPath,
-            newName = uiState.newRootName,
-            error = uiState.rootsError,
-            onNewPathChanged = onNewRootPathChanged,
-            onNewNameChanged = onNewRootNameChanged,
-            onAddRoot = onAddRootFolder,
-            onDeleteRoot = onDeleteRootFolder,
-            onDismiss = onDismissRootsDialog,
+    uiState.renameDialog?.let { renameState ->
+        RenameFileDialog(
+            state = renameState,
+            onNameChange = onRenameNameChanged,
+            onConfirm = onConfirmRename,
+            onDismiss = onDismissRename,
+        )
+    }
+
+    uiState.deleteDialog?.let { deleteState ->
+        DeleteConfirmDialog(
+            state = deleteState,
+            onConfirm = onConfirmDelete,
+            onDismiss = onDismissDelete,
+        )
+    }
+
+    uiState.destinationPicker?.let { pickerState ->
+        DestinationPickerDialog(
+            state = pickerState,
+            onNavigateToDirectory = onNavigatePicker,
+            onNavigateUp = onNavigatePickerUp,
+            onConfirm = onConfirmPicker,
+            onDismiss = onDismissPicker,
+        )
+    }
+
+    uiState.overwriteConfirm?.let { overwriteState ->
+        OverwriteConfirmDialog(
+            state = overwriteState,
+            onConfirm = onConfirmOverwrite,
+            onDismiss = onDismissOverwrite,
         )
     }
 }

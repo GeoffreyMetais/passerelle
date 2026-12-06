@@ -1,6 +1,7 @@
-//! Read-only filesystem adapters: path guard, directory access, thumbnails, ZIP streaming.
+//! Filesystem adapters: path guard, directory access, mutations, thumbnails, ZIP streaming.
 
 mod local_fs;
+mod mutations;
 mod path_guard;
 mod search_index;
 mod thumbnails;

@@ -1,6 +1,6 @@
 use crate::domain::entities::{AdminSession, FileEntry, ShareLink};
 use crate::domain::errors::DomainError;
-use crate::domain::value_objects::{RelativeFilePath, Slug};
+use crate::domain::value_objects::{EntryName, RelativeFilePath, Slug};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use std::collections::HashMap;
@@ -16,6 +16,12 @@ pub struct FileMetadata {
     pub modified_at: DateTime<Utc>,
     pub mime_type: Option<String>,
     pub has_thumbnail: bool,
+}
+
+#[derive(Debug, Clone)]
+pub struct DirectoryContents {
+    pub entries: Vec<FileEntry>,
+    pub is_writable: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -51,6 +57,16 @@ pub trait ShareRepository: Send + Sync {
         paths: &[String],
         now: DateTime<Utc>,
     ) -> Result<HashMap<String, u64>, DomainError>;
+    async fn count_affected_active(
+        &self,
+        paths: &[RelativeFilePath],
+        now: DateTime<Utc>,
+    ) -> Result<u64, DomainError>;
+    async fn revoke_by_paths(&self, paths: &[RelativeFilePath]) -> Result<u64, DomainError>;
+    async fn remap_paths(
+        &self,
+        mappings: &[(RelativeFilePath, RelativeFilePath)],
+    ) -> Result<u64, DomainError>;
     async fn update(&self, id: Uuid, patch: SharePatch) -> Result<ShareLink, DomainError>;
     async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
     async fn increment_download_atomic(
@@ -82,7 +98,7 @@ pub trait FileSystemPort: Send + Sync {
         &self,
         path: &RelativeFilePath,
         show_hidden: bool,
-    ) -> Result<Vec<FileEntry>, DomainError>;
+    ) -> Result<DirectoryContents, DomainError>;
     async fn search(
         &self,
         base_path: &RelativeFilePath,
@@ -92,6 +108,32 @@ pub trait FileSystemPort: Send + Sync {
         refresh: bool,
     ) -> Result<Vec<FileEntry>, DomainError>;
     async fn get_metadata(&self, path: &RelativeFilePath) -> Result<FileMetadata, DomainError>;
+}
+
+#[async_trait]
+pub trait FileMutationPort: Send + Sync {
+    async fn rename(
+        &self,
+        path: &RelativeFilePath,
+        new_name: &EntryName,
+        overwrite: bool,
+    ) -> Result<(FileEntry, RelativeFilePath), DomainError>;
+
+    async fn delete(&self, paths: &[RelativeFilePath]) -> Result<u64, DomainError>;
+
+    async fn copy(
+        &self,
+        paths: &[RelativeFilePath],
+        destination_dir: &RelativeFilePath,
+        overwrite: bool,
+    ) -> Result<Vec<FileEntry>, DomainError>;
+
+    async fn move_paths(
+        &self,
+        paths: &[RelativeFilePath],
+        destination_dir: &RelativeFilePath,
+        overwrite: bool,
+    ) -> Result<Vec<(RelativeFilePath, FileEntry)>, DomainError>;
 }
 
 pub trait PasswordHasher: Send + Sync {
@@ -120,17 +162,24 @@ pub trait ThumbnailPort: Send + Sync {
         &self,
         path: &RelativeFilePath,
     ) -> Result<ThumbnailPayload, DomainError>;
+    async fn invalidate_all(&self) -> Result<(), DomainError>;
 }
 
 #[async_trait]
 pub trait RootFolderRepository: Send + Sync {
     async fn list(&self) -> Result<Vec<crate::domain::entities::RootFolder>, DomainError>;
+    async fn find_by_id(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<crate::domain::entities::RootFolder>, DomainError>;
     async fn create(&self, root: &crate::domain::entities::RootFolder) -> Result<(), DomainError>;
+    async fn update_read_only(&self, id: Uuid, is_read_only: bool) -> Result<bool, DomainError>;
     async fn delete(&self, id: Uuid) -> Result<bool, DomainError>;
 }
 
 pub trait RootRegistryPort: Send + Sync {
     fn canonicalize_directory(&self, raw_path: &str) -> Result<String, DomainError>;
+    fn is_path_os_read_only(&self, canonical_path: &str) -> bool;
     fn list_all_roots(&self) -> Vec<crate::domain::entities::RootFolder>;
     fn set_dynamic_roots(
         &self,

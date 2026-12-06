@@ -44,14 +44,63 @@ internal data class FileItemDto(
     val mimeType: String? = null,
     val hasThumbnail: Boolean,
     val activeShareCount: Int,
+    val isWritable: Boolean = true,
 )
 
 @Serializable
 internal data class DirectoryContentDto(
     val currentPath: String,
     val parentPath: String? = null,
+    val isWritable: Boolean = true,
     val breadcrumbs: List<BreadcrumbDto>,
     val entries: List<FileItemDto>,
+)
+
+@Serializable
+internal data class RenameFileRequestDto(
+    val path: String,
+    val newName: String,
+    val overwrite: Boolean = false,
+)
+
+@Serializable
+internal data class FileRenameResultDto(
+    val entry: FileItemDto,
+    val updatedShareCount: Long,
+)
+
+@Serializable
+internal data class FilePathsRequestDto(
+    val paths: List<String>,
+)
+
+@Serializable
+internal data class FileDeletePreviewDto(
+    val affectedShareCount: Long,
+)
+
+@Serializable
+internal data class FileDeleteResultDto(
+    val deletedCount: Long,
+    val revokedShareCount: Long,
+)
+
+@Serializable
+internal data class TransferFilesRequestDto(
+    val paths: List<String>,
+    val destinationDir: String,
+    val overwrite: Boolean = false,
+)
+
+@Serializable
+internal data class FileCopyResultDto(
+    val entries: List<FileItemDto>,
+)
+
+@Serializable
+internal data class FileMoveResultDto(
+    val entries: List<FileItemDto>,
+    val updatedShareCount: Long,
 )
 
 @Serializable
@@ -123,6 +172,8 @@ internal data class RootFolderDto(
     val name: String,
     val path: String,
     val isStatic: Boolean,
+    val isReadOnly: Boolean = false,
+    val isOsReadOnly: Boolean = false,
     val createdAt: String? = null,
 )
 
@@ -135,5 +186,11 @@ internal data class RootFoldersResponseDto(
 internal data class CreateRootFolderRequestDto(
     val name: String? = null,
     val path: String,
+    val isReadOnly: Boolean = false,
+)
+
+@Serializable
+internal data class UpdateRootFolderRequestDto(
+    val isReadOnly: Boolean,
 )
 

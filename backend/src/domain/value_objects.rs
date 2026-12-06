@@ -125,9 +125,83 @@ impl RelativeFilePath {
             None => &self.0,
         })
     }
+
+    pub fn join_segment(&self, name: &EntryName) -> Self {
+        if self.0.is_empty() {
+            Self(name.as_str().to_string())
+        } else {
+            Self(format!("{}/{}", self.0, name.as_str()))
+        }
+    }
+
+    pub fn is_same_or_descendant_of(&self, ancestor: &Self) -> bool {
+        if ancestor.is_root() {
+            return true;
+        }
+        if self.0 == ancestor.0 {
+            return true;
+        }
+        self.0
+            .strip_prefix(&ancestor.0)
+            .is_some_and(|rest| rest.starts_with('/'))
+    }
+
+    pub fn replace_prefix(&self, old_prefix: &Self, new_prefix: &Self) -> Option<Self> {
+        if self == old_prefix {
+            return Some(new_prefix.clone());
+        }
+        if old_prefix.is_root() {
+            return Some(Self(format!("{}/{}", new_prefix.as_str(), self.0)));
+        }
+        let suffix = self.0.strip_prefix(old_prefix.as_str())?;
+        if !suffix.starts_with('/') {
+            return None;
+        }
+        if new_prefix.is_root() {
+            Some(Self(suffix.trim_start_matches('/').to_string()))
+        } else {
+            Some(Self(format!("{}{}", new_prefix.as_str(), suffix)))
+        }
+    }
 }
 
 impl fmt::Display for RelativeFilePath {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Value Object representing a validated single file or directory name segment.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct EntryName(String);
+
+impl EntryName {
+    pub fn parse(raw: &str) -> Result<Self, DomainError> {
+        if raw.trim().is_empty() {
+            return Err(DomainError::ValidationError(
+                "Name cannot be empty.".to_string(),
+            ));
+        }
+        if raw == "." || raw == ".." {
+            return Err(DomainError::ValidationError(
+                "Name cannot be '.' or '..'.".to_string(),
+            ));
+        }
+        if raw.contains('/') || raw.contains('\\') || raw.contains('\0') {
+            return Err(DomainError::ValidationError(
+                "Name must be a single path segment without '/' or '\\'.".to_string(),
+            ));
+        }
+        Ok(Self(raw.to_string()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for EntryName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.0)
     }

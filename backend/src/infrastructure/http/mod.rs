@@ -36,11 +36,22 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
             "/api/v1/files/download-ticket",
             post(handlers_files::create_download_ticket),
         )
+        .route("/api/v1/files/rename", post(handlers_files::rename_file))
+        .route(
+            "/api/v1/files/delete-preview",
+            post(handlers_files::delete_preview),
+        )
+        .route("/api/v1/files/delete", post(handlers_files::delete_files))
+        .route("/api/v1/files/copy", post(handlers_files::copy_files))
+        .route("/api/v1/files/move", post(handlers_files::move_files))
         .route(
             "/api/v1/roots",
             get(handlers_roots::list_roots).post(handlers_roots::add_root),
         )
-        .route("/api/v1/roots/{id}", delete(handlers_roots::delete_root))
+        .route(
+            "/api/v1/roots/{id}",
+            patch(handlers_roots::patch_root).delete(handlers_roots::delete_root),
+        )
         .route(
             "/api/v1/shares",
             post(handlers_shares::create_share).get(handlers_shares::list_shares),

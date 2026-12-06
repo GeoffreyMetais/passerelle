@@ -1,7 +1,9 @@
 package fr.passerelle.client.feature.files.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,6 +19,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,10 +53,16 @@ import fr.passerelle.client.core.designsystem.component.TooltipIconButton
 import fr.passerelle.client.core.designsystem.format.formatFileSize
 import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
+import fr.passerelle.client.core.designsystem.resources.action_delete
+import fr.passerelle.client.core.designsystem.resources.action_more_options
+import fr.passerelle.client.core.designsystem.resources.action_rename
 import fr.passerelle.client.core.designsystem.resources.action_share
+import fr.passerelle.client.core.designsystem.resources.copy_to_title
 import fr.passerelle.client.core.designsystem.resources.files_active_shares_badge
 import fr.passerelle.client.core.designsystem.resources.files_folder_label
 import fr.passerelle.client.core.designsystem.resources.files_root_label
+import fr.passerelle.client.core.designsystem.resources.move_to_title
+import fr.passerelle.client.core.designsystem.resources.settings_root_readonly_label
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.FileItem
 import org.jetbrains.compose.resources.ExperimentalResourceApi
@@ -97,24 +108,46 @@ internal fun DetailPanelDivider(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FileListRow(
     item: FileItem,
     thumbnailBytes: ByteArray?,
     isSelected: Boolean,
+    isSelectionMode: Boolean = false,
+    isMultiSelected: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
+    onToggleSelection: () -> Unit = {},
     onShareClick: () -> Unit,
     onQuickShareClick: () -> Unit,
+    canRename: Boolean = false,
+    canCopy: Boolean = false,
+    canMove: Boolean = false,
+    canDelete: Boolean = false,
+    onRenameClick: () -> Unit = {},
+    onCopyClick: () -> Unit = {},
+    onMoveClick: () -> Unit = {},
+    onDeleteClick: () -> Unit = {},
     isSearchActive: Boolean = false,
     searchQuery: String = "",
 ) {
     val highlightBg = MaterialTheme.colorScheme.primaryContainer
     val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
-    val rootLabel = stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.files_root_label)
+    val rootLabel = stringResource(Res.string.files_root_label)
+    val effectiveSelected = if (isSelectionMode) isMultiSelected else isSelected
+
     PasserelleSurfaceCard(
-        selected = isSelected,
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        selected = effectiveSelected,
+        onClick = null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .combinedClickable(
+                onClick = if (isSelectionMode) onToggleSelection else onClick,
+                onLongClick = onLongClick,
+            )
+            .pointerHoverIcon(PointerIcon.Hand),
     ) {
         Row(
             modifier = Modifier
@@ -123,7 +156,7 @@ internal fun FileListRow(
                 .defaultMinSize(minHeight = 60.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (isSelected) {
+            if (effectiveSelected) {
                 Box(
                     modifier = Modifier
                         .width(3.dp)
@@ -138,6 +171,13 @@ internal fun FileListRow(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(Spacing.md),
             ) {
+                if (isSelectionMode) {
+                    Checkbox(
+                        checked = isMultiSelected,
+                        onCheckedChange = { onToggleSelection() },
+                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                    )
+                }
                 FileThumbnailOrIcon(item = item, thumbnailBytes = thumbnailBytes, sizeDp = 40)
                 Column(modifier = Modifier.weight(1f)) {
                     if (isSearchActive && searchQuery.isNotBlank()) {
@@ -147,7 +187,7 @@ internal fun FileListRow(
                         Text(
                             text = highlighted,
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (isSelected) {
+                            color = if (effectiveSelected) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onSurface
@@ -159,7 +199,7 @@ internal fun FileListRow(
                         Text(
                             text = item.name,
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (isSelected) {
+                            color = if (effectiveSelected) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onSurface
@@ -181,44 +221,69 @@ internal fun FileListRow(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    val sizeText = if (item.isDirectory) {
-                        stringResource(Res.string.files_folder_label)
-                    } else {
-                        formatFileSize(item.sizeBytes)
-                    }
-                    Text(
-                        text = sizeText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                ) {
-                    if (item.activeShareCount > 0) {
-                        PasserelleStatusPill(
-                            label = item.activeShareCount.toString(),
-                            tone = PasserelleStatusTone.PRIMARY,
-                        )
-                    }
-                    Surface(
-                        shape = MaterialTheme.shapes.small,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.surfaceContainerHigh
-                        } else {
-                            Color.Transparent
-                        },
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
                     ) {
-                        TooltipIconButton(
-                            tooltipText = stringResource(Res.string.action_share),
-                            icon = Icons.Default.Share,
-                            tint = if (isSelected) {
-                                MaterialTheme.colorScheme.primary
+                        val sizeText = if (item.isDirectory) {
+                            stringResource(Res.string.files_folder_label)
+                        } else {
+                            formatFileSize(item.sizeBytes)
+                        }
+                        Text(
+                            text = sizeText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (!item.isWritable) {
+                            Icon(
+                                imageVector = PasserelleIcons.Lock,
+                                contentDescription = stringResource(Res.string.settings_root_readonly_label),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+                }
+                if (!isSelectionMode) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    ) {
+                        if (item.activeShareCount > 0) {
+                            PasserelleStatusPill(
+                                label = item.activeShareCount.toString(),
+                                tone = PasserelleStatusTone.PRIMARY,
+                            )
+                        }
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.surfaceContainerHigh
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                Color.Transparent
                             },
-                            onClick = if (item.isDirectory) onShareClick else onQuickShareClick,
+                        ) {
+                            TooltipIconButton(
+                                tooltipText = stringResource(Res.string.action_share),
+                                icon = Icons.Default.Share,
+                                tint = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                                onClick = if (item.isDirectory) onShareClick else onQuickShareClick,
+                            )
+                        }
+                        ItemContextMenuButton(
+                            canRename = canRename,
+                            canCopy = canCopy,
+                            canMove = canMove,
+                            canDelete = canDelete,
+                            onRenameClick = onRenameClick,
+                            onCopyClick = onCopyClick,
+                            onMoveClick = onMoveClick,
+                            onDeleteClick = onDeleteClick,
                         )
                     }
                 }
@@ -227,23 +292,45 @@ internal fun FileListRow(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FileGridCard(
     item: FileItem,
     thumbnailBytes: ByteArray?,
     isSelected: Boolean,
+    isSelectionMode: Boolean = false,
+    isMultiSelected: Boolean = false,
     onClick: () -> Unit,
+    onLongClick: () -> Unit = {},
+    onToggleSelection: () -> Unit = {},
     onShareClick: () -> Unit,
+    canRename: Boolean = false,
+    canCopy: Boolean = false,
+    canMove: Boolean = false,
+    canDelete: Boolean = false,
+    onRenameClick: () -> Unit = {},
+    onCopyClick: () -> Unit = {},
+    onMoveClick: () -> Unit = {},
+    onDeleteClick: () -> Unit = {},
     isSearchActive: Boolean = false,
     searchQuery: String = "",
 ) {
     val highlightBg = MaterialTheme.colorScheme.primaryContainer
     val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
-    val rootLabel = stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.files_root_label)
+    val rootLabel = stringResource(Res.string.files_root_label)
+    val effectiveSelected = if (isSelectionMode) isMultiSelected else isSelected
+
     PasserelleSurfaceCard(
-        selected = isSelected,
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        selected = effectiveSelected,
+        onClick = null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.medium)
+            .combinedClickable(
+                onClick = if (isSelectionMode) onToggleSelection else onClick,
+                onLongClick = onLongClick,
+            )
+            .pointerHoverIcon(PointerIcon.Hand),
     ) {
         Column(
             modifier = Modifier.padding(Spacing.sm + Spacing.xs),
@@ -258,6 +345,15 @@ internal fun FileGridCard(
                 contentAlignment = Alignment.Center,
             ) {
                 FileThumbnailOrIcon(item = item, thumbnailBytes = thumbnailBytes, sizeDp = 96)
+                if (isSelectionMode) {
+                    Checkbox(
+                        checked = isMultiSelected,
+                        onCheckedChange = { onToggleSelection() },
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .pointerHoverIcon(PointerIcon.Hand),
+                    )
+                }
                 if (item.activeShareCount > 0) {
                     PasserelleStatusPill(
                         label = stringResource(Res.string.files_active_shares_badge, item.activeShareCount),
@@ -280,7 +376,7 @@ internal fun FileGridCard(
                         Text(
                             text = highlighted,
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (isSelected) {
+                            color = if (effectiveSelected) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onSurface
@@ -292,7 +388,7 @@ internal fun FileGridCard(
                         Text(
                             text = item.name,
                             style = MaterialTheme.typography.titleSmall,
-                            color = if (isSelected) {
+                            color = if (effectiveSelected) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 MaterialTheme.colorScheme.onSurface
@@ -314,31 +410,156 @@ internal fun FileGridCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-                    Text(
-                        text = if (item.isDirectory) {
-                            stringResource(Res.string.files_folder_label)
-                        } else {
-                            formatFileSize(item.sizeBytes)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    ) {
+                        Text(
+                            text = if (item.isDirectory) {
+                                stringResource(Res.string.files_folder_label)
+                            } else {
+                                formatFileSize(item.sizeBytes)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (!item.isWritable) {
+                            Icon(
+                                imageVector = PasserelleIcons.Lock,
+                                contentDescription = stringResource(Res.string.settings_root_readonly_label),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(12.dp),
+                            )
+                        }
+                    }
+                }
+                if (!isSelectionMode) {
+                    IconButton(
+                        onClick = onShareClick,
+                        modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Share,
+                            contentDescription = stringResource(Res.string.action_share),
+                            tint = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                    ItemContextMenuButton(
+                        canRename = canRename,
+                        canCopy = canCopy,
+                        canMove = canMove,
+                        canDelete = canDelete,
+                        onRenameClick = onRenameClick,
+                        onCopyClick = onCopyClick,
+                        onMoveClick = onMoveClick,
+                        onDeleteClick = onDeleteClick,
                     )
                 }
-                IconButton(
-                    onClick = onShareClick,
+            }
+        }
+    }
+}
+
+@Composable
+private fun ItemContextMenuButton(
+    canRename: Boolean,
+    canCopy: Boolean,
+    canMove: Boolean,
+    canDelete: Boolean,
+    onRenameClick: () -> Unit,
+    onCopyClick: () -> Unit,
+    onMoveClick: () -> Unit,
+    onDeleteClick: () -> Unit,
+) {
+    if (!canRename && !canCopy && !canMove && !canDelete) return
+
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Box {
+        TooltipIconButton(
+            tooltipText = stringResource(Res.string.action_more_options),
+            icon = PasserelleIcons.MoreVert,
+            onClick = { menuExpanded = true },
+        )
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+        ) {
+            if (canRename) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.action_rename)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = PasserelleIcons.Edit,
+                            contentDescription = null,
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onRenameClick()
+                    },
                     modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Share,
-                        contentDescription = stringResource(Res.string.action_share),
-                        tint = if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.size(18.dp),
-                    )
-                }
+                )
+            }
+            if (canCopy) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.copy_to_title)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = PasserelleIcons.ContentCopy,
+                            contentDescription = null,
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onCopyClick()
+                    },
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                )
+            }
+            if (canMove) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(Res.string.move_to_title)) },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = PasserelleIcons.DriveFileMove,
+                            contentDescription = null,
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onMoveClick()
+                    },
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                )
+            }
+            if (canDelete) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = stringResource(Res.string.action_delete),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = PasserelleIcons.Delete,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onDeleteClick()
+                    },
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                )
             }
         }
     }

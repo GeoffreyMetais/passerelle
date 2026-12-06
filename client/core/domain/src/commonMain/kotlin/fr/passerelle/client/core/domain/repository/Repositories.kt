@@ -1,10 +1,15 @@
 package fr.passerelle.client.core.domain.repository
 
+import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.error.Resource
 import fr.passerelle.client.core.domain.model.AuthSession
 import fr.passerelle.client.core.domain.model.CreateShareParams
 import fr.passerelle.client.core.domain.model.DirectoryContent
+import fr.passerelle.client.core.domain.model.FileDeletePreview
+import fr.passerelle.client.core.domain.model.FileDeleteResult
 import fr.passerelle.client.core.domain.model.FileItem
+import fr.passerelle.client.core.domain.model.FileMoveResult
+import fr.passerelle.client.core.domain.model.FileRenameResult
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.SortDirection
 import fr.passerelle.client.core.domain.model.SortOption
@@ -64,6 +69,30 @@ interface FileRepository {
     suspend fun getThumbnail(path: String): Resource<ByteArray>
 
     suspend fun getDirectDownloadUrl(path: String, inline: Boolean = false): Resource<String>
+
+    suspend fun renameFile(
+        path: String,
+        newName: String,
+        overwrite: Boolean = false,
+    ): Resource<FileRenameResult> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun previewDelete(paths: List<String>): Resource<FileDeletePreview> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun deleteFiles(paths: List<String>): Resource<FileDeleteResult> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun copyFiles(
+        paths: List<String>,
+        destinationDir: String,
+        overwrite: Boolean = false,
+    ): Resource<List<FileItem>> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun moveFiles(
+        paths: List<String>,
+        destinationDir: String,
+        overwrite: Boolean = false,
+    ): Resource<FileMoveResult> = Resource.Error(AppError.UnexpectedError("Not implemented"))
 }
 
 interface ShareRepository {
@@ -91,7 +120,14 @@ interface RootFolderRepository {
     suspend fun addRoot(
         name: String? = null,
         path: String,
+        isReadOnly: Boolean = false,
     ): Resource<fr.passerelle.client.core.domain.model.RootFolder>
+
+    suspend fun updateRootReadOnly(
+        id: String,
+        isReadOnly: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.RootFolder> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
 
     suspend fun deleteRoot(id: String): Resource<Unit>
 }

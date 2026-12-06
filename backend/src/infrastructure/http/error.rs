@@ -27,7 +27,10 @@ impl ApiError {
             DomainError::Unauthorized => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
             DomainError::TokenExpired => (StatusCode::UNAUTHORIZED, "TOKEN_EXPIRED"),
             DomainError::ForbiddenPath => (StatusCode::FORBIDDEN, "FORBIDDEN_PATH"),
+            DomainError::ReadOnly => (StatusCode::FORBIDDEN, "READ_ONLY"),
             DomainError::NotFound => (StatusCode::NOT_FOUND, "NOT_FOUND"),
+            DomainError::AlreadyExists(_) => (StatusCode::CONFLICT, "ALREADY_EXISTS"),
+            DomainError::InvalidOperation(_) => (StatusCode::BAD_REQUEST, "INVALID_OPERATION"),
             DomainError::SlugAlreadyExists => (StatusCode::CONFLICT, "SLUG_ALREADY_EXISTS"),
             DomainError::ReservedSlug => (StatusCode::BAD_REQUEST, "RESERVED_SLUG"),
             DomainError::InvalidSlug => (StatusCode::BAD_REQUEST, "RESERVED_SLUG"),
@@ -48,6 +51,11 @@ impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let (status, code) = self.status_and_code();
         let message = match &self.0 {
+            DomainError::ReadOnly => "Ce dossier racine est en lecture seule.".to_string(),
+            DomainError::AlreadyExists(_) => {
+                "Un élément portant ce nom existe déjà à cet emplacement.".to_string()
+            }
+            DomainError::InvalidOperation(detail) => format!("Opération invalide : {detail}"),
             DomainError::Internal(detail) => {
                 tracing::error!(error = %detail, "Internal backend error");
                 "Une erreur interne est survenue.".to_string()

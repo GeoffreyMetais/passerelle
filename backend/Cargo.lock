@@ -1468,6 +1468,7 @@ dependencies = [
  "http-body-util",
  "image",
  "jsonwebtoken",
+ "libc",
  "mime_guess",
  "qrcode",
  "rand",

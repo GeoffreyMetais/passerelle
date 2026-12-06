@@ -15,11 +15,16 @@ class PasserelleIconsTest {
         Triple("ArrowDownward", { PasserelleIcons.ArrowDownward }, false),
         Triple("ArrowUpward", { PasserelleIcons.ArrowUpward }, false),
         Triple("AudioFile", { PasserelleIcons.AudioFile }, false),
+        Triple("CheckBox", { PasserelleIcons.CheckBox }, false),
+        Triple("CheckBoxOutlineBlank", { PasserelleIcons.CheckBoxOutlineBlank }, false),
         Triple("ChevronRight", { PasserelleIcons.ChevronRight }, false),
         Triple("Cloud", { PasserelleIcons.Cloud }, false),
         Triple("ContentCopy", { PasserelleIcons.ContentCopy }, false),
         Triple("DarkMode", { PasserelleIcons.DarkMode }, false),
+        Triple("Delete", { PasserelleIcons.Delete }, false),
         Triple("Download", { PasserelleIcons.Download }, false),
+        Triple("DriveFileMove", { PasserelleIcons.DriveFileMove }, true),
+        Triple("Edit", { PasserelleIcons.Edit }, false),
         Triple("Event", { PasserelleIcons.Event }, false),
         Triple("Folder", { PasserelleIcons.Folder }, false),
         Triple("FolderZip", { PasserelleIcons.FolderZip }, false),
@@ -28,19 +33,25 @@ class PasserelleIconsTest {
         Triple("InsertDriveFile", { PasserelleIcons.InsertDriveFile }, true),
         Triple("LightMode", { PasserelleIcons.LightMode }, false),
         Triple("Link", { PasserelleIcons.Link }, false),
+        Triple("Lock", { PasserelleIcons.Lock }, false),
+        Triple("LockOpen", { PasserelleIcons.LockOpen }, false),
         Triple("Logout", { PasserelleIcons.Logout }, true),
+        Triple("MoreVert", { PasserelleIcons.MoreVert }, false),
         Triple("PictureAsPdf", { PasserelleIcons.PictureAsPdf }, false),
         Triple("QrCode2", { PasserelleIcons.QrCode2 }, false),
+        Triple("SelectAll", { PasserelleIcons.SelectAll }, false),
+        Triple("Settings", { PasserelleIcons.Settings }, false),
         Triple("SwapHoriz", { PasserelleIcons.SwapHoriz }, false),
         Triple("VideoFile", { PasserelleIcons.VideoFile }, false),
         Triple("ViewList", { PasserelleIcons.ViewList }, true),
         Triple("Visibility", { PasserelleIcons.Visibility }, false),
         Triple("VisibilityOff", { PasserelleIcons.VisibilityOff }, false),
+        Triple("Warning", { PasserelleIcons.Warning }, false),
     )
 
     @Test
-    fun `all 25 PasserelleIcons have valid 24dp dimensions, viewport, paths, and autoMirror flags`() {
-        assertEquals(25, expectedIcons.size)
+    fun `all 36 PasserelleIcons have valid 24dp dimensions, viewport, paths, and autoMirror flags`() {
+        assertEquals(36, expectedIcons.size)
 
         expectedIcons.forEach { (name, provider, expectedAutoMirror) ->
             val icon = provider()

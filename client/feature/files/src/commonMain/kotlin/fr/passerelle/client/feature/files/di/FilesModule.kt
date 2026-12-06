@@ -20,8 +20,11 @@ val filesModule = module {
             getCachedDirectoryUseCase = get(),
             observeRootFoldersUseCase = get(),
             getRootFoldersUseCase = get(),
-            addRootFolderUseCase = get(),
-            deleteRootFolderUseCase = get(),
+            renameFileUseCase = get(),
+            previewDeleteFilesUseCase = get(),
+            deleteFilesUseCase = get(),
+            copyFilesUseCase = get(),
+            moveFilesUseCase = get(),
         )
     }
 }

@@ -150,6 +150,7 @@ internal class FileRepositoryImpl(
     private val serverUrlProvider: ServerUrlProvider,
     private val localCache: LocalKeyValueStore? = null,
     private val sessionStore: SessionStore? = null,
+    private val shareRepository: ShareRepository? = null,
 ) : FileRepository {
 
     private data class DirectoryCacheKey(
@@ -169,6 +170,11 @@ internal class FileRepositoryImpl(
             memoryDirectoryCache.clear()
             cachedSessionRefreshToken = currentRefreshToken
         }
+    }
+
+    private fun invalidateDirectoryCaches() {
+        memoryDirectoryCache.clear()
+        localCache?.remove(ROOT_DIRECTORY_CACHE_KEY)
     }
 
     override fun getCachedRootDirectory(): DirectoryContent? {
@@ -313,6 +319,115 @@ internal class FileRepositoryImpl(
             }.buildString()
         }
     }
+
+    override suspend fun renameFile(
+        path: String,
+        newName: String,
+        overwrite: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.FileRenameResult> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        val result = safeApiCall {
+            httpClient.post("$baseUrl/api/v1/files/rename") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    fr.passerelle.client.core.data.remote.dto.RenameFileRequestDto(
+                        path = path,
+                        newName = newName,
+                        overwrite = overwrite,
+                    )
+                )
+            }.body<fr.passerelle.client.core.data.remote.dto.FileRenameResultDto>().toDomain()
+        }
+        if (result is Resource.Success) {
+            invalidateDirectoryCaches()
+            if (result.data.updatedShareCount > 0L) {
+                shareRepository?.getShares()
+            }
+        }
+        return result
+    }
+
+    override suspend fun previewDelete(
+        paths: List<String>,
+    ): Resource<fr.passerelle.client.core.domain.model.FileDeletePreview> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.post("$baseUrl/api/v1/files/delete-preview") {
+                contentType(ContentType.Application.Json)
+                setBody(fr.passerelle.client.core.data.remote.dto.FilePathsRequestDto(paths = paths))
+            }.body<fr.passerelle.client.core.data.remote.dto.FileDeletePreviewDto>().toDomain()
+        }
+    }
+
+    override suspend fun deleteFiles(
+        paths: List<String>,
+    ): Resource<fr.passerelle.client.core.domain.model.FileDeleteResult> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        val result = safeApiCall {
+            httpClient.post("$baseUrl/api/v1/files/delete") {
+                contentType(ContentType.Application.Json)
+                setBody(fr.passerelle.client.core.data.remote.dto.FilePathsRequestDto(paths = paths))
+            }.body<fr.passerelle.client.core.data.remote.dto.FileDeleteResultDto>().toDomain()
+        }
+        if (result is Resource.Success) {
+            invalidateDirectoryCaches()
+            if (result.data.revokedShareCount > 0L) {
+                shareRepository?.getShares()
+            }
+        }
+        return result
+    }
+
+    override suspend fun copyFiles(
+        paths: List<String>,
+        destinationDir: String,
+        overwrite: Boolean,
+    ): Resource<List<FileItem>> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        val result = safeApiCall {
+            httpClient.post("$baseUrl/api/v1/files/copy") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    fr.passerelle.client.core.data.remote.dto.TransferFilesRequestDto(
+                        paths = paths,
+                        destinationDir = destinationDir,
+                        overwrite = overwrite,
+                    )
+                )
+            }.body<fr.passerelle.client.core.data.remote.dto.FileCopyResultDto>().entries.map { it.toDomain() }
+        }
+        if (result is Resource.Success) {
+            invalidateDirectoryCaches()
+        }
+        return result
+    }
+
+    override suspend fun moveFiles(
+        paths: List<String>,
+        destinationDir: String,
+        overwrite: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.FileMoveResult> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        val result = safeApiCall {
+            httpClient.post("$baseUrl/api/v1/files/move") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    fr.passerelle.client.core.data.remote.dto.TransferFilesRequestDto(
+                        paths = paths,
+                        destinationDir = destinationDir,
+                        overwrite = overwrite,
+                    )
+                )
+            }.body<fr.passerelle.client.core.data.remote.dto.FileMoveResultDto>().toDomain()
+        }
+        if (result is Resource.Success) {
+            invalidateDirectoryCaches()
+            if (result.data.updatedShareCount > 0L) {
+                shareRepository?.getShares()
+            }
+        }
+        return result
+    }
 }
 
 internal class ShareRepositoryImpl(
@@ -410,6 +525,7 @@ internal class RootFolderRepositoryImpl(
     override suspend fun addRoot(
         name: String?,
         path: String,
+        isReadOnly: Boolean,
     ): Resource<fr.passerelle.client.core.domain.model.RootFolder> {
         val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
         return safeApiCall {
@@ -419,6 +535,7 @@ internal class RootFolderRepositoryImpl(
                     fr.passerelle.client.core.data.remote.dto.CreateRootFolderRequestDto(
                         name = name,
                         path = path,
+                        isReadOnly = isReadOnly,
                     )
                 )
             }.body<fr.passerelle.client.core.data.remote.dto.RootFolderDto>().toDomain()
@@ -426,6 +543,28 @@ internal class RootFolderRepositoryImpl(
             localCache?.remove(ROOT_DIRECTORY_CACHE_KEY)
             _roots.update { current ->
                 current.filterNot { it.id != null && it.id == created.id } + created
+            }
+        }
+    }
+
+    override suspend fun updateRootReadOnly(
+        id: String,
+        isReadOnly: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.RootFolder> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.patch("$baseUrl/api/v1/roots/$id") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    fr.passerelle.client.core.data.remote.dto.UpdateRootFolderRequestDto(
+                        isReadOnly = isReadOnly,
+                    )
+                )
+            }.body<fr.passerelle.client.core.data.remote.dto.RootFolderDto>().toDomain()
+        }.onSuccess { updated ->
+            localCache?.remove(ROOT_DIRECTORY_CACHE_KEY)
+            _roots.update { current ->
+                current.map { if (it.id == updated.id) updated else it }
             }
         }
     }

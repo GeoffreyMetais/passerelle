@@ -69,4 +69,87 @@ class FileUseCasesTest {
         assertEquals(50, fileRepository.lastSearchQuery?.limit)
         assertTrue(fileRepository.lastSearchQuery?.refresh == true)
     }
+
+    @Test
+    fun `rename rejects invalid names and delegates normalized path`() = runTest {
+        val renameUseCase = RenameFileUseCase(fileRepository)
+
+        val blankPath = renameUseCase(path = " / ", newName = "sunset.jpg")
+        assertIs<AppError.ValidationError>(assertIs<Resource.Error>(blankPath).error)
+
+        for (badName in listOf("", "   ", ".", "..", "a/b", "a\\b", "bad\u0000name")) {
+            val bad = renameUseCase(path = "Photos/beach.jpg", newName = badName)
+            assertIs<AppError.ValidationError>(assertIs<Resource.Error>(bad).error)
+        }
+        assertNull(fileRepository.lastRenameCall)
+
+        val result = renameUseCase(
+            path = "/Photos/beach.jpg/",
+            newName = " sunset.jpg ",
+            overwrite = true,
+        )
+        val success = assertIs<Resource.Success<*>>(result)
+        assertEquals("Photos/beach.jpg", fileRepository.lastRenameCall?.path)
+        assertEquals("sunset.jpg", fileRepository.lastRenameCall?.newName)
+        assertTrue(fileRepository.lastRenameCall?.overwrite == true)
+        assertEquals("sunset.jpg", (success.data as fr.passerelle.client.core.domain.model.FileRenameResult).entry.name)
+    }
+
+    @Test
+    fun `previewDelete and deleteFiles reject empty paths and delegate normalized paths`() = runTest {
+        val previewUseCase = PreviewDeleteFilesUseCase(fileRepository)
+        val deleteUseCase = DeleteFilesUseCase(fileRepository)
+
+        assertIs<AppError.ValidationError>(assertIs<Resource.Error>(previewUseCase(emptyList())).error)
+        assertIs<AppError.ValidationError>(assertIs<Resource.Error>(deleteUseCase(listOf(" / ", ""))).error)
+        assertNull(fileRepository.lastPreviewDeletePaths)
+        assertNull(fileRepository.lastDeletePaths)
+
+        val preview = assertIs<Resource.Success<*>>(previewUseCase(listOf("/Photos/a.jpg/", "Docs")))
+        assertEquals(listOf("Photos/a.jpg", "Docs"), fileRepository.lastPreviewDeletePaths)
+        assertEquals(1L, (preview.data as fr.passerelle.client.core.domain.model.FileDeletePreview).affectedShareCount)
+
+        val deleted = assertIs<Resource.Success<*>>(deleteUseCase(listOf("/Photos/a.jpg/", "Docs")))
+        assertEquals(listOf("Photos/a.jpg", "Docs"), fileRepository.lastDeletePaths)
+        assertEquals(2L, (deleted.data as fr.passerelle.client.core.domain.model.FileDeleteResult).deletedCount)
+    }
+
+    @Test
+    fun `copyFiles and moveFiles reject empty paths and allow root destinationDir`() = runTest {
+        val copyUseCase = CopyFilesUseCase(fileRepository)
+        val moveUseCase = MoveFilesUseCase(fileRepository)
+
+        assertIs<AppError.ValidationError>(
+            assertIs<Resource.Error>(copyUseCase(emptyList(), destinationDir = "Archives")).error
+        )
+        assertIs<AppError.ValidationError>(
+            assertIs<Resource.Error>(moveUseCase(listOf("  "), destinationDir = "Archives")).error
+        )
+        assertNull(fileRepository.lastCopyCall)
+        assertNull(fileRepository.lastMoveCall)
+
+        val copyResult = assertIs<Resource.Success<*>>(
+            copyUseCase(
+                paths = listOf("/Photos/beach.jpg/"),
+                destinationDir = "/",
+                overwrite = true,
+            )
+        )
+        assertEquals(listOf("Photos/beach.jpg"), fileRepository.lastCopyCall?.paths)
+        assertEquals("", fileRepository.lastCopyCall?.destinationDir)
+        assertTrue(fileRepository.lastCopyCall?.overwrite == true)
+        assertEquals(1, (copyResult.data as List<*>).size)
+
+        val moveResult = assertIs<Resource.Success<*>>(
+            moveUseCase(
+                paths = listOf("/Photos/beach.jpg/"),
+                destinationDir = "/Archives/2026/",
+                overwrite = false,
+            )
+        )
+        assertEquals(listOf("Photos/beach.jpg"), fileRepository.lastMoveCall?.paths)
+        assertEquals("Archives/2026", fileRepository.lastMoveCall?.destinationDir)
+        assertEquals(false, fileRepository.lastMoveCall?.overwrite)
+        assertEquals(1, (moveResult.data as fr.passerelle.client.core.domain.model.FileMoveResult).entries.size)
+    }
 }

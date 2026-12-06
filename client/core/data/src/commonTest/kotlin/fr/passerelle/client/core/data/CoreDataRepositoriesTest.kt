@@ -827,4 +827,293 @@ class CoreDataRepositoriesTest {
         authRepo.logout()
         assertNull(fileRepo.getCachedRootDirectory())
     }
+
+    @Test
+    fun `file and root repositories map new writable fields, error codes, and root read-only patch`() = runTest {
+        val capturedBodies = mutableListOf<Pair<String, String>>()
+        val engine = MockEngine { request ->
+            val path = request.url.encodedPath
+            val bodyText = (request.body as? TextContent)?.text ?: ""
+            capturedBodies += "${request.method.value} $path" to bodyText
+            when {
+                path == "/api/v1/files" -> respond(
+                    content = """
+                        {
+                          "currentPath": "Photos",
+                          "parentPath": "",
+                          "isWritable": false,
+                          "breadcrumbs": [{"name":"Racine","path":""},{"name":"Photos","path":"Photos"}],
+                          "entries": [
+                            {
+                              "name": "beach.jpg",
+                              "path": "Photos/beach.jpg",
+                              "isDirectory": false,
+                              "sizeBytes": 1200,
+                              "modifiedAt": "2026-10-14T08:15:30Z",
+                              "mimeType": "image/jpeg",
+                              "hasThumbnail": true,
+                              "activeShareCount": 1,
+                              "isWritable": false
+                            }
+                          ]
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                path == "/api/v1/roots" && request.method == HttpMethod.Post -> respond(
+                    content = """
+                        {
+                          "id": "root-1",
+                          "name": "Archive",
+                          "path": "/mnt/archive",
+                          "isStatic": false,
+                          "isReadOnly": true,
+                          "isOsReadOnly": false,
+                          "createdAt": "2026-11-27T09:30:00Z"
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.Created,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                path == "/api/v1/roots/root-1" && request.method == HttpMethod.Patch -> respond(
+                    content = """
+                        {
+                          "id": "root-1",
+                          "name": "Archive",
+                          "path": "/mnt/archive",
+                          "isStatic": false,
+                          "isReadOnly": false,
+                          "isOsReadOnly": false,
+                          "createdAt": "2026-11-27T09:30:00Z"
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                path == "/api/v1/roots/os-ro" && request.method == HttpMethod.Patch -> respond(
+                    content = """{"code":"READ_ONLY","message":"Montage OS en lecture seule"}""",
+                    status = HttpStatusCode.Forbidden,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                path == "/api/v1/files/rename" -> respond(
+                    content = """{"code":"ALREADY_EXISTS","message":"Existe déjà"}""",
+                    status = HttpStatusCode.Conflict,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                path == "/api/v1/files/move" -> respond(
+                    content = """{"code":"INVALID_OPERATION","message":"Opération invalide"}""",
+                    status = HttpStatusCode.BadRequest,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                else -> respond("not found", HttpStatusCode.NotFound)
+            }
+        }
+        val sessionStore = InMemorySessionStore(StoredSession("tok", "ref", "https://s.domaine.fr"))
+        val urlProvider = FixedServerUrlProvider()
+        val client = createPasserelleHttpClient(engine, urlProvider, sessionStore)
+        val fileRepo = FileRepositoryImpl(client, urlProvider)
+        val rootRepo = fr.passerelle.client.core.data.repository.RootFolderRepositoryImpl(client, urlProvider)
+
+        val listing = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.DirectoryContent>>(
+            fileRepo.browse("Photos")
+        ).data
+        assertFalse(listing.isWritable)
+        assertFalse(listing.entries.first().isWritable)
+
+        val added = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.RootFolder>>(
+            rootRepo.addRoot(name = "Archive", path = "/mnt/archive", isReadOnly = true)
+        ).data
+        assertTrue(added.isReadOnly)
+        assertFalse(added.isOsReadOnly)
+        assertTrue(rootRepo.observeRoots().value.first().isReadOnly)
+        assertTrue(
+            capturedBodies.any { (req, body) ->
+                req == "POST /api/v1/roots" && body.contains(""""isReadOnly":true""")
+            }
+        )
+
+        val patched = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.RootFolder>>(
+            rootRepo.updateRootReadOnly("root-1", isReadOnly = false)
+        ).data
+        assertFalse(patched.isReadOnly)
+        assertFalse(rootRepo.observeRoots().value.first().isReadOnly)
+        assertTrue(
+            capturedBodies.any { (req, body) ->
+                req == "PATCH /api/v1/roots/root-1" && body.contains(""""isReadOnly":false""")
+            }
+        )
+
+        val readOnlyErr = assertIs<Resource.Error>(rootRepo.updateRootReadOnly("os-ro", isReadOnly = false)).error
+        assertIs<AppError.ReadOnly>(readOnlyErr)
+
+        val alreadyExistsErr = assertIs<Resource.Error>(fileRepo.renameFile("Photos/beach.jpg", "dup.jpg")).error
+        assertIs<AppError.AlreadyExists>(alreadyExistsErr)
+        assertTrue(
+            capturedBodies.any { (req, body) ->
+                req == "POST /api/v1/files/rename" &&
+                    body.contains(""""path":"Photos/beach.jpg"""") &&
+                    body.contains(""""newName":"dup.jpg"""")
+            }
+        )
+
+        val invalidOpErr = assertIs<Resource.Error>(fileRepo.moveFiles(listOf("Photos"), "Photos/Sub")).error
+        assertIs<AppError.InvalidOperation>(invalidOpErr)
+    }
+
+    @Test
+    fun `file mutations invalidate cache and refresh ShareRepository only when shares are affected`() = runTest {
+        var shareFetchCount = 0
+        val engine = MockEngine { request ->
+            when (request.url.encodedPath) {
+                "/api/v1/files" -> respond(
+                    content = """
+                        {
+                          "currentPath": "",
+                          "parentPath": null,
+                          "isWritable": true,
+                          "breadcrumbs": [{"name":"Racine","path":""}],
+                          "entries": []
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                "/api/v1/files/rename" -> respond(
+                    content = """
+                        {
+                          "entry": {
+                            "name": "sunset.jpg",
+                            "path": "Photos/sunset.jpg",
+                            "isDirectory": false,
+                            "sizeBytes": 1200,
+                            "modifiedAt": "2026-10-14T08:15:30Z",
+                            "mimeType": "image/jpeg",
+                            "hasThumbnail": true,
+                            "activeShareCount": 1,
+                            "isWritable": true
+                          },
+                          "updatedShareCount": 1
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                "/api/v1/files/delete-preview" -> respond(
+                    content = """{"affectedShareCount": 2}""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                "/api/v1/files/delete" -> respond(
+                    content = """{"deletedCount": 2, "revokedShareCount": 2}""",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                "/api/v1/files/copy" -> respond(
+                    content = """
+                        {
+                          "entries": [
+                            {
+                              "name": "sunset.jpg",
+                              "path": "Archives/sunset.jpg",
+                              "isDirectory": false,
+                              "sizeBytes": 1200,
+                              "modifiedAt": "2026-10-14T08:15:30Z",
+                              "mimeType": "image/jpeg",
+                              "hasThumbnail": true,
+                              "activeShareCount": 0,
+                              "isWritable": true
+                            }
+                          ]
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                "/api/v1/files/move" -> respond(
+                    content = """
+                        {
+                          "entries": [
+                            {
+                              "name": "sunset.jpg",
+                              "path": "Archives/sunset.jpg",
+                              "isDirectory": false,
+                              "sizeBytes": 1200,
+                              "modifiedAt": "2026-10-14T08:15:30Z",
+                              "mimeType": "image/jpeg",
+                              "hasThumbnail": true,
+                              "activeShareCount": 0,
+                              "isWritable": true
+                            }
+                          ],
+                          "updatedShareCount": 0
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                )
+                "/api/v1/shares" -> {
+                    shareFetchCount++
+                    respond(
+                        content = """{"shares":[]}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
+                else -> respond("not found", HttpStatusCode.NotFound)
+            }
+        }
+        val cache = object : fr.passerelle.client.core.platform.LocalKeyValueStore {
+            private val map = mutableMapOf<String, String>()
+            override fun getString(key: String): String? = map[key]
+            override fun putString(key: String, value: String) { map[key] = value }
+            override fun remove(key: String) { map.remove(key) }
+        }
+        val sessionStore = InMemorySessionStore(StoredSession("tok", "ref", "https://s.domaine.fr"))
+        val urlProvider = FixedServerUrlProvider()
+        val client = createPasserelleHttpClient(engine, urlProvider, sessionStore, localCache = cache)
+        val shareRepo = ShareRepositoryImpl(client, urlProvider)
+        val fileRepo = FileRepositoryImpl(
+            httpClient = client,
+            serverUrlProvider = urlProvider,
+            localCache = cache,
+            sessionStore = sessionStore,
+            shareRepository = shareRepo,
+        )
+
+        assertIs<Resource.Success<*>>(fileRepo.browse())
+        assertNotNull(fileRepo.getCachedDirectory(""))
+
+        val renameRes = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.FileRenameResult>>(
+            fileRepo.renameFile("Photos/beach.jpg", "sunset.jpg")
+        ).data
+        assertEquals(1L, renameRes.updatedShareCount)
+        assertEquals(1, shareFetchCount)
+        assertNull(fileRepo.getCachedDirectory(""))
+
+        val previewRes = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.FileDeletePreview>>(
+            fileRepo.previewDelete(listOf("Photos/sunset.jpg"))
+        ).data
+        assertEquals(2L, previewRes.affectedShareCount)
+        assertEquals(1, shareFetchCount)
+
+        val deleteRes = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.FileDeleteResult>>(
+            fileRepo.deleteFiles(listOf("Photos/sunset.jpg", "Photos/old"))
+        ).data
+        assertEquals(2L, deleteRes.deletedCount)
+        assertEquals(2L, deleteRes.revokedShareCount)
+        assertEquals(2, shareFetchCount)
+
+        val copyRes = assertIs<Resource.Success<List<fr.passerelle.client.core.domain.model.FileItem>>>(
+            fileRepo.copyFiles(listOf("Photos/sunset.jpg"), "Archives")
+        ).data
+        assertEquals(1, copyRes.size)
+        assertEquals(2, shareFetchCount)
+
+        val moveRes = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.FileMoveResult>>(
+            fileRepo.moveFiles(listOf("Photos/sunset.jpg"), "Archives")
+        ).data
+        assertEquals(0L, moveRes.updatedShareCount)
+        assertEquals(2, shareFetchCount)
+    }
 }

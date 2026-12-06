@@ -6,6 +6,7 @@
     <string name="app_readonly_pill">Instance :RO (Lecture seule)</string>
     <string name="nav_files">Explorateur</string>
     <string name="nav_shares">Liens partagés</string>
+    <string name="nav_settings">Paramètres</string>
     <string name="action_toggle_theme">Changer de thème</string>
     <string name="action_logout">Déconnexion</string>
     <string name="action_retry">Réessayer</string>
@@ -17,6 +18,14 @@
     <string name="action_qr_code">QR Code</string>
     <string name="action_edit">Modifier</string>
     <string name="action_delete">Supprimer</string>
+    <string name="action_rename">Renommer</string>
+    <string name="action_copy">Copier</string>
+    <string name="action_move">Déplacer</string>
+    <string name="action_select">Sélectionner</string>
+    <string name="action_select_all">Tout sélectionner</string>
+    <string name="action_cancel_selection">Annuler la sélection</string>
+    <string name="action_more_options">Plus d’actions</string>
+    <string name="action_overwrite">Remplacer</string>
     <string name="action_download">Télécharger</string>
     <string name="action_refresh">Rafraîchir</string>
 
@@ -68,6 +77,30 @@
     <string name="files_create_share_button">Générer le lien</string>
     <string name="files_share_created_title">Lien prêt</string>
     <string name="files_active_shares_badge">%1$d lien(s)</string>
+    <string name="selection_count">%1$d sélectionné(s)</string>
+
+    <string name="rename_dialog_title">Renommer « %1$s »</string>
+    <string name="rename_field_label">Nouveau nom</string>
+    <string name="rename_confirm_button">Renommer</string>
+    <string name="rename_invalid_name_error">Nom invalide (ne doit pas être vide ni contenir / ou \\).</string>
+
+    <string name="delete_confirm_title_single">Supprimer « %1$s » ?</string>
+    <string name="delete_confirm_title_plural">Supprimer %1$d éléments ?</string>
+    <string name="delete_confirm_message_single">Cet élément sera définitivement supprimé du serveur.</string>
+    <string name="delete_confirm_message_plural">Ces %1$d éléments seront définitivement supprimés du serveur.</string>
+    <string name="delete_confirm_recursive_warning">Les dossiers sélectionnés et tout leur contenu seront supprimés définitivement.</string>
+    <string name="delete_confirm_shares_warning_single">Attention : 1 lien de partage actif sera révoqué.</string>
+    <string name="delete_confirm_shares_warning_plural">Attention : %1$d liens de partage actifs seront révoqués.</string>
+    <string name="delete_confirm_button">Supprimer définitivement</string>
+
+    <string name="copy_to_title">Copier vers…</string>
+    <string name="move_to_title">Déplacer vers…</string>
+    <string name="action_copy_here">Copier ici</string>
+    <string name="action_move_here">Déplacer ici</string>
+    <string name="destination_read_only_hint">Dossier en lecture seule (écriture impossible ici)</string>
+
+    <string name="overwrite_confirm_title">Remplacer les éléments existants ?</string>
+    <string name="overwrite_confirm_message">Un ou plusieurs éléments portent déjà ce nom à destination. Voulez-vous les remplacer ?</string>
 
     <string name="shares_title">Liens partagés</string>
     <string name="shares_subtitle">Gérez et révoquez vos accès distants sécurisés</string>
@@ -96,16 +129,44 @@
     <string name="shares_delete_confirm_body">Le lien « %1$s » sera définitivement supprimé.</string>
     <string name="shares_qr_title">QR Code du lien</string>
 
+    <string name="settings_title">Paramètres</string>
+    <string name="settings_subtitle">Gérez les dossiers accessibles et votre session</string>
+    <string name="settings_roots_section_title">Dossiers accessibles</string>
+    <string name="settings_roots_section_subtitle">Configurez les dossiers exposés par Passerelle et leur mode d’accès.</string>
+    <string name="settings_root_readonly_toggle">Lecture seule</string>
+    <string name="settings_root_readwrite_label">Lecture / Écriture</string>
+    <string name="settings_root_readonly_label">Lecture seule</string>
+    <string name="settings_root_os_readonly_badge">Montage OS :RO</string>
+    <string name="settings_root_os_readonly_hint">Le système de fichiers sous-jacent est monté en lecture seule.</string>
+    <string name="settings_root_static_hint">Défini via la configuration serveur</string>
+    <string name="settings_session_section_title">Session</string>
+    <string name="settings_session_section_subtitle">Fermez votre session administrateur sur cet appareil.</string>
+
+    <string name="logout_confirm_title">Se déconnecter ?</string>
+    <string name="logout_confirm_message">Vous devrez vous reconnecter pour gérer vos fichiers et vos liens de partage.</string>
+    <string name="logout_confirm_button">Se déconnecter</string>
+
     <string name="snackbar_link_copied">Lien copié dans le presse-papier</string>
     <string name="snackbar_share_created">Lien de partage créé</string>
     <string name="snackbar_share_updated">Lien mis à jour</string>
     <string name="snackbar_share_deleted">Lien supprimé</string>
     <string name="snackbar_root_added">Dossier ajouté aux accès</string>
+    <string name="snackbar_root_updated">Mode d’accès du dossier mis à jour</string>
     <string name="snackbar_root_deleted">Dossier retiré des accès</string>
+    <string name="snackbar_file_renamed">Élément renommé</string>
+    <string name="snackbar_file_renamed_shares_updated">Élément renommé (%1$d lien(s) mis à jour)</string>
+    <string name="snackbar_files_deleted_single">Élément supprimé</string>
+    <string name="snackbar_files_deleted_plural">%1$d éléments supprimés</string>
+    <string name="snackbar_files_deleted_shares_revoked">%1$d supprimé(s), %2$d lien(s) révoqué(s)</string>
+    <string name="snackbar_files_copied_single">Élément copié</string>
+    <string name="snackbar_files_copied_plural">%1$d éléments copiés</string>
+    <string name="snackbar_files_moved_single">Élément déplacé</string>
+    <string name="snackbar_files_moved_plural">%1$d éléments déplacés</string>
+    <string name="snackbar_files_moved_shares_updated">%1$d déplacé(s) (%2$d lien(s) mis à jour)</string>
 
     <string name="action_manage_roots">Gérer les dossiers</string>
     <string name="roots_dialog_title">Dossiers accessibles</string>
-    <string name="roots_dialog_subtitle">Configurez les dossiers exposés en lecture seule par Passerelle.</string>
+    <string name="roots_dialog_subtitle">Configurez les dossiers exposés par Passerelle.</string>
     <string name="roots_field_path_label">Chemin sur le serveur</string>
     <string name="roots_field_path_placeholder">/mnt/nas/videos</string>
     <string name="roots_field_name_label">Nom affiché (optionnel)</string>
@@ -133,7 +194,10 @@
     <string name="error_invalid_credentials">Identifiant ou mot de passe incorrect.</string>
     <string name="error_unauthorized">Session expirée. Veuillez vous reconnecter.</string>
     <string name="error_forbidden_path">Accès refusé à ce chemin.</string>
+    <string name="error_read_only">Ce dossier est en lecture seule.</string>
     <string name="error_not_found">Ressource introuvable.</string>
+    <string name="error_already_exists">Un fichier ou dossier portant ce nom existe déjà.</string>
+    <string name="error_invalid_operation">Cette opération n’est pas autorisée.</string>
     <string name="error_slug_exists">Cet alias personnalisé est déjà utilisé.</string>
     <string name="error_reserved_slug">Cet alias est réservé par le système.</string>
     <string name="error_invalid_slug">L’alias doit contenir 3 à 64 caractères (lettres, chiffres, - ou _).</string>

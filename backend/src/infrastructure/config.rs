@@ -10,6 +10,7 @@ pub const DEFAULT_SEARCH_INDEX_REFRESH_SECS: u64 = 300; // 5 minutes
 pub struct DataDirConfig {
     pub name: Option<String>,
     pub path: PathBuf,
+    pub is_read_only: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -27,6 +28,20 @@ pub struct Config {
     pub search_index_refresh_secs: u64,
 }
 
+fn split_mode_suffix(raw: &str) -> (&str, bool) {
+    let trimmed = raw.trim();
+    if trimmed.len() >= 3 {
+        let suffix = &trimmed[trimmed.len() - 3..];
+        if suffix.eq_ignore_ascii_case(":ro") {
+            return (trimmed[..trimmed.len() - 3].trim(), true);
+        }
+        if suffix.eq_ignore_ascii_case(":rw") {
+            return (trimmed[..trimmed.len() - 3].trim(), false);
+        }
+    }
+    (trimmed, false)
+}
+
 pub fn parse_data_dirs(raw: &str) -> Result<Vec<DataDirConfig>, DomainError> {
     let mut entries = Vec::new();
     for item in raw.split(',') {
@@ -34,22 +49,31 @@ pub fn parse_data_dirs(raw: &str) -> Result<Vec<DataDirConfig>, DomainError> {
         if trimmed.is_empty() {
             continue;
         }
-        let (name, path_str) = match trimmed.split_once('=') {
+        let (name, path_str, is_read_only) = match trimmed.split_once('=') {
             Some((alias_raw, path_raw)) => {
                 let alias = RootName::parse(alias_raw)?;
-                let p = path_raw.trim();
+                let (p, ro) = split_mode_suffix(path_raw);
                 if p.is_empty() {
                     return Err(DomainError::ValidationError(format!(
                         "Empty path in DATA_DIRS entry '{trimmed}'."
                     )));
                 }
-                (Some(alias.as_str().to_string()), p)
+                (Some(alias.as_str().to_string()), p, ro)
             }
-            None => (None, trimmed),
+            None => {
+                let (p, ro) = split_mode_suffix(trimmed);
+                if p.is_empty() {
+                    return Err(DomainError::ValidationError(format!(
+                        "Empty path in DATA_DIRS entry '{trimmed}'."
+                    )));
+                }
+                (None, p, ro)
+            }
         };
         entries.push(DataDirConfig {
             name,
             path: PathBuf::from(path_str),
+            is_read_only,
         });
     }
 
@@ -118,6 +142,7 @@ impl Config {
                 vec![DataDirConfig {
                     name: None,
                     path: single,
+                    is_read_only: false,
                 }]
             }
         };

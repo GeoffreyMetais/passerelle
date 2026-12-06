@@ -216,6 +216,145 @@ impl ShareRepository for SqliteShareRepository {
         Ok(map)
     }
 
+    async fn count_affected_active(
+        &self,
+        paths: &[RelativeFilePath],
+        now: DateTime<Utc>,
+    ) -> Result<u64, DomainError> {
+        if paths.is_empty() {
+            return Ok(0);
+        }
+        let rows = sqlx::query_as::<_, ShareRow>(
+            r#"
+            SELECT id, slug, relative_path, target_name, is_directory,
+                   password_hash, expires_at, max_downloads, download_count,
+                   is_revoked, created_at, last_accessed_at
+            FROM share_links
+            WHERE is_revoked = 0
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Internal(format!("DB count_affected_active error: {e}")))?;
+
+        let mut count = 0u64;
+        for row in rows {
+            let share = ShareLink::try_from(row)?;
+            if share.is_active(now)
+                && paths
+                    .iter()
+                    .any(|p| share.relative_path.is_same_or_descendant_of(p))
+            {
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    async fn revoke_by_paths(&self, paths: &[RelativeFilePath]) -> Result<u64, DomainError> {
+        if paths.is_empty() {
+            return Ok(0);
+        }
+
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB begin tx error: {e}")))?;
+
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, relative_path FROM share_links WHERE is_revoked = 0")
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(|e| {
+                    DomainError::Internal(format!("DB select shares to revoke error: {e}"))
+                })?;
+
+        let mut revoked = 0u64;
+        for (id_str, rel_str) in rows {
+            let rel = RelativeFilePath::from_trusted(rel_str);
+            if paths.iter().any(|p| rel.is_same_or_descendant_of(p)) {
+                sqlx::query("UPDATE share_links SET is_revoked = 1 WHERE id = ?")
+                    .bind(&id_str)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(|e| DomainError::Internal(format!("DB revoke share error: {e}")))?;
+                revoked += 1;
+            }
+        }
+
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB commit revoke tx error: {e}")))?;
+
+        Ok(revoked)
+    }
+
+    async fn remap_paths(
+        &self,
+        mappings: &[(RelativeFilePath, RelativeFilePath)],
+    ) -> Result<u64, DomainError> {
+        if mappings.is_empty() {
+            return Ok(0);
+        }
+
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB begin tx error: {e}")))?;
+
+        let rows: Vec<(String, String)> =
+            sqlx::query_as("SELECT id, relative_path FROM share_links WHERE is_revoked = 0")
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(|e| {
+                    DomainError::Internal(format!("DB select shares to remap error: {e}"))
+                })?;
+
+        let mut updated = 0u64;
+        for (id_str, rel_str) in rows {
+            let current = RelativeFilePath::from_trusted(rel_str);
+            for (old_prefix, new_prefix) in mappings {
+                if let Some(new_rel) = current.replace_prefix(old_prefix, new_prefix) {
+                    if current == *old_prefix {
+                        let new_target_name = new_rel.file_name().unwrap_or_default();
+                        sqlx::query(
+                            "UPDATE share_links SET relative_path = ?, target_name = ? WHERE id = ?",
+                        )
+                        .bind(new_rel.as_str())
+                        .bind(new_target_name)
+                        .bind(&id_str)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| {
+                            DomainError::Internal(format!("DB remap exact share error: {e}"))
+                        })?;
+                    } else {
+                        sqlx::query("UPDATE share_links SET relative_path = ? WHERE id = ?")
+                            .bind(new_rel.as_str())
+                            .bind(&id_str)
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(|e| {
+                                DomainError::Internal(format!(
+                                    "DB remap descendant share error: {e}"
+                                ))
+                            })?;
+                    }
+                    updated += 1;
+                    break;
+                }
+            }
+        }
+
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB commit remap tx error: {e}")))?;
+
+        Ok(updated)
+    }
+
     async fn update(&self, id: Uuid, patch: SharePatch) -> Result<ShareLink, DomainError> {
         let mut current = self.find_by_id(id).await?.ok_or(DomainError::NotFound)?;
 

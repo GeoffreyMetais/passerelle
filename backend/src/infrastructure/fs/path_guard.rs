@@ -14,7 +14,19 @@ pub struct MountedRoot {
     pub name: RootName,
     pub canonical_path: PathBuf,
     pub is_static: bool,
+    pub configured_read_only: bool,
+    pub is_os_read_only: bool,
     pub created_at: Option<DateTime<Utc>>,
+}
+
+impl MountedRoot {
+    pub fn is_read_only(&self) -> bool {
+        self.configured_read_only || self.is_os_read_only
+    }
+
+    pub fn is_writable(&self) -> bool {
+        !self.is_read_only()
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -23,6 +35,9 @@ pub enum ResolvedTarget {
     Path {
         canonical_path: PathBuf,
         root_canonical: PathBuf,
+        root_name: String,
+        is_writable: bool,
+        is_root_folder: bool,
     },
 }
 
@@ -53,10 +68,12 @@ pub struct PathGuard {
 
 impl PathGuard {
     pub fn new(data_dir: &Path) -> Result<Self, DomainError> {
-        Self::from_static_roots(vec![(None, data_dir.to_path_buf())])
+        Self::from_static_roots(vec![(None, data_dir.to_path_buf(), false)])
     }
 
-    pub fn from_static_roots(entries: Vec<(Option<String>, PathBuf)>) -> Result<Self, DomainError> {
+    pub fn from_static_roots(
+        entries: Vec<(Option<String>, PathBuf, bool)>,
+    ) -> Result<Self, DomainError> {
         if entries.is_empty() {
             return Err(DomainError::ValidationError(
                 "At least one DATA_DIR must be configured.".to_string(),
@@ -64,7 +81,7 @@ impl PathGuard {
         }
 
         let mut static_roots: Vec<MountedRoot> = Vec::with_capacity(entries.len());
-        for (alias, raw_path) in entries {
+        for (alias, raw_path, configured_read_only) in entries {
             let canonical_path = canonicalize_existing_dir(&raw_path)?;
             let name = match alias {
                 Some(explicit) => RootName::parse(&explicit)?,
@@ -79,11 +96,15 @@ impl PathGuard {
                 return Err(DomainError::RootAlreadyExists);
             }
 
+            let is_os_read_only = is_path_os_read_only(&canonical_path);
+
             static_roots.push(MountedRoot {
                 id: None,
                 name,
                 canonical_path,
                 is_static: true,
+                configured_read_only,
+                is_os_read_only,
                 created_at: None,
             });
         }
@@ -128,7 +149,8 @@ impl PathGuard {
         }
 
         if roots.len() == 1 {
-            let root = &roots[0].canonical_path;
+            let mounted = &roots[0];
+            let root = &mounted.canonical_path;
             let joined = if rel.is_root() {
                 root.clone()
             } else {
@@ -138,6 +160,9 @@ impl PathGuard {
             return Ok(ResolvedTarget::Path {
                 canonical_path,
                 root_canonical: root.clone(),
+                root_name: mounted.name.as_str().to_string(),
+                is_writable: mounted.is_writable(),
+                is_root_folder: rel.is_root(),
             });
         }
 
@@ -165,6 +190,9 @@ impl PathGuard {
         Ok(ResolvedTarget::Path {
             canonical_path,
             root_canonical: matched.canonical_path.clone(),
+            root_name: matched.name.as_str().to_string(),
+            is_writable: matched.is_writable(),
+            is_root_folder: sub_rel.is_empty(),
         })
     }
 
@@ -225,6 +253,10 @@ impl RootRegistryPort for PathGuard {
         Ok(canonical.to_string_lossy().to_string())
     }
 
+    fn is_path_os_read_only(&self, canonical_path: &str) -> bool {
+        is_path_os_read_only(Path::new(canonical_path))
+    }
+
     fn list_all_roots(&self) -> Vec<RootFolder> {
         let Ok(guard) = self.state.read() else {
             return Vec::new();
@@ -232,12 +264,17 @@ impl RootRegistryPort for PathGuard {
         guard
             .all_roots()
             .into_iter()
-            .map(|r| RootFolder {
-                id: r.id,
-                name: r.name,
-                path: r.canonical_path.to_string_lossy().to_string(),
-                is_static: r.is_static,
-                created_at: r.created_at,
+            .map(|r| {
+                let is_read_only = r.is_read_only();
+                RootFolder {
+                    id: r.id,
+                    name: r.name,
+                    path: r.canonical_path.to_string_lossy().to_string(),
+                    is_static: r.is_static,
+                    is_read_only,
+                    is_os_read_only: r.is_os_read_only,
+                    created_at: r.created_at,
+                }
             })
             .collect()
     }
@@ -247,11 +284,14 @@ impl RootRegistryPort for PathGuard {
         for root in roots {
             match canonicalize_existing_dir(Path::new(&root.path)) {
                 Ok(canonical_path) => {
+                    let is_os_read_only = is_path_os_read_only(&canonical_path);
                     mounted.push(MountedRoot {
                         id: root.id,
                         name: root.name,
                         canonical_path,
                         is_static: false,
+                        configured_read_only: root.is_read_only,
+                        is_os_read_only,
                         created_at: root.created_at,
                     });
                 }
@@ -274,6 +314,40 @@ impl RootRegistryPort for PathGuard {
         self.roots_version.fetch_add(1, Ordering::Release);
         Ok(())
     }
+}
+
+/// Checks whether the given directory path is read-only at the OS / mount level without writing to disk.
+#[cfg(unix)]
+pub fn is_path_os_read_only(path: &Path) -> bool {
+    use std::ffi::CString;
+    use std::mem::MaybeUninit;
+    use std::os::unix::ffi::OsStrExt;
+
+    let Ok(c_path) = CString::new(path.as_os_str().as_bytes()) else {
+        return true;
+    };
+
+    // SAFETY: `c_path` is a valid NUL-terminated C string for the duration of this call.
+    if unsafe { libc::access(c_path.as_ptr(), libc::W_OK) } != 0 {
+        return true;
+    }
+
+    let mut stat = MaybeUninit::<libc::statvfs>::zeroed();
+    // SAFETY: `c_path` is a valid NUL-terminated C string and `stat` points to valid writable memory.
+    if unsafe { libc::statvfs(c_path.as_ptr(), stat.as_mut_ptr()) } == 0 {
+        // SAFETY: `statvfs` succeeded and initialized `stat`.
+        let initialized = unsafe { stat.assume_init() };
+        return (initialized.f_flag & libc::ST_RDONLY) != 0;
+    }
+
+    false
+}
+
+#[cfg(not(unix))]
+pub fn is_path_os_read_only(path: &Path) -> bool {
+    std::fs::metadata(path)
+        .map(|m| m.permissions().readonly())
+        .unwrap_or(true)
 }
 
 fn canonicalize_existing_dir(path: &Path) -> Result<PathBuf, DomainError> {

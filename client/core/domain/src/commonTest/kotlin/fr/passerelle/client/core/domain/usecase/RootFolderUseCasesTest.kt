@@ -42,4 +42,25 @@ class RootFolderUseCasesTest {
         assertIs<Resource.Success<Unit>>(deleted)
         assertEquals(0, observe().value.size)
     }
+
+    @Test
+    fun addWithReadOnlyAndUpdateRootFolderUpdatesReactiveSsot() = runTest {
+        val repo = FakeRootFolderRepository()
+        val observe = ObserveRootFoldersUseCase(repo)
+        val addRoot = AddRootFolderUseCase(repo)
+        val updateRoot = UpdateRootFolderUseCase(repo)
+
+        val blankId = updateRoot(id = "   ", isReadOnly = true)
+        assertIs<AppError.ValidationError>(assertIs<Resource.Error>(blankId).error)
+
+        val added = addRoot(name = "Archive", path = "/mnt/archive", isReadOnly = true)
+        val created = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.RootFolder>>(added).data
+        assertEquals(true, created.isReadOnly)
+        assertEquals(true, observe().value.first().isReadOnly)
+
+        val updatedRes = updateRoot(id = requireNotNull(created.id), isReadOnly = false)
+        val updated = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.RootFolder>>(updatedRes).data
+        assertEquals(false, updated.isReadOnly)
+        assertEquals(false, observe().value.first().isReadOnly)
+    }
 }

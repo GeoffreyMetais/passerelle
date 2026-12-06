@@ -77,6 +77,7 @@ impl TestEnv {
             data_dirs: vec![passerelle_backend::infrastructure::config::DataDirConfig {
                 name: None,
                 path: data_dir.path().to_path_buf(),
+                is_read_only: false,
             }],
             state_dir: state_dir.path().to_path_buf(),
             admin_username: "admin".to_string(),
