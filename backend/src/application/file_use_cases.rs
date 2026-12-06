@@ -1,4 +1,6 @@
-use crate::domain::entities::{BreadcrumbItem, DirectoryListing, FileEntry, SortBy, SortOrder};
+use crate::domain::entities::{
+    BreadcrumbItem, DirectoryListing, FileEntry, SearchOptions, SearchResult, SortBy, SortOrder,
+};
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
     FileMetadata, FileSystemPort, ShareRepository, ThumbnailPayload, ThumbnailPort,
@@ -7,6 +9,9 @@ use crate::domain::value_objects::RelativeFilePath;
 use chrono::Utc;
 use std::cmp::Ordering;
 use std::sync::Arc;
+
+pub const DEFAULT_SEARCH_LIMIT: usize = 200;
+pub const MAX_SEARCH_LIMIT: usize = 500;
 
 #[derive(Clone)]
 pub struct FileUseCases {
@@ -52,24 +57,43 @@ impl FileUseCases {
         })
     }
 
-    pub async fn search_files(
-        &self,
-        query: &str,
-        raw_base_path: &str,
-        show_hidden: bool,
-    ) -> Result<Vec<FileEntry>, DomainError> {
-        let trimmed = query.trim();
+    pub async fn search_files(&self, options: SearchOptions) -> Result<SearchResult, DomainError> {
+        let trimmed = options.query.trim();
         if trimmed.is_empty() {
             return Err(DomainError::ValidationError(
                 "Search parameter 'q' is required.".to_string(),
             ));
         }
 
-        let base_path = RelativeFilePath::parse(raw_base_path)?;
-        let mut results = self.fs.search(&base_path, trimmed, show_hidden).await?;
+        let base_path = RelativeFilePath::parse(&options.base_path)?;
+        let limit = options
+            .limit
+            .unwrap_or(DEFAULT_SEARCH_LIMIT)
+            .clamp(1, MAX_SEARCH_LIMIT);
+
+        let mut results = self
+            .fs
+            .search(
+                &base_path,
+                trimmed,
+                options.show_hidden,
+                options.category,
+                options.refresh,
+            )
+            .await?;
+
+        let total_count = results.len();
+        sort_entries(&mut results, options.sort_by, options.sort_order);
+        let truncated = total_count > limit;
+        results.truncate(limit);
         self.enrich_share_counts(&mut results).await?;
-        sort_entries(&mut results, SortBy::Name, SortOrder::Asc);
-        Ok(results)
+
+        Ok(SearchResult {
+            query: trimmed.to_string(),
+            results,
+            total_count,
+            truncated,
+        })
     }
 
     pub async fn get_thumbnail(&self, raw_path: &str) -> Result<ThumbnailPayload, DomainError> {

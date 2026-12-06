@@ -86,6 +86,7 @@ impl TestEnv {
             base_path: base_path.to_string(),
             allowed_origins: vec!["http://localhost:3000".to_string()],
             max_zip_size_bytes: DEFAULT_MAX_ZIP_SIZE_BYTES,
+            search_index_refresh_secs: 0,
         };
 
         let app = build_app_with_limits(&config, login_max, unlock_max, Duration::from_secs(60))

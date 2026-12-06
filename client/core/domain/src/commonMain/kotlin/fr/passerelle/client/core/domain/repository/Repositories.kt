@@ -54,7 +54,12 @@ interface FileRepository {
         query: String,
         path: String = "",
         showHidden: Boolean = false,
-    ): Resource<List<FileItem>>
+        category: fr.passerelle.client.core.domain.model.FileCategory? = null,
+        sortBy: SortOption = SortOption.NAME,
+        sortOrder: SortDirection = SortDirection.ASC,
+        limit: Int? = null,
+        refresh: Boolean = false,
+    ): Resource<fr.passerelle.client.core.domain.model.SearchResult>
 
     suspend fun getThumbnail(path: String): Resource<ByteArray>
 

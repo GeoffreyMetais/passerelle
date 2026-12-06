@@ -126,7 +126,12 @@ class SearchFilesUseCase(
         query: String,
         path: String = "",
         showHidden: Boolean = false,
-    ): Resource<List<FileItem>> {
+        category: fr.passerelle.client.core.domain.model.FileCategory? = null,
+        sortBy: SortOption = SortOption.NAME,
+        sortOrder: SortDirection = SortDirection.ASC,
+        limit: Int? = null,
+        refresh: Boolean = false,
+    ): Resource<fr.passerelle.client.core.domain.model.SearchResult> {
         val trimmedQuery = query.trim()
         if (trimmedQuery.isEmpty()) {
             return Resource.Error(AppError.ValidationError("query", "Search query cannot be blank"))
@@ -135,6 +140,11 @@ class SearchFilesUseCase(
             query = trimmedQuery,
             path = path.trim().trim('/'),
             showHidden = showHidden,
+            category = category,
+            sortBy = sortBy,
+            sortOrder = sortOrder,
+            limit = limit,
+            refresh = refresh,
         )
     }
 }

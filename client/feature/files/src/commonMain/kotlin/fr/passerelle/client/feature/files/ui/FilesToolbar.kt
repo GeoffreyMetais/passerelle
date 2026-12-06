@@ -42,7 +42,19 @@ import fr.passerelle.client.core.designsystem.resources.action_refresh
 import fr.passerelle.client.core.designsystem.resources.files_clear_search
 import fr.passerelle.client.core.designsystem.resources.files_item_count
 import fr.passerelle.client.core.designsystem.resources.files_item_count_single
+import fr.passerelle.client.core.designsystem.resources.files_search_category_all
+import fr.passerelle.client.core.designsystem.resources.files_search_category_archive
+import fr.passerelle.client.core.designsystem.resources.files_search_category_audio
+import fr.passerelle.client.core.designsystem.resources.files_search_category_document
+import fr.passerelle.client.core.designsystem.resources.files_search_category_folder
+import fr.passerelle.client.core.designsystem.resources.files_search_category_image
+import fr.passerelle.client.core.designsystem.resources.files_search_category_video
 import fr.passerelle.client.core.designsystem.resources.files_search_placeholder_short
+import fr.passerelle.client.core.designsystem.resources.files_search_results_count
+import fr.passerelle.client.core.designsystem.resources.files_search_results_single
+import fr.passerelle.client.core.designsystem.resources.files_search_results_truncated
+import fr.passerelle.client.core.designsystem.resources.files_search_scope_all
+import fr.passerelle.client.core.designsystem.resources.files_search_scope_current
 import fr.passerelle.client.core.designsystem.resources.files_search_shortcut
 import fr.passerelle.client.core.designsystem.resources.files_show_hidden
 import fr.passerelle.client.core.designsystem.resources.files_sort_date
@@ -52,6 +64,7 @@ import fr.passerelle.client.core.designsystem.resources.files_view_grid
 import fr.passerelle.client.core.designsystem.resources.files_view_list
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.Breadcrumb
+import fr.passerelle.client.core.domain.model.FileCategory
 import fr.passerelle.client.core.domain.model.SortDirection
 import fr.passerelle.client.core.domain.model.SortOption
 import fr.passerelle.client.feature.files.presentation.FilesUiState
@@ -67,6 +80,8 @@ internal fun FilesHeaderToolbar(
     onBreadcrumbClick: (Breadcrumb) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
     onClearSearch: () -> Unit,
+    onSearchCategorySelected: (FileCategory?) -> Unit = {},
+    onToggleSearchScope: () -> Unit = {},
     onSortSelected: (SortOption) -> Unit,
     onToggleViewMode: () -> Unit,
     onToggleShowHidden: () -> Unit,
@@ -166,6 +181,54 @@ internal fun FilesHeaderToolbar(
                         leadingIcon = if (uiState.showHidden) PasserelleIcons.Visibility else PasserelleIcons.VisibilityOff,
                     )
                 }
+
+                if (uiState.isSearchActive) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (uiState.currentPath.isNotEmpty()) {
+                            PasserelleFilterPill(
+                                label = if (uiState.searchAllRoots) {
+                                    stringResource(Res.string.files_search_scope_all)
+                                } else {
+                                    stringResource(Res.string.files_search_scope_current)
+                                },
+                                selected = uiState.searchAllRoots,
+                                onClick = onToggleSearchScope,
+                                leadingIcon = PasserelleIcons.Folder,
+                            )
+                        }
+
+                        PasserelleFilterPill(
+                            label = stringResource(Res.string.files_search_category_all),
+                            selected = uiState.searchCategory == null,
+                            onClick = { onSearchCategorySelected(null) },
+                        )
+                        val categories = listOf(
+                            FileCategory.FOLDER to stringResource(Res.string.files_search_category_folder),
+                            FileCategory.IMAGE to stringResource(Res.string.files_search_category_image),
+                            FileCategory.VIDEO to stringResource(Res.string.files_search_category_video),
+                            FileCategory.AUDIO to stringResource(Res.string.files_search_category_audio),
+                            FileCategory.DOCUMENT to stringResource(Res.string.files_search_category_document),
+                            FileCategory.ARCHIVE to stringResource(Res.string.files_search_category_archive),
+                        )
+                        categories.forEach { (category, label) ->
+                            PasserelleFilterPill(
+                                label = label,
+                                selected = uiState.searchCategory == category,
+                                onClick = {
+                                    onSearchCategorySelected(
+                                        if (uiState.searchCategory == category) null else category
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -180,6 +243,29 @@ internal fun FilesHeaderToolbar(
                 itemCountLabel = itemCountLabel,
                 onBreadcrumbClick = onBreadcrumbClick,
             )
+        } else {
+            val resultsLabel = when {
+                uiState.searchTruncated -> stringResource(
+                    Res.string.files_search_results_truncated,
+                    uiState.entries.size,
+                    uiState.searchTotalCount,
+                )
+                uiState.searchTotalCount == 1 -> stringResource(Res.string.files_search_results_single)
+                else -> stringResource(Res.string.files_search_results_count, uiState.searchTotalCount)
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = resultsLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }

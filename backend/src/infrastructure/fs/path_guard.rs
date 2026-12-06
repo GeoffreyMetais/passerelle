@@ -4,6 +4,7 @@ use crate::domain::ports::RootRegistryPort;
 use crate::domain::value_objects::{RelativeFilePath, RootName};
 use chrono::{DateTime, Utc};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, RwLock};
 use uuid::Uuid;
 
@@ -47,6 +48,7 @@ impl RootGuardState {
 #[derive(Clone)]
 pub struct PathGuard {
     state: Arc<RwLock<RootGuardState>>,
+    roots_version: Arc<AtomicU64>,
 }
 
 impl PathGuard {
@@ -91,7 +93,20 @@ impl PathGuard {
                 static_roots,
                 dynamic_roots: Vec::new(),
             })),
+            roots_version: Arc::new(AtomicU64::new(1)),
         })
+    }
+
+    pub fn roots_version(&self) -> u64 {
+        self.roots_version.load(Ordering::Acquire)
+    }
+
+    pub fn all_mounted_roots(&self) -> Result<Vec<MountedRoot>, DomainError> {
+        let state = self
+            .state
+            .read()
+            .map_err(|_| DomainError::Internal("PathGuard lock poisoned".to_string()))?;
+        Ok(state.all_roots())
     }
 
     pub fn is_virtual_root(&self) -> bool {
@@ -256,6 +271,7 @@ impl RootRegistryPort for PathGuard {
             .write()
             .map_err(|_| DomainError::Internal("PathGuard lock poisoned".to_string()))?;
         guard.dynamic_roots = mounted;
+        self.roots_version.fetch_add(1, Ordering::Release);
         Ok(())
     }
 }

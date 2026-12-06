@@ -88,6 +88,8 @@ pub trait FileSystemPort: Send + Sync {
         base_path: &RelativeFilePath,
         query: &str,
         show_hidden: bool,
+        category: Option<crate::domain::entities::FileCategory>,
+        refresh: bool,
     ) -> Result<Vec<FileEntry>, DomainError>;
     async fn get_metadata(&self, path: &RelativeFilePath) -> Result<FileMetadata, DomainError>;
 }

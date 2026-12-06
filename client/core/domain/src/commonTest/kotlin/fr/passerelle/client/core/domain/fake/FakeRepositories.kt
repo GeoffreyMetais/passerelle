@@ -75,7 +75,15 @@ class FakeFileRepository : FileRepository {
             entries = emptyList(),
         )
     )
-    var nextSearchResult: Resource<List<FileItem>> = Resource.Success(emptyList())
+    var nextSearchResult: Resource<fr.passerelle.client.core.domain.model.SearchResult> =
+        Resource.Success(
+            fr.passerelle.client.core.domain.model.SearchResult(
+                query = "",
+                entries = emptyList(),
+                totalCount = 0,
+                truncated = false,
+            )
+        )
     var lastBrowseQuery: BrowseQuery? = null
     var lastSearchQuery: SearchQuery? = null
 
@@ -90,6 +98,11 @@ class FakeFileRepository : FileRepository {
         val query: String,
         val path: String,
         val showHidden: Boolean,
+        val category: fr.passerelle.client.core.domain.model.FileCategory?,
+        val sortBy: SortOption,
+        val sortOrder: SortDirection,
+        val limit: Int?,
+        val refresh: Boolean,
     )
 
     override suspend fun browse(
@@ -106,8 +119,13 @@ class FakeFileRepository : FileRepository {
         query: String,
         path: String,
         showHidden: Boolean,
-    ): Resource<List<FileItem>> {
-        lastSearchQuery = SearchQuery(query, path, showHidden)
+        category: fr.passerelle.client.core.domain.model.FileCategory?,
+        sortBy: SortOption,
+        sortOrder: SortDirection,
+        limit: Int?,
+        refresh: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.SearchResult> {
+        lastSearchQuery = SearchQuery(query, path, showHidden, category, sortBy, sortOrder, limit, refresh)
         return nextSearchResult
     }
 

@@ -20,6 +20,15 @@ enum class SortDirection(val apiValue: String) {
     DESC("desc"),
 }
 
+enum class FileCategory(val apiValue: String) {
+    FOLDER("folder"),
+    IMAGE("image"),
+    VIDEO("video"),
+    AUDIO("audio"),
+    DOCUMENT("document"),
+    ARCHIVE("archive"),
+}
+
 data class Breadcrumb(
     val name: String,
     val path: String,
@@ -41,6 +50,13 @@ data class DirectoryContent(
     val parentPath: String?,
     val breadcrumbs: List<Breadcrumb>,
     val entries: List<FileItem>,
+)
+
+data class SearchResult(
+    val query: String,
+    val entries: List<FileItem>,
+    val totalCount: Int,
+    val truncated: Boolean,
 )
 
 data class ShareLink(

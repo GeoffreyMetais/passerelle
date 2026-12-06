@@ -44,11 +44,29 @@ class FileUseCasesTest {
     }
 
     @Test
-    fun `search trims query and delegates`() = runTest {
-        val result = searchFilesUseCase(query = " plage ", path = "/Photos/")
+    fun `search trims query and delegates category, sort, and refresh options`() = runTest {
+        val result = searchFilesUseCase(
+            query = " plage ",
+            path = "/Photos/",
+            showHidden = true,
+            category = fr.passerelle.client.core.domain.model.FileCategory.IMAGE,
+            sortBy = SortOption.SIZE,
+            sortOrder = SortDirection.DESC,
+            limit = 50,
+            refresh = true,
+        )
 
         assertIs<Resource.Success<*>>(result)
         assertEquals("plage", fileRepository.lastSearchQuery?.query)
         assertEquals("Photos", fileRepository.lastSearchQuery?.path)
+        assertTrue(fileRepository.lastSearchQuery?.showHidden == true)
+        assertEquals(
+            fr.passerelle.client.core.domain.model.FileCategory.IMAGE,
+            fileRepository.lastSearchQuery?.category,
+        )
+        assertEquals(SortOption.SIZE, fileRepository.lastSearchQuery?.sortBy)
+        assertEquals(SortDirection.DESC, fileRepository.lastSearchQuery?.sortOrder)
+        assertEquals(50, fileRepository.lastSearchQuery?.limit)
+        assertTrue(fileRepository.lastSearchQuery?.refresh == true)
     }
 }

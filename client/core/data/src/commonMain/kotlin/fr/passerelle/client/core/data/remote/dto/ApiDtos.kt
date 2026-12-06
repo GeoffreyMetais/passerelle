@@ -58,6 +58,8 @@ internal data class DirectoryContentDto(
 internal data class SearchResponseDto(
     val query: String,
     val results: List<FileItemDto>,
+    val totalCount: Int = results.size,
+    val truncated: Boolean = false,
 )
 
 @Serializable

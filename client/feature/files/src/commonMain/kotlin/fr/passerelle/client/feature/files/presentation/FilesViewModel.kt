@@ -8,6 +8,7 @@ import fr.passerelle.client.core.domain.error.Resource
 import fr.passerelle.client.core.domain.error.onError
 import fr.passerelle.client.core.domain.error.onSuccess
 import fr.passerelle.client.core.domain.model.CreateShareParams
+import fr.passerelle.client.core.domain.model.FileCategory
 import fr.passerelle.client.core.domain.model.FileItem
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.SortDirection
@@ -23,12 +24,14 @@ import fr.passerelle.client.core.domain.usecase.ObserveSharesUseCase
 import fr.passerelle.client.core.domain.usecase.SearchFilesUseCase
 import fr.passerelle.client.core.platform.PlatformActions
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -59,14 +62,38 @@ class FilesViewModel(
     private val _events = MutableSharedFlow<FilesEvent>(replay = 0, extraBufferCapacity = 16)
     val events: SharedFlow<FilesEvent> = _events.asSharedFlow()
 
+    private data class SearchRequest(
+        val query: String,
+        val path: String,
+        val showHidden: Boolean,
+        val category: FileCategory?,
+        val sortBy: SortOption,
+        val sortOrder: SortDirection,
+        val refresh: Boolean,
+        val immediateRefreshSpinner: Boolean,
+        val generation: Long,
+    )
+
     private val thumbnailCache = mutableMapOf<String, ByteArray>()
     private var browseJob: Job? = null
-    private var searchJob: Job? = null
     private var selectedSharesJob: Job? = null
     private var refreshSpinnerDelayJob: Job? = null
     private var thumbnailPrefetchJob: Job? = null
+    private var searchGeneration: Long = 0L
+    private val searchRequests = MutableSharedFlow<SearchRequest>(
+        replay = 0,
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
 
     init {
+        viewModelScope.launch {
+            searchRequests
+                .conflate()
+                .collect { request ->
+                    executeSearch(request)
+                }
+        }
         observeRootFoldersUseCase?.let { observeRoots ->
             viewModelScope.launch {
                 observeRoots().collect { roots ->
@@ -131,7 +158,7 @@ class FilesViewModel(
         backgroundRefresh: Boolean = false,
     ) {
         browseJob?.cancel()
-        searchJob?.cancel()
+        searchGeneration += 1
         val current = _uiState.value
         val cached = if (!immediateRefreshSpinner && !backgroundRefresh) {
             getCachedDirectoryUseCase?.invoke(
@@ -154,6 +181,10 @@ class FilesViewModel(
                     entries = cached.entries,
                     isSearchActive = false,
                     searchQuery = "",
+                    searchCategory = null,
+                    searchAllRoots = false,
+                    searchTotalCount = 0,
+                    searchTruncated = false,
                     isLoading = false,
                     isLoadingIndicatorVisible = false,
                     isPullToRefreshVisible = false,
@@ -173,6 +204,10 @@ class FilesViewModel(
                         parentPath = null,
                         isSearchActive = false,
                         searchQuery = "",
+                        searchCategory = null,
+                        searchAllRoots = false,
+                        searchTotalCount = 0,
+                        searchTruncated = false,
                         isLoading = true,
                         isLoadingIndicatorVisible = false,
                         isPullToRefreshVisible = immediateRefreshSpinner,
@@ -249,7 +284,11 @@ class FilesViewModel(
     fun refresh(fromPullToRefresh: Boolean = false) {
         val state = _uiState.value
         if (state.isSearchActive && state.searchQuery.isNotBlank()) {
-            performSearch(state.searchQuery, immediateRefreshSpinner = fromPullToRefresh)
+            enqueueSearch(
+                query = state.searchQuery,
+                refreshIndex = true,
+                immediateRefreshSpinner = fromPullToRefresh,
+            )
         } else {
             loadDirectory(state.currentPath, immediateRefreshSpinner = fromPullToRefresh)
         }
@@ -258,58 +297,112 @@ class FilesViewModel(
     fun onSearchQueryChanged(query: String) {
         _uiState.update { it.copy(searchQuery = query) }
         if (query.isBlank()) {
-            searchJob?.cancel()
+            searchGeneration += 1
             if (_uiState.value.isSearchActive) {
                 loadDirectory(_uiState.value.currentPath)
             }
             return
         }
-        performSearch(query)
+        enqueueSearch(query = query)
     }
 
-    private fun performSearch(
+    fun onSearchCategorySelected(category: FileCategory?) {
+        _uiState.update { it.copy(searchCategory = category) }
+        val state = _uiState.value
+        if (state.isSearchActive && state.searchQuery.isNotBlank()) {
+            enqueueSearch(query = state.searchQuery)
+        }
+    }
+
+    fun onToggleSearchScope() {
+        _uiState.update { it.copy(searchAllRoots = !it.searchAllRoots) }
+        val state = _uiState.value
+        if (state.isSearchActive && state.searchQuery.isNotBlank()) {
+            enqueueSearch(query = state.searchQuery)
+        }
+    }
+
+    fun openParentFolder(item: FileItem) {
+        val normalized = item.path.trim('/')
+        val parent = normalized.substringBeforeLast('/', missingDelimiterValue = "")
+        _uiState.update {
+            it.copy(
+                selectedItem = null,
+                selectedItemShares = emptyList(),
+                lastCreatedShare = null,
+            )
+        }
+        loadDirectory(parent)
+    }
+
+    private fun enqueueSearch(
         query: String,
+        refreshIndex: Boolean = false,
         immediateRefreshSpinner: Boolean = false,
     ) {
-        searchJob?.cancel()
+        val current = _uiState.value
+        val generation = ++searchGeneration
+        val searchPath = if (current.searchAllRoots) "" else current.currentPath
+        _uiState.update {
+            it.copy(
+                isSearchActive = true,
+                isLoading = true,
+                isLoadingIndicatorVisible = false,
+                isPullToRefreshVisible = immediateRefreshSpinner,
+                error = null,
+            )
+        }
         scheduleRefreshSpinner(immediate = immediateRefreshSpinner)
-        searchJob = viewModelScope.launch {
-            val current = _uiState.value
+        searchRequests.tryEmit(
+            SearchRequest(
+                query = query,
+                path = searchPath,
+                showHidden = current.showHidden,
+                category = current.searchCategory,
+                sortBy = current.sortOption,
+                sortOrder = current.sortDirection,
+                refresh = refreshIndex,
+                immediateRefreshSpinner = immediateRefreshSpinner,
+                generation = generation,
+            )
+        )
+    }
+
+    private suspend fun executeSearch(request: SearchRequest) {
+        if (request.generation != searchGeneration) return
+        searchFilesUseCase(
+            query = request.query,
+            path = request.path,
+            showHidden = request.showHidden,
+            category = request.category,
+            sortBy = request.sortBy,
+            sortOrder = request.sortOrder,
+            refresh = request.refresh,
+        ).onSuccess { result ->
+            if (request.generation != searchGeneration) return
+            refreshSpinnerDelayJob?.cancel()
             _uiState.update {
                 it.copy(
-                    isSearchActive = true,
-                    isLoading = true,
+                    entries = result.entries,
+                    searchTotalCount = result.totalCount,
+                    searchTruncated = result.truncated,
+                    isLoading = false,
                     isLoadingIndicatorVisible = false,
-                    isPullToRefreshVisible = immediateRefreshSpinner,
+                    isPullToRefreshVisible = false,
                     error = null,
                 )
             }
-            searchFilesUseCase(
-                query = query,
-                path = current.currentPath,
-                showHidden = current.showHidden,
-            ).onSuccess { results ->
-                refreshSpinnerDelayJob?.cancel()
-                _uiState.update {
-                    it.copy(
-                        entries = results,
-                        isLoading = false,
-                        isLoadingIndicatorVisible = false,
-                        isPullToRefreshVisible = false,
-                        error = null,
-                    )
-                }
-                prefetchThumbnails(results)
-            }.onError { err ->
-                refreshSpinnerDelayJob?.cancel()
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isLoadingIndicatorVisible = false,
-                        isPullToRefreshVisible = false,
-                        error = err.toFilesUiError(),
-                    )
-                }
+            prefetchThumbnails(result.entries)
+        }.onError { err ->
+            if (request.generation != searchGeneration) return
+            refreshSpinnerDelayJob?.cancel()
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    isLoadingIndicatorVisible = false,
+                    isPullToRefreshVisible = false,
+                    error = err.toFilesUiError(),
+                )
             }
         }
     }
@@ -338,8 +431,17 @@ class FilesViewModel(
     }
 
     fun onClearSearch() {
-        searchJob?.cancel()
-        _uiState.update { it.copy(searchQuery = "", isSearchActive = false) }
+        searchGeneration += 1
+        _uiState.update {
+            it.copy(
+                searchQuery = "",
+                isSearchActive = false,
+                searchCategory = null,
+                searchAllRoots = false,
+                searchTotalCount = 0,
+                searchTruncated = false,
+            )
+        }
         loadDirectory(_uiState.value.currentPath)
     }
 
@@ -351,7 +453,12 @@ class FilesViewModel(
             SortDirection.ASC
         }
         _uiState.update { it.copy(sortOption = option, sortDirection = nextDirection) }
-        refresh()
+        val updated = _uiState.value
+        if (updated.isSearchActive && updated.searchQuery.isNotBlank()) {
+            enqueueSearch(query = updated.searchQuery)
+        } else {
+            loadDirectory(updated.currentPath)
+        }
     }
 
     fun onToggleViewMode() {
@@ -363,7 +470,12 @@ class FilesViewModel(
 
     fun onToggleShowHidden() {
         _uiState.update { it.copy(showHidden = !it.showHidden) }
-        refresh()
+        val updated = _uiState.value
+        if (updated.isSearchActive && updated.searchQuery.isNotBlank()) {
+            enqueueSearch(query = updated.searchQuery)
+        } else {
+            loadDirectory(updated.currentPath)
+        }
     }
 
     fun onItemClicked(item: FileItem, openDirectoryOnClick: Boolean = true) {
