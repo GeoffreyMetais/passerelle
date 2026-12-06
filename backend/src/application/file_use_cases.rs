@@ -3,19 +3,56 @@ use crate::domain::entities::{
 };
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
-    FileMetadata, FileSystemPort, ShareRepository, ThumbnailPayload, ThumbnailPort,
+    FileMetadata, FileMutationPort, FileSystemPort, ShareRepository, ThumbnailPayload,
+    ThumbnailPort,
 };
-use crate::domain::value_objects::RelativeFilePath;
+use crate::domain::value_objects::{EntryName, RelativeFilePath};
 use chrono::Utc;
+use serde::Serialize;
 use std::cmp::Ordering;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 pub const DEFAULT_SEARCH_LIMIT: usize = 200;
 pub const MAX_SEARCH_LIMIT: usize = 500;
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameResult {
+    pub entry: FileEntry,
+    pub updated_share_count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeletePreviewResult {
+    pub affected_share_count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteResult {
+    pub deleted_count: u64,
+    pub revoked_share_count: u64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CopyResult {
+    pub entries: Vec<FileEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct MoveResult {
+    pub entries: Vec<FileEntry>,
+    pub updated_share_count: u64,
+}
+
 #[derive(Clone)]
 pub struct FileUseCases {
     fs: Arc<dyn FileSystemPort>,
+    mutations: Arc<dyn FileMutationPort>,
     shares: Arc<dyn ShareRepository>,
     thumbnailer: Arc<dyn ThumbnailPort>,
 }
@@ -23,11 +60,13 @@ pub struct FileUseCases {
 impl FileUseCases {
     pub fn new(
         fs: Arc<dyn FileSystemPort>,
+        mutations: Arc<dyn FileMutationPort>,
         shares: Arc<dyn ShareRepository>,
         thumbnailer: Arc<dyn ThumbnailPort>,
     ) -> Self {
         Self {
             fs,
+            mutations,
             shares,
             thumbnailer,
         }
@@ -41,7 +80,8 @@ impl FileUseCases {
         show_hidden: bool,
     ) -> Result<DirectoryListing, DomainError> {
         let rel_path = RelativeFilePath::parse(raw_path)?;
-        let mut entries = self.fs.list_directory(&rel_path, show_hidden).await?;
+        let contents = self.fs.list_directory(&rel_path, show_hidden).await?;
+        let mut entries = contents.entries;
 
         self.enrich_share_counts(&mut entries).await?;
         sort_entries(&mut entries, sort_by, sort_order);
@@ -52,6 +92,7 @@ impl FileUseCases {
         Ok(DirectoryListing {
             current_path: rel_path.as_str().to_string(),
             parent_path,
+            is_writable: contents.is_writable,
             breadcrumbs,
             entries,
         })
@@ -122,6 +163,151 @@ impl FileUseCases {
         Ok(meta)
     }
 
+    pub async fn rename_file(
+        &self,
+        raw_path: &str,
+        raw_new_name: &str,
+        overwrite: bool,
+    ) -> Result<RenameResult, DomainError> {
+        let rel_path = RelativeFilePath::parse(raw_path)?;
+        if rel_path.is_root() {
+            return Err(DomainError::InvalidOperation(
+                "Cannot rename a root folder.".to_string(),
+            ));
+        }
+        let new_name = EntryName::parse(raw_new_name)?;
+        let (mut entry, new_rel) = self
+            .mutations
+            .rename(&rel_path, &new_name, overwrite)
+            .await?;
+
+        let updated_share_count = if rel_path != new_rel {
+            self.shares.remap_paths(&[(rel_path, new_rel)]).await?
+        } else {
+            0
+        };
+
+        self.thumbnailer.invalidate_all().await?;
+        self.enrich_share_counts(std::slice::from_mut(&mut entry))
+            .await?;
+
+        Ok(RenameResult {
+            entry,
+            updated_share_count,
+        })
+    }
+
+    pub async fn delete_preview(
+        &self,
+        raw_paths: &[String],
+    ) -> Result<DeletePreviewResult, DomainError> {
+        let paths = parse_non_empty_paths(raw_paths)?;
+        for p in &paths {
+            if p.is_root() {
+                return Err(DomainError::InvalidOperation(
+                    "Cannot delete a root folder.".to_string(),
+                ));
+            }
+        }
+        let affected_share_count = self
+            .shares
+            .count_affected_active(&paths, Utc::now())
+            .await?;
+        Ok(DeletePreviewResult {
+            affected_share_count,
+        })
+    }
+
+    pub async fn delete_files(&self, raw_paths: &[String]) -> Result<DeleteResult, DomainError> {
+        let paths = parse_non_empty_paths(raw_paths)?;
+        for p in &paths {
+            if p.is_root() {
+                return Err(DomainError::InvalidOperation(
+                    "Cannot delete a root folder.".to_string(),
+                ));
+            }
+        }
+        let deleted_count = self.mutations.delete(&paths).await?;
+        let revoked_share_count = self.shares.revoke_by_paths(&paths).await?;
+        self.thumbnailer.invalidate_all().await?;
+
+        Ok(DeleteResult {
+            deleted_count,
+            revoked_share_count,
+        })
+    }
+
+    pub async fn copy_files(
+        &self,
+        raw_paths: &[String],
+        raw_destination_dir: &str,
+        overwrite: bool,
+    ) -> Result<CopyResult, DomainError> {
+        let paths = parse_non_empty_paths(raw_paths)?;
+        for p in &paths {
+            if p.is_root() {
+                return Err(DomainError::InvalidOperation(
+                    "Cannot copy the root directory.".to_string(),
+                ));
+            }
+        }
+        let destination_dir = RelativeFilePath::parse(raw_destination_dir)?;
+        let mut entries = self
+            .mutations
+            .copy(&paths, &destination_dir, overwrite)
+            .await?;
+
+        self.thumbnailer.invalidate_all().await?;
+        self.enrich_share_counts(&mut entries).await?;
+
+        Ok(CopyResult { entries })
+    }
+
+    pub async fn move_files(
+        &self,
+        raw_paths: &[String],
+        raw_destination_dir: &str,
+        overwrite: bool,
+    ) -> Result<MoveResult, DomainError> {
+        let paths = parse_non_empty_paths(raw_paths)?;
+        for p in &paths {
+            if p.is_root() {
+                return Err(DomainError::InvalidOperation(
+                    "Cannot move a root folder.".to_string(),
+                ));
+            }
+        }
+        let destination_dir = RelativeFilePath::parse(raw_destination_dir)?;
+        let moved = self
+            .mutations
+            .move_paths(&paths, &destination_dir, overwrite)
+            .await?;
+
+        let mut entries = Vec::with_capacity(moved.len());
+        let mut mappings = Vec::new();
+        for (old_rel, entry) in moved {
+            let new_rel = RelativeFilePath::from_trusted(&entry.path);
+            if old_rel != new_rel {
+                mappings.push((old_rel, new_rel));
+            }
+            entries.push(entry);
+        }
+
+        let updated_share_count = if mappings.is_empty() {
+            0
+        } else {
+            self.shares.remap_paths(&mappings).await?
+        };
+
+        self.thumbnailer.invalidate_all().await?;
+        self.enrich_share_counts(&mut entries).await?;
+
+        Ok(MoveResult {
+            entries,
+            updated_share_count,
+        })
+    }
+
     async fn enrich_share_counts(&self, entries: &mut [FileEntry]) -> Result<(), DomainError> {
         if entries.is_empty() {
             return Ok(());
@@ -136,6 +322,23 @@ impl FileUseCases {
         }
         Ok(())
     }
+}
+
+fn parse_non_empty_paths(raw_paths: &[String]) -> Result<Vec<RelativeFilePath>, DomainError> {
+    if raw_paths.is_empty() {
+        return Err(DomainError::ValidationError(
+            "At least one path is required.".to_string(),
+        ));
+    }
+    let mut seen = HashSet::new();
+    let mut out = Vec::with_capacity(raw_paths.len());
+    for raw in raw_paths {
+        let parsed = RelativeFilePath::parse(raw)?;
+        if seen.insert(parsed.as_str().to_string()) {
+            out.push(parsed);
+        }
+    }
+    Ok(out)
 }
 
 fn build_breadcrumbs(path: &RelativeFilePath) -> Vec<BreadcrumbItem> {

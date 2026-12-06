@@ -102,6 +102,7 @@ pub struct FileEntry {
     pub mime_type: Option<String>,
     pub has_thumbnail: bool,
     pub active_share_count: u64,
+    pub is_writable: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +110,7 @@ pub struct FileEntry {
 pub struct DirectoryListing {
     pub current_path: String,
     pub parent_path: Option<String>,
+    pub is_writable: bool,
     pub breadcrumbs: Vec<BreadcrumbItem>,
     pub entries: Vec<FileEntry>,
 }
@@ -293,6 +295,8 @@ pub struct RootFolder {
     pub name: crate::domain::value_objects::RootName,
     pub path: String,
     pub is_static: bool,
+    pub is_read_only: bool,
+    pub is_os_read_only: bool,
     pub created_at: Option<DateTime<Utc>>,
 }
 

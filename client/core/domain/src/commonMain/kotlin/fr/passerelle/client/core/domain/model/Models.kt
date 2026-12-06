@@ -43,6 +43,7 @@ data class FileItem(
     val mimeType: String?,
     val hasThumbnail: Boolean,
     val activeShareCount: Int,
+    val isWritable: Boolean = true,
 )
 
 data class DirectoryContent(
@@ -50,6 +51,26 @@ data class DirectoryContent(
     val parentPath: String?,
     val breadcrumbs: List<Breadcrumb>,
     val entries: List<FileItem>,
+    val isWritable: Boolean = true,
+)
+
+data class FileRenameResult(
+    val entry: FileItem,
+    val updatedShareCount: Long,
+)
+
+data class FileDeletePreview(
+    val affectedShareCount: Long,
+)
+
+data class FileDeleteResult(
+    val deletedCount: Long,
+    val revokedShareCount: Long,
+)
+
+data class FileMoveResult(
+    val entries: List<FileItem>,
+    val updatedShareCount: Long,
 )
 
 data class SearchResult(
@@ -102,5 +123,7 @@ data class RootFolder(
     val path: String,
     val isStatic: Boolean,
     val createdAt: Instant? = null,
+    val isReadOnly: Boolean = false,
+    val isOsReadOnly: Boolean = false,
 )
 

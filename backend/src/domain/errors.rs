@@ -15,8 +15,17 @@ pub enum DomainError {
     #[error("Forbidden or invalid path.")]
     ForbiddenPath,
 
+    #[error("This root folder is read-only.")]
+    ReadOnly,
+
     #[error("Resource not found.")]
     NotFound,
+
+    #[error("Target already exists: {0}")]
+    AlreadyExists(String),
+
+    #[error("Invalid operation: {0}")]
+    InvalidOperation(String),
 
     #[error("This custom slug is already in use.")]
     SlugAlreadyExists,

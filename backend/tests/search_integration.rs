@@ -32,6 +32,7 @@ async fn search_supports_accents_multi_tokens_path_categories_sorting_and_trunca
         data_dirs: vec![DataDirConfig {
             name: None,
             path: data_dir.path().to_path_buf(),
+            is_read_only: false,
         }],
         state_dir: state_dir.path().to_path_buf(),
         admin_username: "admin".to_string(),

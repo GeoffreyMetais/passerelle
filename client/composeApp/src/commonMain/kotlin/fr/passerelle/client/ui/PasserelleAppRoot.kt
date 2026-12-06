@@ -23,12 +23,11 @@ import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
-import androidx.window.core.layout.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,32 +50,36 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
+import androidx.window.core.layout.WindowWidthSizeClass
 import fr.passerelle.client.core.designsystem.component.PasserelleBrandMark
 import fr.passerelle.client.core.designsystem.component.PasserelleReadOnlyPill
 import fr.passerelle.client.core.designsystem.component.PlatformNavBackHandler
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
 import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
-import fr.passerelle.client.core.designsystem.resources.action_logout
 import fr.passerelle.client.core.designsystem.resources.action_toggle_theme
 import fr.passerelle.client.core.designsystem.resources.app_badge_readonly
 import fr.passerelle.client.core.designsystem.resources.app_name
 import fr.passerelle.client.core.designsystem.resources.app_readonly_pill
 import fr.passerelle.client.core.designsystem.resources.nav_files
+import fr.passerelle.client.core.designsystem.resources.nav_settings
 import fr.passerelle.client.core.designsystem.resources.nav_shares
 import fr.passerelle.client.core.designsystem.theme.Layout
 import fr.passerelle.client.core.designsystem.theme.PasserelleTheme
 import fr.passerelle.client.core.designsystem.theme.Spacing
-import fr.passerelle.client.core.domain.usecase.LogoutUseCase
+import fr.passerelle.client.core.domain.model.RootFolder
+import fr.passerelle.client.core.domain.usecase.GetRootFoldersUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveAuthStateUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveRootFoldersUseCase
 import fr.passerelle.client.core.platform.PlatformActions
 import fr.passerelle.client.feature.auth.presentation.AuthViewModel
 import fr.passerelle.client.feature.auth.ui.AuthRoute
 import fr.passerelle.client.feature.files.presentation.FilesViewModel
 import fr.passerelle.client.feature.files.ui.FilesRoute
+import fr.passerelle.client.feature.settings.presentation.SettingsViewModel
+import fr.passerelle.client.feature.settings.ui.SettingsRoute
 import fr.passerelle.client.feature.shares.presentation.SharesViewModel
 import fr.passerelle.client.feature.shares.ui.SharesRoute
-import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import org.jetbrains.compose.resources.stringResource
 import org.koin.compose.koinInject
@@ -90,15 +93,23 @@ sealed interface AppDestination {
 
     @Serializable
     data object Shares : AppDestination
+
+    @Serializable
+    data object Settings : AppDestination
 }
 
-internal fun isFilesDestination(isSharesRoute: Boolean?): Boolean = isSharesRoute != true
+internal fun isFilesDestination(destination: AppDestination?): Boolean =
+    destination == null || destination is AppDestination.Files
+
+internal fun isAllRootsReadOnly(roots: List<RootFolder>): Boolean =
+    roots.isNotEmpty() && roots.all { it.isReadOnly }
 
 internal fun navBackDepthFor(destination: AppDestination?): Int = when (destination) {
     is AppDestination.Files -> destination.path
         .split('/')
         .count { it.isNotEmpty() }
     AppDestination.Shares -> 1
+    AppDestination.Settings -> 1
     null -> 0
 }
 
@@ -118,11 +129,21 @@ fun PasserelleAppRoot() {
     val useDarkTheme = darkThemeOverride ?: systemDark
 
     val observeAuthStateUseCase: ObserveAuthStateUseCase = koinInject()
-    val logoutUseCase: LogoutUseCase = koinInject()
+    val observeRootFoldersUseCase: ObserveRootFoldersUseCase = koinInject()
+    val getRootFoldersUseCase: GetRootFoldersUseCase = koinInject()
     val platformActions: PlatformActions = koinInject()
     val authStateFlow = remember(observeAuthStateUseCase) { observeAuthStateUseCase() }
     val isAuthenticated by authStateFlow.collectAsStateWithLifecycle()
-    val coroutineScope = rememberCoroutineScope()
+    val rootFoldersFlow = remember(observeRootFoldersUseCase) { observeRootFoldersUseCase() }
+    val rootFolders by rootFoldersFlow.collectAsStateWithLifecycle()
+    val isAllRootsReadOnly = isAllRootsReadOnly(rootFolders)
+
+    LaunchedEffect(isAuthenticated) {
+        if (isAuthenticated) {
+            getRootFoldersUseCase()
+        }
+    }
+
     val navigationLayoutType = navigationSuiteTypeFor(
         widthSizeClass = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass,
     )
@@ -141,13 +162,14 @@ fun PasserelleAppRoot() {
             val currentDestination: AppDestination? = when {
                 backStackEntry == null -> null
                 backStackEntry?.destination?.hasRoute<AppDestination.Shares>() == true -> AppDestination.Shares
+                backStackEntry?.destination?.hasRoute<AppDestination.Settings>() == true -> AppDestination.Settings
                 backStackEntry?.destination?.hasRoute<AppDestination.Files>() == true ->
                     backStackEntry?.toRoute<AppDestination.Files>()
                 else -> null
             }
-            val isFilesSelected = isFilesDestination(
-                isSharesRoute = currentDestination is AppDestination.Shares,
-            )
+            val isFilesSelected = isFilesDestination(currentDestination)
+            val isSharesSelected = currentDestination is AppDestination.Shares
+            val isSettingsSelected = currentDestination is AppDestination.Settings
             val navBackDepth = navBackDepthFor(currentDestination)
 
             PlatformNavBackHandler(
@@ -182,6 +204,10 @@ fun PasserelleAppRoot() {
                                     navigateTo(AppDestination.Shares)
                                     true
                                 }
+                                Key.Three -> {
+                                    navigateTo(AppDestination.Settings)
+                                    true
+                                }
                                 else -> false
                             }
                         } else {
@@ -212,12 +238,29 @@ fun PasserelleAppRoot() {
                             .pointerHoverIcon(PointerIcon.Hand),
                     )
                     item(
-                        selected = !isFilesSelected,
+                        selected = isSharesSelected,
                         onClick = { navigateTo(AppDestination.Shares) },
                         icon = { Icon(PasserelleIcons.Link, contentDescription = null) },
                         label = {
                             Text(
                                 text = stringResource(Res.string.nav_shares),
+                                modifier = Modifier.padding(horizontal = Spacing.xs),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        modifier = Modifier
+                            .padding(horizontal = Spacing.xs)
+                            .then(if (isRailLayout) Modifier.padding(top = Spacing.sm) else Modifier)
+                            .pointerHoverIcon(PointerIcon.Hand),
+                    )
+                    item(
+                        selected = isSettingsSelected,
+                        onClick = { navigateTo(AppDestination.Settings) },
+                        icon = { Icon(PasserelleIcons.Settings, contentDescription = null) },
+                        label = {
+                            Text(
+                                text = stringResource(Res.string.nav_settings),
                                 modifier = Modifier.padding(horizontal = Spacing.xs),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
@@ -236,10 +279,10 @@ fun PasserelleAppRoot() {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             TopAppBar(
                                 title = {
-                                    val sectionTitle = if (isFilesSelected) {
-                                        stringResource(Res.string.nav_files)
-                                    } else {
-                                        stringResource(Res.string.nav_shares)
+                                    val sectionTitle = when (currentDestination) {
+                                        is AppDestination.Shares -> stringResource(Res.string.nav_shares)
+                                        is AppDestination.Settings -> stringResource(Res.string.nav_settings)
+                                        is AppDestination.Files, null -> stringResource(Res.string.nav_files)
                                     }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
@@ -248,13 +291,13 @@ fun PasserelleAppRoot() {
                                         PasserelleBrandMark(
                                             title = stringResource(Res.string.app_name),
                                             subtitle = sectionTitle,
-                                            badgeText = if (!isRailLayout) {
+                                            badgeText = if (!isRailLayout && isAllRootsReadOnly) {
                                                 stringResource(Res.string.app_badge_readonly)
                                             } else {
                                                 null
                                             },
                                         )
-                                        if (isRailLayout) {
+                                        if (isRailLayout && isAllRootsReadOnly) {
                                             PasserelleReadOnlyPill(
                                                 label = stringResource(Res.string.app_readonly_pill),
                                             )
@@ -270,13 +313,6 @@ fun PasserelleAppRoot() {
                                         tooltipText = stringResource(Res.string.action_toggle_theme),
                                         icon = if (useDarkTheme) PasserelleIcons.LightMode else PasserelleIcons.DarkMode,
                                         onClick = { darkThemeOverride = !useDarkTheme },
-                                    )
-                                    TooltipIconButton(
-                                        tooltipText = stringResource(Res.string.action_logout),
-                                        icon = PasserelleIcons.Logout,
-                                        onClick = {
-                                            coroutineScope.launch { logoutUseCase() }
-                                        },
                                     )
                                 },
                             )
@@ -326,6 +362,10 @@ fun PasserelleAppRoot() {
                                 composable<AppDestination.Shares> {
                                     val sharesViewModel: SharesViewModel = koinViewModel()
                                     SharesRoute(viewModel = sharesViewModel)
+                                }
+                                composable<AppDestination.Settings> {
+                                    val settingsViewModel: SettingsViewModel = koinViewModel()
+                                    SettingsRoute(viewModel = settingsViewModel)
                                 }
                             }
                         }

@@ -6,6 +6,7 @@
     <string name="app_readonly_pill">Instance :RO (Read-only)</string>
     <string name="nav_files">Explorer</string>
     <string name="nav_shares">Shared links</string>
+    <string name="nav_settings">Settings</string>
     <string name="action_toggle_theme">Toggle theme</string>
     <string name="action_logout">Sign out</string>
     <string name="action_retry">Retry</string>
@@ -17,6 +18,14 @@
     <string name="action_qr_code">QR Code</string>
     <string name="action_edit">Edit</string>
     <string name="action_delete">Delete</string>
+    <string name="action_rename">Rename</string>
+    <string name="action_copy">Copy</string>
+    <string name="action_move">Move</string>
+    <string name="action_select">Select</string>
+    <string name="action_select_all">Select all</string>
+    <string name="action_cancel_selection">Cancel selection</string>
+    <string name="action_more_options">More actions</string>
+    <string name="action_overwrite">Overwrite</string>
     <string name="action_download">Download</string>
     <string name="action_refresh">Refresh</string>
 
@@ -68,6 +77,30 @@
     <string name="files_create_share_button">Generate link</string>
     <string name="files_share_created_title">Link ready</string>
     <string name="files_active_shares_badge">%1$d link(s)</string>
+    <string name="selection_count">%1$d selected</string>
+
+    <string name="rename_dialog_title">Rename "%1$s"</string>
+    <string name="rename_field_label">New name</string>
+    <string name="rename_confirm_button">Rename</string>
+    <string name="rename_invalid_name_error">Invalid name (must not be empty or contain / or \\).</string>
+
+    <string name="delete_confirm_title_single">Delete "%1$s"?</string>
+    <string name="delete_confirm_title_plural">Delete %1$d items?</string>
+    <string name="delete_confirm_message_single">This item will be permanently deleted from the server.</string>
+    <string name="delete_confirm_message_plural">These %1$d items will be permanently deleted from the server.</string>
+    <string name="delete_confirm_recursive_warning">Selected folders and all their contents will be permanently deleted.</string>
+    <string name="delete_confirm_shares_warning_single">Warning: 1 active share link will be revoked.</string>
+    <string name="delete_confirm_shares_warning_plural">Warning: %1$d active share links will be revoked.</string>
+    <string name="delete_confirm_button">Delete permanently</string>
+
+    <string name="copy_to_title">Copy to…</string>
+    <string name="move_to_title">Move to…</string>
+    <string name="action_copy_here">Copy here</string>
+    <string name="action_move_here">Move here</string>
+    <string name="destination_read_only_hint">Read-only folder (cannot write here)</string>
+
+    <string name="overwrite_confirm_title">Overwrite existing items?</string>
+    <string name="overwrite_confirm_message">One or more items already exist at the destination. Do you want to overwrite them?</string>
 
     <string name="shares_title">Shared links</string>
     <string name="shares_subtitle">Manage and revoke your secure remote links</string>
@@ -96,16 +129,44 @@
     <string name="shares_delete_confirm_body">The link "%1$s" will be permanently deleted.</string>
     <string name="shares_qr_title">Share QR Code</string>
 
+    <string name="settings_title">Settings</string>
+    <string name="settings_subtitle">Manage accessible folders and your session</string>
+    <string name="settings_roots_section_title">Accessible folders</string>
+    <string name="settings_roots_section_subtitle">Configure folders exposed by Passerelle and their access mode.</string>
+    <string name="settings_root_readonly_toggle">Read-only</string>
+    <string name="settings_root_readwrite_label">Read / Write</string>
+    <string name="settings_root_readonly_label">Read-only</string>
+    <string name="settings_root_os_readonly_badge">OS mount :RO</string>
+    <string name="settings_root_os_readonly_hint">The underlying filesystem is mounted read-only.</string>
+    <string name="settings_root_static_hint">Configured via server environment</string>
+    <string name="settings_session_section_title">Session</string>
+    <string name="settings_session_section_subtitle">Sign out of your administrator session on this device.</string>
+
+    <string name="logout_confirm_title">Sign out?</string>
+    <string name="logout_confirm_message">You will need to sign in again to manage your files and share links.</string>
+    <string name="logout_confirm_button">Sign out</string>
+
     <string name="snackbar_link_copied">Link copied to clipboard</string>
     <string name="snackbar_share_created">Share link created</string>
     <string name="snackbar_share_updated">Share link updated</string>
     <string name="snackbar_share_deleted">Share link deleted</string>
     <string name="snackbar_root_added">Folder added to access list</string>
+    <string name="snackbar_root_updated">Folder access mode updated</string>
     <string name="snackbar_root_deleted">Folder removed from access list</string>
+    <string name="snackbar_file_renamed">Item renamed</string>
+    <string name="snackbar_file_renamed_shares_updated">Item renamed (%1$d share(s) updated)</string>
+    <string name="snackbar_files_deleted_single">Item deleted</string>
+    <string name="snackbar_files_deleted_plural">%1$d items deleted</string>
+    <string name="snackbar_files_deleted_shares_revoked">%1$d deleted, %2$d share(s) revoked</string>
+    <string name="snackbar_files_copied_single">Item copied</string>
+    <string name="snackbar_files_copied_plural">%1$d items copied</string>
+    <string name="snackbar_files_moved_single">Item moved</string>
+    <string name="snackbar_files_moved_plural">%1$d items moved</string>
+    <string name="snackbar_files_moved_shares_updated">%1$d moved (%2$d share(s) updated)</string>
 
     <string name="action_manage_roots">Manage folders</string>
     <string name="roots_dialog_title">Accessible folders</string>
-    <string name="roots_dialog_subtitle">Configure read-only folders exposed by Passerelle.</string>
+    <string name="roots_dialog_subtitle">Configure folders exposed by Passerelle.</string>
     <string name="roots_field_path_label">Server directory path</string>
     <string name="roots_field_path_placeholder">/mnt/nas/videos</string>
     <string name="roots_field_name_label">Display alias (optional)</string>
@@ -133,7 +194,10 @@
     <string name="error_invalid_credentials">Invalid username or password.</string>
     <string name="error_unauthorized">Session expired. Please sign in again.</string>
     <string name="error_forbidden_path">Access denied to this path.</string>
+    <string name="error_read_only">This folder is read-only.</string>
     <string name="error_not_found">Resource not found.</string>
+    <string name="error_already_exists">A file or folder with this name already exists.</string>
+    <string name="error_invalid_operation">This operation is not allowed.</string>
     <string name="error_slug_exists">This custom alias is already in use.</string>
     <string name="error_reserved_slug">This alias is reserved by the system.</string>
     <string name="error_invalid_slug">Alias must be 3-64 chars (letters, digits, - or _).</string>

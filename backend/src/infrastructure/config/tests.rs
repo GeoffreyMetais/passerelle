@@ -55,12 +55,43 @@ fn parse_data_dirs_supports_aliases_plain_paths_and_validation() {
     assert_eq!(parsed.len(), 3);
     assert_eq!(parsed[0].name.as_deref(), Some("Photos"));
     assert_eq!(parsed[0].path, PathBuf::from("/mnt/nas/photos"));
+    assert!(!parsed[0].is_read_only);
     assert_eq!(parsed[1].name, None);
     assert_eq!(parsed[1].path, PathBuf::from("/mnt/nas/videos"));
+    assert!(!parsed[1].is_read_only);
     assert_eq!(parsed[2].name.as_deref(), Some("Docs"));
     assert_eq!(parsed[2].path, PathBuf::from("/srv/docs/"));
+    assert!(!parsed[2].is_read_only);
 
     assert!(parse_data_dirs("   ,  ").is_err());
     assert!(parse_data_dirs("Bad/Name=/tmp").is_err());
     assert!(parse_data_dirs("EmptyPath=").is_err());
+}
+
+#[test]
+fn parse_data_dirs_supports_ro_and_rw_suffixes() {
+    let parsed = parse_data_dirs(
+        "Photos=/mnt/nas/photos:ro, Docs=/mnt/nas/docs:rw, /mnt/nas/archive:ro, /mnt/nas/default",
+    )
+    .expect("should parse :ro and :rw suffixes");
+
+    assert_eq!(parsed.len(), 4);
+    assert_eq!(parsed[0].name.as_deref(), Some("Photos"));
+    assert_eq!(parsed[0].path, PathBuf::from("/mnt/nas/photos"));
+    assert!(parsed[0].is_read_only);
+
+    assert_eq!(parsed[1].name.as_deref(), Some("Docs"));
+    assert_eq!(parsed[1].path, PathBuf::from("/mnt/nas/docs"));
+    assert!(!parsed[1].is_read_only);
+
+    assert_eq!(parsed[2].name, None);
+    assert_eq!(parsed[2].path, PathBuf::from("/mnt/nas/archive"));
+    assert!(parsed[2].is_read_only);
+
+    assert_eq!(parsed[3].name, None);
+    assert_eq!(parsed[3].path, PathBuf::from("/mnt/nas/default"));
+    assert!(!parsed[3].is_read_only);
+
+    assert!(parse_data_dirs(":ro").is_err());
+    assert!(parse_data_dirs("Photos=:ro").is_err());
 }

@@ -33,6 +33,22 @@ pub async fn init_sqlite_pool(state_dir: &Path) -> Result<SqlitePool, DomainErro
         .await
         .map_err(|e| DomainError::Internal(format!("SQLite migration error: {e}")))?;
 
+    let has_is_read_only: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pragma_table_info('root_folders') WHERE name = 'is_read_only'",
+    )
+    .fetch_one(&pool)
+    .await
+    .map_err(|e| DomainError::Internal(format!("SQLite schema inspection error: {e}")))?;
+
+    if has_is_read_only == 0 {
+        sqlx::query("ALTER TABLE root_folders ADD COLUMN is_read_only INTEGER NOT NULL DEFAULT 0")
+            .execute(&pool)
+            .await
+            .map_err(|e| {
+                DomainError::Internal(format!("SQLite root_folders column migration error: {e}"))
+            })?;
+    }
+
     Ok(pool)
 }
 

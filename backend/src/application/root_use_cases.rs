@@ -25,6 +25,7 @@ impl RootUseCases {
         &self,
         raw_name: Option<String>,
         raw_path: String,
+        is_read_only: bool,
     ) -> Result<RootFolder, DomainError> {
         let trimmed_path = raw_path.trim();
         if trimmed_path.is_empty() {
@@ -57,19 +58,63 @@ impl RootUseCases {
             return Err(DomainError::RootAlreadyExists);
         }
 
+        let is_os_read_only = self.registry.is_path_os_read_only(&canonical_path);
+        let id = Uuid::now_v7();
+        let created_at = Utc::now();
         let root = RootFolder {
-            id: Some(Uuid::now_v7()),
+            id: Some(id),
             name: effective_name,
             path: canonical_path,
             is_static: false,
-            created_at: Some(Utc::now()),
+            is_read_only,
+            is_os_read_only,
+            created_at: Some(created_at),
         };
 
         self.repo.create(&root).await?;
         let updated_dynamic = self.repo.list().await?;
         self.registry.set_dynamic_roots(updated_dynamic)?;
 
-        Ok(root)
+        Ok(self
+            .registry
+            .list_all_roots()
+            .into_iter()
+            .find(|r| r.id == Some(id))
+            .unwrap_or(RootFolder {
+                is_read_only: is_read_only || is_os_read_only,
+                ..root
+            }))
+    }
+
+    pub async fn update_root_read_only(
+        &self,
+        id: Uuid,
+        is_read_only: bool,
+    ) -> Result<RootFolder, DomainError> {
+        let existing = self
+            .repo
+            .find_by_id(id)
+            .await?
+            .ok_or(DomainError::NotFound)?;
+
+        let is_os_read_only = self.registry.is_path_os_read_only(&existing.path);
+        if !is_read_only && is_os_read_only {
+            return Err(DomainError::ReadOnly);
+        }
+
+        let updated = self.repo.update_read_only(id, is_read_only).await?;
+        if !updated {
+            return Err(DomainError::NotFound);
+        }
+
+        let updated_dynamic = self.repo.list().await?;
+        self.registry.set_dynamic_roots(updated_dynamic)?;
+
+        self.registry
+            .list_all_roots()
+            .into_iter()
+            .find(|r| r.id == Some(id))
+            .ok_or(DomainError::NotFound)
     }
 
     pub async fn delete_root(&self, id: Uuid) -> Result<(), DomainError> {

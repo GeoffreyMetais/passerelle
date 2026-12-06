@@ -3,7 +3,7 @@ use super::search_index::{SearchIndex, build_file_entry};
 use super::{PathGuard, has_thumbnail_support, is_hidden_name};
 use crate::domain::entities::{FileCategory, FileEntry};
 use crate::domain::errors::DomainError;
-use crate::domain::ports::{FileMetadata, FileSystemPort};
+use crate::domain::ports::{DirectoryContents, FileMetadata, FileSystemPort};
 use crate::domain::value_objects::RelativeFilePath;
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -40,7 +40,7 @@ impl FileSystemPort for LocalFileSystem {
         &self,
         path: &RelativeFilePath,
         show_hidden: bool,
-    ) -> Result<Vec<FileEntry>, DomainError> {
+    ) -> Result<DirectoryContents, DomainError> {
         let guard = self.guard.clone();
         let rel = path.clone();
 
@@ -48,6 +48,7 @@ impl FileSystemPort for LocalFileSystem {
             ResolvedTarget::VirtualRoot(roots) => {
                 let mut out = Vec::with_capacity(roots.len());
                 for root in roots {
+                    let is_writable = root.is_writable();
                     let modified_at = std::fs::metadata(&root.canonical_path)
                         .ok()
                         .and_then(|m| m.modified().ok())
@@ -63,13 +64,19 @@ impl FileSystemPort for LocalFileSystem {
                         mime_type: None,
                         has_thumbnail: false,
                         active_share_count: 0,
+                        is_writable,
                     });
                 }
-                Ok(out)
+                Ok(DirectoryContents {
+                    entries: out,
+                    is_writable: false,
+                })
             }
             ResolvedTarget::Path {
                 canonical_path: target,
                 root_canonical,
+                is_writable,
+                ..
             } => {
                 let meta = std::fs::metadata(&target).map_err(|_| DomainError::NotFound)?;
                 if !meta.is_dir() {
@@ -105,10 +112,13 @@ impl FileSystemPort for LocalFileSystem {
                         format!("{}/{}", rel.as_str(), name)
                     };
 
-                    out.push(build_file_entry(name, child_rel, &entry_meta));
+                    out.push(build_file_entry(name, child_rel, &entry_meta, is_writable));
                 }
 
-                Ok(out)
+                Ok(DirectoryContents {
+                    entries: out,
+                    is_writable,
+                })
             }
         })
         .await
@@ -146,6 +156,7 @@ impl FileSystemPort for LocalFileSystem {
             ResolvedTarget::Path {
                 canonical_path: target,
                 root_canonical,
+                ..
             } => {
                 let meta = std::fs::metadata(&target).map_err(|_| DomainError::NotFound)?;
                 let is_dir = meta.is_dir();

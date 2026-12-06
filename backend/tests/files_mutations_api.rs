@@ -1,0 +1,553 @@
+mod common;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Request, StatusCode, header};
+use common::TestEnv;
+use http_body_util::BodyExt;
+use passerelle_backend::build_app_with_limits;
+use passerelle_backend::infrastructure::config::{
+    Config, DEFAULT_MAX_ZIP_SIZE_BYTES, DataDirConfig,
+};
+use serde_json::{Value, json};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::time::Duration;
+use tempfile::TempDir;
+use tower::ServiceExt;
+
+struct MultiRootEnv {
+    _ro_dir: TempDir,
+    _rw_a_dir: TempDir,
+    _rw_b_dir: TempDir,
+    _outside_dir: TempDir,
+    _state_dir: TempDir,
+    app: Router,
+}
+
+impl MultiRootEnv {
+    async fn new() -> Self {
+        let ro_dir = TempDir::new().unwrap();
+        let rw_a_dir = TempDir::new().unwrap();
+        let rw_b_dir = TempDir::new().unwrap();
+        let outside_dir = TempDir::new().unwrap();
+        let state_dir = TempDir::new().unwrap();
+
+        std::fs::create_dir_all(ro_dir.path().join("Sub")).unwrap();
+        std::fs::write(ro_dir.path().join("ro_file.txt"), b"from-ro").unwrap();
+        std::fs::write(ro_dir.path().join("Sub").join("nested.txt"), b"nested-ro").unwrap();
+
+        let outside_secret = outside_dir.path().join("secret.txt");
+        std::fs::write(&outside_secret, b"top-secret").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            &outside_secret,
+            ro_dir.path().join("Sub").join("escape_link"),
+        )
+        .unwrap();
+
+        std::fs::create_dir_all(rw_a_dir.path().join("Album")).unwrap();
+        std::fs::write(rw_a_dir.path().join("Album").join("pic.txt"), b"pic-data").unwrap();
+        std::fs::write(rw_a_dir.path().join("root_a.txt"), b"a-data").unwrap();
+
+        std::fs::create_dir_all(rw_b_dir.path().join("Dest")).unwrap();
+
+        let config = Config {
+            bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+            data_dirs: vec![
+                DataDirConfig {
+                    name: Some("ReadOnlyRoot".to_string()),
+                    path: ro_dir.path().to_path_buf(),
+                    is_read_only: true,
+                },
+                DataDirConfig {
+                    name: Some("WorkA".to_string()),
+                    path: rw_a_dir.path().to_path_buf(),
+                    is_read_only: false,
+                },
+                DataDirConfig {
+                    name: Some("WorkB".to_string()),
+                    path: rw_b_dir.path().to_path_buf(),
+                    is_read_only: false,
+                },
+            ],
+            state_dir: state_dir.path().to_path_buf(),
+            admin_username: "admin".to_string(),
+            admin_password: "super-admin-password".to_string(),
+            jwt_secret: "test-hmac-secret-at-least-32-bytes-long!".to_string(),
+            public_base_url: "https://s.domaine.fr".to_string(),
+            base_path: String::new(),
+            allowed_origins: vec!["http://localhost:3000".to_string()],
+            max_zip_size_bytes: DEFAULT_MAX_ZIP_SIZE_BYTES,
+            search_index_refresh_secs: 0,
+        };
+
+        let app = build_app_with_limits(&config, 50, 50, Duration::from_secs(60))
+            .await
+            .unwrap();
+
+        Self {
+            _ro_dir: ro_dir,
+            _rw_a_dir: rw_a_dir,
+            _rw_b_dir: rw_b_dir,
+            _outside_dir: outside_dir,
+            _state_dir: state_dir,
+            app,
+        }
+    }
+
+    async fn send(&self, req: Request<Body>) -> (StatusCode, Vec<u8>) {
+        let resp = self.app.clone().oneshot(req).await.unwrap();
+        let status = resp.status();
+        let bytes = resp
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec();
+        (status, bytes)
+    }
+
+    async fn login(&self) -> String {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/auth/login")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "username": "admin",
+                    "password": "super-admin-password",
+                    "deviceName": "MutationTest"
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, bytes) = self.send(req).await;
+        assert_eq!(status, StatusCode::OK);
+        let v: Value = serde_json::from_slice(&bytes).unwrap();
+        v["accessToken"].as_str().unwrap().to_string()
+    }
+}
+
+async fn post_json(env: &TestEnv, token: &str, uri: &str, payload: Value) -> (StatusCode, Value) {
+    let req = Request::builder()
+        .method("POST")
+        .uri(uri)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(payload.to_string()))
+        .unwrap();
+    let (status, _, bytes) = env.send(req).await;
+    let body = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, body)
+}
+
+async fn create_share(env: &TestEnv, token: &str, path: &str, slug: &str) -> Value {
+    let (status, body) = post_json(
+        env,
+        token,
+        "/api/v1/shares",
+        json!({
+            "relativePath": path,
+            "customSlug": slug
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    body
+}
+
+#[tokio::test]
+async fn rename_syncs_exact_and_descendant_shares_handles_overwrite_and_invalidates_caches() {
+    let env = TestEnv::new().await;
+    let (token, _) = env.login().await;
+
+    // Warm thumbnail cache and search index
+    let thumb_req = Request::builder()
+        .uri("/api/v1/files/thumbnail?path=Photos/Vacances/plage.png")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, _) = env.send(thumb_req).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Create shares on the folder AND on a descendant file inside it
+    let folder_share = create_share(&env, &token, "Photos/Vacances", "vacances-dir").await;
+    let file_share = create_share(
+        &env,
+        &token,
+        "Photos/Vacances/Japon/kyoto.txt",
+        "kyoto-file",
+    )
+    .await;
+
+    // Validation errors on newName
+    for bad_name in ["", "   ", ".", "..", "a/b", "a\\b", "a\0b"] {
+        let (status, body) = post_json(
+            &env,
+            &token,
+            "/api/v1/files/rename",
+            json!({ "path": "readme.txt", "newName": bad_name }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "failed on {bad_name:?}");
+        assert_eq!(body["code"], "VALIDATION_ERROR");
+    }
+
+    // Cannot rename root folder itself ("")
+    let (status, body) = post_json(
+        &env,
+        &token,
+        "/api/v1/files/rename",
+        json!({ "path": "", "newName": "nope" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "INVALID_OPERATION");
+
+    // Rename directory "Photos/Vacances" -> "Photos/Trips"
+    let (status, body) = post_json(
+        &env,
+        &token,
+        "/api/v1/files/rename",
+        json!({ "path": "Photos/Vacances", "newName": "Trips" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["entry"]["name"], "Trips");
+    assert_eq!(body["entry"]["path"], "Photos/Trips");
+    assert_eq!(body["entry"]["isWritable"], true);
+    assert_eq!(body["updatedShareCount"], 2);
+
+    // Check share synchronization
+    let list_req = Request::builder()
+        .uri("/api/v1/shares")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let (_, _, bytes) = env.send(list_req).await;
+    let shares: Value = serde_json::from_slice(&bytes).unwrap();
+    let all = shares["shares"].as_array().unwrap();
+    let updated_folder = all.iter().find(|s| s["id"] == folder_share["id"]).unwrap();
+    let updated_file = all.iter().find(|s| s["id"] == file_share["id"]).unwrap();
+    assert_eq!(updated_folder["relativePath"], "Photos/Trips");
+    assert_eq!(updated_folder["targetName"], "Trips");
+    assert_eq!(updated_file["relativePath"], "Photos/Trips/Japon/kyoto.txt");
+    assert_eq!(updated_file["targetName"], "kyoto.txt");
+
+    // Public download through synced share still works!
+    let dl_req = Request::builder()
+        .uri("/d/kyoto-file")
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, bytes) = env.send(dl_req).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, b"Kyoto temple");
+
+    // Search index reflects the new path immediately
+    let search_req = Request::builder()
+        .uri("/api/v1/files/search?q=Trips/Japon%20kyoto")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, bytes) = env.send(search_req).await;
+    assert_eq!(status, StatusCode::OK);
+    let search: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(search["totalCount"], 1);
+    assert_eq!(search["results"][0]["path"], "Photos/Trips/Japon/kyoto.txt");
+
+    // Conflict when target exists and overwrite=false
+    let (status, body) = post_json(
+        &env,
+        &token,
+        "/api/v1/files/rename",
+        json!({ "path": "Photos/Trips/notes.txt", "newName": "plage.png" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(body["code"], "ALREADY_EXISTS");
+
+    // Type mismatch when overwrite=true (file over dir) -> 400 INVALID_OPERATION
+    let (status, body) = post_json(
+        &env,
+        &token,
+        "/api/v1/files/rename",
+        json!({ "path": "Photos/Trips/notes.txt", "newName": "Japon", "overwrite": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "INVALID_OPERATION");
+
+    // Same-type overwrite (file over file) -> 200 OK
+    let (status, body) = post_json(
+        &env,
+        &token,
+        "/api/v1/files/rename",
+        json!({ "path": "Photos/Trips/notes.txt", "newName": "plage.png", "overwrite": true }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["entry"]["name"], "plage.png");
+}
+
+#[tokio::test]
+async fn delete_preview_and_delete_revoke_shares_and_respect_preconditions() {
+    let env = TestEnv::new().await;
+    let (token, _) = env.login().await;
+
+    let _s1 = create_share(&env, &token, "Photos/Vacances", "vacances-s").await;
+    let _s2 = create_share(&env, &token, "Photos/Vacances/Japon/kyoto.txt", "kyoto-s").await;
+    let _s3 = create_share(&env, &token, "readme.txt", "readme-s").await;
+
+    // Revoke s3 so it must NOT be counted in delete-preview
+    let patch_req = Request::builder()
+        .method("PATCH")
+        .uri(format!("/api/v1/shares/{}", _s3["id"].as_str().unwrap()))
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(json!({ "isRevoked": true }).to_string()))
+        .unwrap();
+    let (status, _, _) = env.send(patch_req).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // delete-preview on Photos/Vacances + readme.txt -> counts s1 and s2 (2 active, not s3, no double count)
+    let (status, body) = post_json(
+        &env,
+        &token,
+        "/api/v1/files/delete-preview",
+        json!({
+            "paths": [
+                "Photos/Vacances",
+                "Photos/Vacances/Japon/kyoto.txt",
+                "readme.txt"
+            ]
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["affectedShareCount"], 2);
+
+    // Pre-validation failure (one missing path) must NOT delete the valid sibling
+    let (status, _) = post_json(
+        &env,
+        &token,
+        "/api/v1/files/delete",
+        json!({ "paths": ["readme.txt", "does-not-exist.txt"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Verify readme.txt still exists
+    let dl_req = Request::builder()
+        .uri("/api/v1/files/download?path=readme.txt")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, _) = env.send(dl_req).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Cannot delete root folder
+    let (status, body) = post_json(
+        &env,
+        &token,
+        "/api/v1/files/delete",
+        json!({ "paths": [""] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["code"], "INVALID_OPERATION");
+
+    // Delete Photos/Vacances -> deletes directory recursively and revokes s1 and s2
+    let (status, body) = post_json(
+        &env,
+        &token,
+        "/api/v1/files/delete",
+        json!({ "paths": ["Photos/Vacances"] }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["deletedCount"], 1);
+    assert_eq!(body["revokedShareCount"], 2);
+
+    // Revoked public share now returns 410 Gone
+    let dl_revoked = Request::builder()
+        .uri("/d/kyoto-s")
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, _) = env.send(dl_revoked).await;
+    assert_eq!(status, StatusCode::GONE);
+}
+
+#[tokio::test]
+async fn copy_and_move_across_roots_enforce_read_only_cycles_and_share_sync() {
+    let env = MultiRootEnv::new().await;
+    let token = env.login().await;
+
+    // 1. Copy from read-only root to writable WorkA -> 200 OK (skips escaping symlink!)
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/copy")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "paths": ["ReadOnlyRoot/Sub"],
+                "destinationDir": "WorkA"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let (status, bytes) = env.send(req).await;
+    assert_eq!(status, StatusCode::OK);
+    let copied: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(copied["entries"].as_array().unwrap().len(), 1);
+    assert_eq!(copied["entries"][0]["path"], "WorkA/Sub");
+    assert_eq!(copied["entries"][0]["isWritable"], true);
+
+    // Verify nested.txt was copied, and escaping symlink was skipped
+    let list_req = Request::builder()
+        .uri("/api/v1/files?path=WorkA/Sub")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, bytes) = env.send(list_req).await;
+    assert_eq!(status, StatusCode::OK);
+    let sub_list: Value = serde_json::from_slice(&bytes).unwrap();
+    let names: Vec<&str> = sub_list["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|e| e["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"nested.txt"));
+    assert!(!names.contains(&"escape_link"));
+
+    // 2. Copy into ReadOnlyRoot or virtual multi-root ("") -> 403 READ_ONLY
+    for dest in ["ReadOnlyRoot", ""] {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/files/copy")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({
+                    "paths": ["WorkA/root_a.txt"],
+                    "destinationDir": dest
+                })
+                .to_string(),
+            ))
+            .unwrap();
+        let (status, bytes) = env.send(req).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "dest={dest:?}");
+        let err: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(err["code"], "READ_ONLY");
+    }
+
+    // 3. Copy directory into itself -> 400 INVALID_OPERATION
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/copy")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "paths": ["WorkA/Album"],
+                "destinationDir": "WorkA/Album"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let (status, bytes) = env.send(req).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(err["code"], "INVALID_OPERATION");
+
+    // 4. Move from ReadOnlyRoot -> 403 READ_ONLY
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/move")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "paths": ["ReadOnlyRoot/ro_file.txt"],
+                "destinationDir": "WorkB/Dest"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let (status, bytes) = env.send(req).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(err["code"], "READ_ONLY");
+
+    // 5. Cannot rename/delete/move a root folder itself in multi-root mode
+    for (uri, payload) in [
+        (
+            "/api/v1/files/rename",
+            json!({ "path": "WorkA", "newName": "WorkZ" }),
+        ),
+        ("/api/v1/files/delete", json!({ "paths": ["WorkA"] })),
+        (
+            "/api/v1/files/move",
+            json!({ "paths": ["WorkA"], "destinationDir": "WorkB/Dest" }),
+        ),
+    ] {
+        let req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(payload.to_string()))
+            .unwrap();
+        let (status, bytes) = env.send(req).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "uri={uri}");
+        let err: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(err["code"], "INVALID_OPERATION");
+    }
+
+    // 6. Create share on WorkA/Album/pic.txt, then move WorkA/Album -> WorkB/Dest
+    let share_req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/shares")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "relativePath": "WorkA/Album/pic.txt",
+                "customSlug": "moved-pic"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let (status, _) = env.send(share_req).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let move_req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/move")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "paths": ["WorkA/Album"],
+                "destinationDir": "WorkB/Dest"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let (status, bytes) = env.send(move_req).await;
+    assert_eq!(status, StatusCode::OK);
+    let moved: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(moved["updatedShareCount"], 1);
+    assert_eq!(moved["entries"][0]["path"], "WorkB/Dest/Album");
+
+    // Public download via share works at new location
+    let dl_req = Request::builder()
+        .uri("/d/moved-pic")
+        .body(Body::empty())
+        .unwrap();
+    let (status, bytes) = env.send(dl_req).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bytes, b"pic-data");
+}

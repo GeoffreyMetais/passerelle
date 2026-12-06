@@ -127,3 +127,45 @@ fn relative_path_parent_and_file_name() {
     );
     assert_eq!(nested.file_name(), Some("plage.jpg"));
 }
+
+#[test]
+fn entry_name_validates_single_segment_and_rejects_invalid_names() {
+    assert_eq!(
+        EntryName::parse("sunset.jpg").unwrap().as_str(),
+        "sunset.jpg"
+    );
+    assert!(EntryName::parse("").is_err());
+    assert!(EntryName::parse("   ").is_err());
+    assert!(EntryName::parse(".").is_err());
+    assert!(EntryName::parse("..").is_err());
+    assert!(EntryName::parse("a/b").is_err());
+    assert!(EntryName::parse("a\\b").is_err());
+    assert!(EntryName::parse("a\0b").is_err());
+}
+
+#[test]
+fn relative_path_join_and_prefix_helpers() {
+    let dir = RelativeFilePath::parse("Photos/Holidays").unwrap();
+    let name = EntryName::parse("beach.jpg").unwrap();
+    let joined = dir.join_segment(&name);
+    assert_eq!(joined.as_str(), "Photos/Holidays/beach.jpg");
+
+    let root = RelativeFilePath::root();
+    assert_eq!(root.join_segment(&name).as_str(), "beach.jpg");
+
+    let other_dir = RelativeFilePath::parse("Photos/Holidays2").unwrap();
+    assert!(joined.is_same_or_descendant_of(&dir));
+    assert!(dir.is_same_or_descendant_of(&dir));
+    assert!(!other_dir.is_same_or_descendant_of(&dir));
+
+    let renamed_dir = RelativeFilePath::parse("Photos/Trips").unwrap();
+    assert_eq!(
+        joined.replace_prefix(&dir, &renamed_dir),
+        Some(RelativeFilePath::from_trusted("Photos/Trips/beach.jpg"))
+    );
+    assert_eq!(
+        dir.replace_prefix(&dir, &renamed_dir),
+        Some(renamed_dir.clone())
+    );
+    assert_eq!(other_dir.replace_prefix(&dir, &renamed_dir), None);
+}

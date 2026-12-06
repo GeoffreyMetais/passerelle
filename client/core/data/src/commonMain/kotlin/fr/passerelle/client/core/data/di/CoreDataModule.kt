@@ -8,7 +8,9 @@ import fr.passerelle.client.core.domain.repository.AuthRepository
 import fr.passerelle.client.core.domain.repository.FileRepository
 import fr.passerelle.client.core.domain.repository.ShareRepository
 import fr.passerelle.client.core.domain.usecase.BrowseDirectoryUseCase
+import fr.passerelle.client.core.domain.usecase.CopyFilesUseCase
 import fr.passerelle.client.core.domain.usecase.CreateShareUseCase
+import fr.passerelle.client.core.domain.usecase.DeleteFilesUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteShareUseCase
 import fr.passerelle.client.core.domain.usecase.GetCachedDirectoryUseCase
 import fr.passerelle.client.core.domain.usecase.GetCachedRootDirectoryUseCase
@@ -16,9 +18,13 @@ import fr.passerelle.client.core.domain.usecase.GetShareQrSvgUseCase
 import fr.passerelle.client.core.domain.usecase.GetSharesUseCase
 import fr.passerelle.client.core.domain.usecase.LoginUseCase
 import fr.passerelle.client.core.domain.usecase.LogoutUseCase
+import fr.passerelle.client.core.domain.usecase.MoveFilesUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveAuthStateUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveSharesUseCase
+import fr.passerelle.client.core.domain.usecase.PreviewDeleteFilesUseCase
+import fr.passerelle.client.core.domain.usecase.RenameFileUseCase
 import fr.passerelle.client.core.domain.usecase.SearchFilesUseCase
+import fr.passerelle.client.core.domain.usecase.UpdateRootFolderUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateShareUseCase
 import org.koin.dsl.module
 
@@ -32,8 +38,16 @@ val coreDataModule = module {
     }
 
     single<AuthRepository> { AuthRepositoryImpl(get(), get(), get(), localCache = get()) }
-    single<FileRepository> { FileRepositoryImpl(get(), get(), localCache = get(), sessionStore = get()) }
     single<ShareRepository> { ShareRepositoryImpl(get(), get()) }
+    single<FileRepository> {
+        FileRepositoryImpl(
+            httpClient = get(),
+            serverUrlProvider = get(),
+            localCache = get(),
+            sessionStore = get(),
+            shareRepository = get(),
+        )
+    }
     single<fr.passerelle.client.core.domain.repository.RootFolderRepository> {
         fr.passerelle.client.core.data.repository.RootFolderRepositoryImpl(get(), get(), localCache = get())
     }
@@ -45,6 +59,11 @@ val coreDataModule = module {
     factory { GetCachedDirectoryUseCase(get()) }
     factory { BrowseDirectoryUseCase(get()) }
     factory { SearchFilesUseCase(get()) }
+    factory { RenameFileUseCase(get()) }
+    factory { PreviewDeleteFilesUseCase(get()) }
+    factory { DeleteFilesUseCase(get()) }
+    factory { CopyFilesUseCase(get()) }
+    factory { MoveFilesUseCase(get()) }
     factory { CreateShareUseCase(get()) }
     factory { GetSharesUseCase(get()) }
     factory { ObserveSharesUseCase(get()) }
@@ -54,5 +73,6 @@ val coreDataModule = module {
     factory { fr.passerelle.client.core.domain.usecase.ObserveRootFoldersUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.GetRootFoldersUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.AddRootFolderUseCase(get()) }
+    factory { UpdateRootFolderUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.DeleteRootFolderUseCase(get()) }
 }

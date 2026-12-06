@@ -77,4 +77,53 @@ impl ThumbnailPort for WebpThumbnailer {
         .await
         .map_err(|e| DomainError::Internal(format!("spawn_blocking thumbnail error: {e}")))?
     }
+
+    async fn invalidate_all(&self) -> Result<(), DomainError> {
+        let cache_dir = self.cache_dir.clone();
+        tokio::task::spawn_blocking(move || {
+            let Ok(entries) = std::fs::read_dir(&cache_dir) else {
+                return Ok(());
+            };
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|e| e.to_str()) == Some("webp") {
+                    let _ = std::fs::remove_file(path);
+                }
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| DomainError::Internal(format!("spawn_blocking cache clear error: {e}")))?
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{ImageBuffer, Rgb};
+    use tempfile::TempDir;
+
+    #[tokio::test]
+    async fn invalidate_all_clears_cached_webp_thumbnails() {
+        let data_dir = TempDir::new().unwrap();
+        let state_dir = TempDir::new().unwrap();
+
+        let img = ImageBuffer::from_fn(32, 32, |x, y| Rgb([(x % 255) as u8, (y % 255) as u8, 64]));
+        img.save(data_dir.path().join("pic.png")).unwrap();
+
+        let guard = PathGuard::new(data_dir.path()).unwrap();
+        let thumbnailer = WebpThumbnailer::new(guard, state_dir.path()).await.unwrap();
+        let rel = RelativeFilePath::parse("pic.png").unwrap();
+
+        let payload = thumbnailer.get_or_generate_webp(&rel).await.unwrap();
+        assert!(!payload.bytes.is_empty());
+
+        let cache_dir = state_dir.path().join("cache").join("thumbnails");
+        let cached_count_before = std::fs::read_dir(&cache_dir).unwrap().count();
+        assert_eq!(cached_count_before, 1);
+
+        thumbnailer.invalidate_all().await.unwrap();
+        let cached_count_after = std::fs::read_dir(&cache_dir).unwrap().count();
+        assert_eq!(cached_count_after, 0);
+    }
 }

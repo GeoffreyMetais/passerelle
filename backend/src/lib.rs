@@ -37,7 +37,7 @@ pub async fn build_app_with_limits(
     let static_entries = config
         .data_dirs
         .iter()
-        .map(|d| (d.name.clone(), d.path.clone()))
+        .map(|d| (d.name.clone(), d.path.clone(), d.is_read_only))
         .collect();
     let path_guard = PathGuard::from_static_roots(static_entries)?;
 
@@ -69,7 +69,12 @@ pub async fn build_app_with_limits(
         hasher.clone(),
         token_service.clone(),
     );
-    let files = FileUseCases::new(local_fs.clone(), share_repo.clone(), thumbnailer);
+    let files = FileUseCases::new(
+        local_fs.clone(),
+        local_fs.clone(),
+        share_repo.clone(),
+        thumbnailer,
+    );
     let shares = ShareUseCases::new(
         share_repo,
         local_fs,

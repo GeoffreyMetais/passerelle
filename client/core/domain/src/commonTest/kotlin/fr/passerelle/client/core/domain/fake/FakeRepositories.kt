@@ -86,6 +86,11 @@ class FakeFileRepository : FileRepository {
         )
     var lastBrowseQuery: BrowseQuery? = null
     var lastSearchQuery: SearchQuery? = null
+    var lastRenameCall: RenameCall? = null
+    var lastPreviewDeletePaths: List<String>? = null
+    var lastDeletePaths: List<String>? = null
+    var lastCopyCall: TransferCall? = null
+    var lastMoveCall: TransferCall? = null
 
     data class BrowseQuery(
         val path: String,
@@ -103,6 +108,18 @@ class FakeFileRepository : FileRepository {
         val sortOrder: SortDirection,
         val limit: Int?,
         val refresh: Boolean,
+    )
+
+    data class RenameCall(
+        val path: String,
+        val newName: String,
+        val overwrite: Boolean,
+    )
+
+    data class TransferCall(
+        val paths: List<String>,
+        val destinationDir: String,
+        val overwrite: Boolean,
     )
 
     override suspend fun browse(
@@ -134,6 +151,102 @@ class FakeFileRepository : FileRepository {
 
     override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> =
         Resource.Success("http://localhost:8080/api/v1/files/download?path=$path&ticket=fake-ticket")
+
+    override suspend fun renameFile(
+        path: String,
+        newName: String,
+        overwrite: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.FileRenameResult> {
+        lastRenameCall = RenameCall(path, newName, overwrite)
+        val parent = path.substringBeforeLast('/', missingDelimiterValue = "")
+        val newPath = if (parent.isEmpty()) newName else "$parent/$newName"
+        return Resource.Success(
+            fr.passerelle.client.core.domain.model.FileRenameResult(
+                entry = FileItem(
+                    name = newName,
+                    path = newPath,
+                    isDirectory = false,
+                    sizeBytes = 123L,
+                    modifiedAt = Instant.parse("2026-11-27T09:30:00Z"),
+                    mimeType = "image/jpeg",
+                    hasThumbnail = false,
+                    activeShareCount = 0,
+                ),
+                updatedShareCount = 0L,
+            )
+        )
+    }
+
+    override suspend fun previewDelete(
+        paths: List<String>,
+    ): Resource<fr.passerelle.client.core.domain.model.FileDeletePreview> {
+        lastPreviewDeletePaths = paths
+        return Resource.Success(fr.passerelle.client.core.domain.model.FileDeletePreview(affectedShareCount = 1L))
+    }
+
+    override suspend fun deleteFiles(
+        paths: List<String>,
+    ): Resource<fr.passerelle.client.core.domain.model.FileDeleteResult> {
+        lastDeletePaths = paths
+        return Resource.Success(
+            fr.passerelle.client.core.domain.model.FileDeleteResult(
+                deletedCount = paths.size.toLong(),
+                revokedShareCount = 1L,
+            )
+        )
+    }
+
+    override suspend fun copyFiles(
+        paths: List<String>,
+        destinationDir: String,
+        overwrite: Boolean,
+    ): Resource<List<FileItem>> {
+        lastCopyCall = TransferCall(paths, destinationDir, overwrite)
+        return Resource.Success(
+            paths.map { src ->
+                val name = src.substringAfterLast('/')
+                val destPath = if (destinationDir.isEmpty()) name else "$destinationDir/$name"
+                FileItem(
+                    name = name,
+                    path = destPath,
+                    isDirectory = false,
+                    sizeBytes = 123L,
+                    modifiedAt = Instant.parse("2026-11-27T09:30:00Z"),
+                    mimeType = null,
+                    hasThumbnail = false,
+                    activeShareCount = 0,
+                )
+            }
+        )
+    }
+
+    override suspend fun moveFiles(
+        paths: List<String>,
+        destinationDir: String,
+        overwrite: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.FileMoveResult> {
+        lastMoveCall = TransferCall(paths, destinationDir, overwrite)
+        val moved = paths.map { src ->
+            val name = src.substringAfterLast('/')
+            val destPath = if (destinationDir.isEmpty()) name else "$destinationDir/$name"
+            FileItem(
+                name = name,
+                path = destPath,
+                isDirectory = false,
+                sizeBytes = 123L,
+                modifiedAt = Instant.parse("2026-11-27T09:30:00Z"),
+                mimeType = null,
+                hasThumbnail = false,
+                activeShareCount = 0,
+            )
+        }
+        return Resource.Success(
+            fr.passerelle.client.core.domain.model.FileMoveResult(
+                entries = moved,
+                updatedShareCount = 0L,
+            )
+        )
+    }
 }
 
 class FakeShareRepository : ShareRepository {
@@ -228,6 +341,7 @@ class FakeRootFolderRepository(
     override suspend fun addRoot(
         name: String?,
         path: String,
+        isReadOnly: Boolean,
     ): Resource<fr.passerelle.client.core.domain.model.RootFolder> {
         val resolvedName = name ?: path.trimEnd('/').substringAfterLast('/').ifEmpty { "root" }
         if (roots.any { it.name.equals(resolvedName, ignoreCase = true) || it.path == path }) {
@@ -239,10 +353,28 @@ class FakeRootFolderRepository(
             path = path,
             isStatic = false,
             createdAt = Instant.parse("2026-11-27T09:30:00Z"),
+            isReadOnly = isReadOnly,
+            isOsReadOnly = false,
         )
         roots.add(created)
         rootsFlow.value = roots.toList()
         return Resource.Success(created)
+    }
+
+    override suspend fun updateRootReadOnly(
+        id: String,
+        isReadOnly: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.RootFolder> {
+        val index = roots.indexOfFirst { it.id == id && !it.isStatic }
+        if (index == -1) return Resource.Error(AppError.NotFound)
+        val existing = roots[index]
+        if (existing.isOsReadOnly && !isReadOnly) {
+            return Resource.Error(AppError.ReadOnly())
+        }
+        val updated = existing.copy(isReadOnly = isReadOnly || existing.isOsReadOnly)
+        roots[index] = updated
+        rootsFlow.value = roots.toList()
+        return Resource.Success(updated)
     }
 
     override suspend fun deleteRoot(id: String): Resource<Unit> {

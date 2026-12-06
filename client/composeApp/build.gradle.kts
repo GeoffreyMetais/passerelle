@@ -49,6 +49,7 @@ kotlin {
             implementation(projects.feature.auth)
             implementation(projects.feature.files)
             implementation(projects.feature.shares)
+            implementation(projects.feature.settings)
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material3)

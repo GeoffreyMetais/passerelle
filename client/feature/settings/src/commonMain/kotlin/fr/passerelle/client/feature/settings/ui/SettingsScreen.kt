@@ -1,0 +1,654 @@
+package fr.passerelle.client.feature.settings.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import fr.passerelle.client.core.designsystem.component.PasserelleIconBadge
+import fr.passerelle.client.core.designsystem.component.PasserelleStatusPill
+import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
+import fr.passerelle.client.core.designsystem.component.PasserelleSurfaceCard
+import fr.passerelle.client.core.designsystem.component.PasserelleToolbarButton
+import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
+import fr.passerelle.client.core.designsystem.error.UiError
+import fr.passerelle.client.core.designsystem.error.resolveMessage
+import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
+import fr.passerelle.client.core.designsystem.resources.Res
+import fr.passerelle.client.core.designsystem.resources.action_cancel
+import fr.passerelle.client.core.designsystem.resources.action_delete
+import fr.passerelle.client.core.designsystem.resources.action_refresh
+import fr.passerelle.client.core.designsystem.resources.error_already_exists
+import fr.passerelle.client.core.designsystem.resources.error_forbidden_path
+import fr.passerelle.client.core.designsystem.resources.error_generic
+import fr.passerelle.client.core.designsystem.resources.error_invalid_credentials
+import fr.passerelle.client.core.designsystem.resources.error_invalid_operation
+import fr.passerelle.client.core.designsystem.resources.error_invalid_server_url
+import fr.passerelle.client.core.designsystem.resources.error_invalid_slug
+import fr.passerelle.client.core.designsystem.resources.error_network
+import fr.passerelle.client.core.designsystem.resources.error_not_found
+import fr.passerelle.client.core.designsystem.resources.error_rate_limited
+import fr.passerelle.client.core.designsystem.resources.error_read_only
+import fr.passerelle.client.core.designsystem.resources.error_required_fields
+import fr.passerelle.client.core.designsystem.resources.error_reserved_slug
+import fr.passerelle.client.core.designsystem.resources.error_root_already_exists
+import fr.passerelle.client.core.designsystem.resources.error_server
+import fr.passerelle.client.core.designsystem.resources.error_slug_exists
+import fr.passerelle.client.core.designsystem.resources.error_timeout
+import fr.passerelle.client.core.designsystem.resources.error_unauthorized
+import fr.passerelle.client.core.designsystem.resources.logout_confirm_button
+import fr.passerelle.client.core.designsystem.resources.logout_confirm_message
+import fr.passerelle.client.core.designsystem.resources.logout_confirm_title
+import fr.passerelle.client.core.designsystem.resources.roots_add_button
+import fr.passerelle.client.core.designsystem.resources.roots_badge_static
+import fr.passerelle.client.core.designsystem.resources.roots_delete_action
+import fr.passerelle.client.core.designsystem.resources.roots_empty
+import fr.passerelle.client.core.designsystem.resources.roots_field_name_label
+import fr.passerelle.client.core.designsystem.resources.roots_field_name_placeholder
+import fr.passerelle.client.core.designsystem.resources.roots_field_path_label
+import fr.passerelle.client.core.designsystem.resources.roots_field_path_placeholder
+import fr.passerelle.client.core.designsystem.resources.settings_root_os_readonly_badge
+import fr.passerelle.client.core.designsystem.resources.settings_root_os_readonly_hint
+import fr.passerelle.client.core.designsystem.resources.settings_root_readonly_label
+import fr.passerelle.client.core.designsystem.resources.settings_root_readonly_toggle
+import fr.passerelle.client.core.designsystem.resources.settings_root_readwrite_label
+import fr.passerelle.client.core.designsystem.resources.settings_root_static_hint
+import fr.passerelle.client.core.designsystem.resources.settings_roots_section_subtitle
+import fr.passerelle.client.core.designsystem.resources.settings_roots_section_title
+import fr.passerelle.client.core.designsystem.resources.settings_session_section_subtitle
+import fr.passerelle.client.core.designsystem.resources.settings_session_section_title
+import fr.passerelle.client.core.designsystem.resources.settings_subtitle
+import fr.passerelle.client.core.designsystem.resources.settings_title
+import fr.passerelle.client.core.designsystem.resources.snackbar_root_added
+import fr.passerelle.client.core.designsystem.resources.snackbar_root_deleted
+import fr.passerelle.client.core.designsystem.resources.snackbar_root_updated
+import fr.passerelle.client.core.designsystem.theme.Spacing
+import fr.passerelle.client.core.domain.model.RootFolder
+import fr.passerelle.client.feature.settings.presentation.SettingsUiEvent
+import fr.passerelle.client.feature.settings.presentation.SettingsUiState
+import fr.passerelle.client.feature.settings.presentation.SettingsViewModel
+import org.jetbrains.compose.resources.getString
+import org.jetbrains.compose.resources.stringResource
+
+@Composable
+fun SettingsRoute(
+    viewModel: SettingsViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val rootAddedMsg = stringResource(Res.string.snackbar_root_added)
+    val rootUpdatedMsg = stringResource(Res.string.snackbar_root_updated)
+    val rootDeletedMsg = stringResource(Res.string.snackbar_root_deleted)
+
+    LaunchedEffect(viewModel) {
+        viewModel.events.collect { event ->
+            val msg = when (event) {
+                SettingsUiEvent.RootAdded -> rootAddedMsg
+                SettingsUiEvent.RootUpdated -> rootUpdatedMsg
+                SettingsUiEvent.RootDeleted -> rootDeletedMsg
+                is SettingsUiEvent.Error -> event.error.getResolvedMessage()
+            }
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    SettingsScreenContent(
+        uiState = uiState,
+        snackbarHostState = snackbarHostState,
+        onRefreshRoots = viewModel::refreshRoots,
+        onNewRootNameChange = viewModel::onNewRootNameChange,
+        onNewRootPathChange = viewModel::onNewRootPathChange,
+        onNewRootReadOnlyChange = viewModel::onNewRootReadOnlyChange,
+        onAddRoot = viewModel::addRoot,
+        onToggleRootReadOnly = viewModel::toggleRootReadOnly,
+        onRequestDeleteRoot = viewModel::requestDeleteRoot,
+        onDismissDeleteRoot = viewModel::dismissDeleteRoot,
+        onConfirmDeleteRoot = viewModel::confirmDeleteRoot,
+        onRequestLogout = viewModel::requestLogout,
+        onDismissLogout = viewModel::dismissLogout,
+        onConfirmLogout = viewModel::confirmLogout,
+        modifier = modifier,
+    )
+}
+
+@Composable
+fun SettingsScreenContent(
+    uiState: SettingsUiState,
+    snackbarHostState: SnackbarHostState,
+    onRefreshRoots: () -> Unit,
+    onNewRootNameChange: (String) -> Unit,
+    onNewRootPathChange: (String) -> Unit,
+    onNewRootReadOnlyChange: (Boolean) -> Unit,
+    onAddRoot: () -> Unit,
+    onToggleRootReadOnly: (RootFolder) -> Unit,
+    onRequestDeleteRoot: (RootFolder) -> Unit,
+    onDismissDeleteRoot: () -> Unit,
+    onConfirmDeleteRoot: () -> Unit,
+    onRequestLogout: () -> Unit,
+    onDismissLogout: () -> Unit,
+    onConfirmLogout: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Scaffold(
+        modifier = modifier.fillMaxSize(),
+        containerColor = MaterialTheme.colorScheme.surface,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        snackbarHost = { SnackbarHost(snackbarHostState) },
+    ) { innerPadding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .verticalScroll(rememberScrollState()),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 840.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.md, vertical = Spacing.md),
+                verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.settings_title),
+                            style = MaterialTheme.typography.headlineMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        PasserelleToolbarButton(
+                            tooltipText = stringResource(Res.string.action_refresh),
+                            icon = Icons.Default.Refresh,
+                            onClick = onRefreshRoots,
+                            enabled = !uiState.isLoadingRoots,
+                        )
+                    }
+                    Text(
+                        text = stringResource(Res.string.settings_subtitle),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                PasserelleSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                            Text(
+                                text = stringResource(Res.string.settings_roots_section_title),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(Res.string.settings_roots_section_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        if (uiState.isLoadingRoots) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+
+                        if (uiState.rootFolders.isEmpty() && !uiState.isLoadingRoots) {
+                            Text(
+                                text = stringResource(Res.string.roots_empty),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                                uiState.rootFolders.forEach { root ->
+                                    val rootId = root.id
+                                    SettingsRootRow(
+                                        root = root,
+                                        isUpdating = rootId != null && rootId in uiState.updatingRootIds,
+                                        isDeleting = rootId != null && rootId in uiState.deletingRootIds,
+                                        onToggleReadOnly = { onToggleRootReadOnly(root) },
+                                        onRequestDelete = { onRequestDeleteRoot(root) },
+                                    )
+                                }
+                            }
+                        }
+
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                        )
+
+                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                            OutlinedTextField(
+                                value = uiState.newRootPath,
+                                onValueChange = onNewRootPathChange,
+                                label = { Text(stringResource(Res.string.roots_field_path_label)) },
+                                placeholder = { Text(stringResource(Res.string.roots_field_path_placeholder)) },
+                                singleLine = true,
+                                enabled = !uiState.isSubmittingRoot,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = uiState.newRootName,
+                                onValueChange = onNewRootNameChange,
+                                label = { Text(stringResource(Res.string.roots_field_name_label)) },
+                                placeholder = { Text(stringResource(Res.string.roots_field_name_placeholder)) },
+                                singleLine = true,
+                                enabled = !uiState.isSubmittingRoot,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.settings_root_readonly_toggle),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Switch(
+                                    checked = uiState.newRootReadOnly,
+                                    onCheckedChange = onNewRootReadOnlyChange,
+                                    enabled = !uiState.isSubmittingRoot,
+                                    modifier = Modifier.pointerHoverIcon(
+                                        if (!uiState.isSubmittingRoot) PointerIcon.Hand else PointerIcon.Default,
+                                    ),
+                                )
+                            }
+
+                            if (uiState.rootsError != null) {
+                                Text(
+                                    text = uiState.rootsError.resolveMessage(),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End,
+                            ) {
+                                FilledTonalButton(
+                                    onClick = onAddRoot,
+                                    enabled = !uiState.isSubmittingRoot && uiState.newRootPath.isNotBlank(),
+                                    modifier = Modifier.pointerHoverIcon(
+                                        if (!uiState.isSubmittingRoot && uiState.newRootPath.isNotBlank()) {
+                                            PointerIcon.Hand
+                                        } else {
+                                            PointerIcon.Default
+                                        },
+                                    ),
+                                ) {
+                                    if (uiState.isSubmittingRoot) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier
+                                                .size(16.dp)
+                                                .padding(end = Spacing.xs),
+                                            strokeWidth = 2.dp,
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    }
+                                    Text(
+                                        text = stringResource(Res.string.roots_add_button),
+                                        modifier = Modifier.padding(start = Spacing.xs),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                PasserelleSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(Spacing.md),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.settings_session_section_title),
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                text = stringResource(Res.string.settings_session_section_subtitle),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onRequestLogout,
+                            shape = CircleShape,
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = MaterialTheme.colorScheme.error,
+                            ),
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
+                            ),
+                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                        ) {
+                            Icon(
+                                imageVector = PasserelleIcons.Logout,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.size(Spacing.xs))
+                            Text(stringResource(Res.string.logout_confirm_button))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    uiState.pendingDeleteRoot?.let { target ->
+        AlertDialog(
+            onDismissRequest = onDismissDeleteRoot,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            title = { Text(stringResource(Res.string.roots_delete_action)) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                    Text(
+                        text = target.name,
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        text = target.path,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = onConfirmDeleteRoot,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                ) {
+                    Text(stringResource(Res.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissDeleteRoot,
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                ) {
+                    Text(stringResource(Res.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    if (uiState.isLogoutConfirmOpen) {
+        AlertDialog(
+            onDismissRequest = onDismissLogout,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            title = { Text(stringResource(Res.string.logout_confirm_title)) },
+            text = { Text(stringResource(Res.string.logout_confirm_message)) },
+            confirmButton = {
+                Button(
+                    onClick = onConfirmLogout,
+                    enabled = !uiState.isLoggingOut,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.pointerHoverIcon(
+                        if (!uiState.isLoggingOut) PointerIcon.Hand else PointerIcon.Default,
+                    ),
+                ) {
+                    if (uiState.isLoggingOut) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .padding(end = Spacing.xs),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onError,
+                        )
+                    }
+                    Text(stringResource(Res.string.logout_confirm_button))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissLogout,
+                    enabled = !uiState.isLoggingOut,
+                    modifier = Modifier.pointerHoverIcon(
+                        if (!uiState.isLoggingOut) PointerIcon.Hand else PointerIcon.Default,
+                    ),
+                ) {
+                    Text(stringResource(Res.string.action_cancel))
+                }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun SettingsRootRow(
+    root: RootFolder,
+    isUpdating: Boolean,
+    isDeleting: Boolean,
+    onToggleReadOnly: () -> Unit,
+    onRequestDelete: () -> Unit,
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = MaterialTheme.shapes.medium,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.md, vertical = Spacing.sm + Spacing.xs),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+        ) {
+            PasserelleIconBadge(
+                icon = PasserelleIcons.Folder,
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                Text(
+                    text = root.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = root.path,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    if (root.isStatic) {
+                        PasserelleStatusPill(
+                            label = stringResource(Res.string.roots_badge_static),
+                            tone = PasserelleStatusTone.NEUTRAL,
+                        )
+                    }
+                    when {
+                        root.isOsReadOnly -> {
+                            PasserelleStatusPill(
+                                label = stringResource(Res.string.settings_root_os_readonly_badge),
+                                tone = PasserelleStatusTone.NEUTRAL,
+                            )
+                        }
+                        root.isReadOnly -> {
+                            PasserelleStatusPill(
+                                label = stringResource(Res.string.settings_root_readonly_label),
+                                tone = PasserelleStatusTone.NEUTRAL,
+                                leadingDot = true,
+                            )
+                        }
+                        else -> {
+                            PasserelleStatusPill(
+                                label = stringResource(Res.string.settings_root_readwrite_label),
+                                tone = PasserelleStatusTone.ACTIVE,
+                                leadingDot = true,
+                            )
+                        }
+                    }
+                }
+                if (root.isStatic) {
+                    Text(
+                        text = stringResource(Res.string.settings_root_static_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else if (root.isOsReadOnly) {
+                    Text(
+                        text = stringResource(Res.string.settings_root_os_readonly_hint),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            if (!root.isStatic && root.id != null) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    val switchEnabled = !root.isOsReadOnly && !isUpdating && !isDeleting
+                    val readOnlyToggleLabel = stringResource(Res.string.settings_root_readonly_toggle)
+                    Switch(
+                        checked = root.isReadOnly,
+                        onCheckedChange = { onToggleReadOnly() },
+                        enabled = switchEnabled,
+                        modifier = Modifier
+                            .semantics { contentDescription = readOnlyToggleLabel }
+                            .pointerHoverIcon(
+                                if (switchEnabled) PointerIcon.Hand else PointerIcon.Default,
+                            ),
+                    )
+                    if (isDeleting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .padding(Spacing.sm)
+                                .size(20.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        IconButton(
+                            onClick = onRequestDelete,
+                            enabled = !isUpdating,
+                            modifier = Modifier.pointerHoverIcon(
+                                if (!isUpdating) PointerIcon.Hand else PointerIcon.Default,
+                            ),
+                        ) {
+                            Icon(
+                                imageVector = PasserelleIcons.Delete,
+                                contentDescription = stringResource(Res.string.roots_delete_action),
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private suspend fun UiError.getResolvedMessage(): String = when (key) {
+    ErrorMessageKey.INVALID_CREDENTIALS -> getString(Res.string.error_invalid_credentials)
+    ErrorMessageKey.UNAUTHORIZED -> getString(Res.string.error_unauthorized)
+    ErrorMessageKey.FORBIDDEN_PATH -> getString(Res.string.error_forbidden_path)
+    ErrorMessageKey.READ_ONLY -> getString(Res.string.error_read_only)
+    ErrorMessageKey.NOT_FOUND -> getString(Res.string.error_not_found)
+    ErrorMessageKey.ALREADY_EXISTS -> getString(Res.string.error_already_exists)
+    ErrorMessageKey.INVALID_OPERATION -> getString(Res.string.error_invalid_operation)
+    ErrorMessageKey.SLUG_ALREADY_EXISTS -> getString(Res.string.error_slug_exists)
+    ErrorMessageKey.RESERVED_SLUG -> getString(Res.string.error_reserved_slug)
+    ErrorMessageKey.INVALID_SLUG_FORMAT -> getString(Res.string.error_invalid_slug)
+    ErrorMessageKey.ROOT_ALREADY_EXISTS -> getString(Res.string.error_root_already_exists)
+    ErrorMessageKey.RATE_LIMITED -> getString(Res.string.error_rate_limited)
+    ErrorMessageKey.NETWORK_ERROR -> getString(Res.string.error_network)
+    ErrorMessageKey.TIMEOUT_ERROR -> getString(Res.string.error_timeout)
+    ErrorMessageKey.INVALID_SERVER_URL -> getString(Res.string.error_invalid_server_url)
+    ErrorMessageKey.REQUIRED_FIELDS -> getString(Res.string.error_required_fields)
+    ErrorMessageKey.SERVER_ERROR -> getString(Res.string.error_server, statusCode ?: 500)
+    ErrorMessageKey.GENERIC -> getString(Res.string.error_generic)
+}

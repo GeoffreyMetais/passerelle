@@ -3,14 +3,15 @@ use crate::domain::entities::{
 };
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
-    FileMetadata, FileSystemPort, PasswordHasher, SessionRepository, SharePatch, ShareRepository,
-    ThumbnailPayload, ThumbnailPort, TokenService,
+    DirectoryContents, FileMetadata, FileMutationPort, FileSystemPort, PasswordHasher,
+    SessionRepository, SharePatch, ShareRepository, ThumbnailPayload, ThumbnailPort, TokenService,
 };
-use crate::domain::value_objects::{RelativeFilePath, Slug};
+use crate::domain::value_objects::{EntryName, RelativeFilePath, Slug};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
 
@@ -95,6 +96,75 @@ impl ShareRepository for FakeShareRepository {
             }
         }
         Ok(counts)
+    }
+
+    async fn count_affected_active(
+        &self,
+        paths: &[RelativeFilePath],
+        now: DateTime<Utc>,
+    ) -> Result<u64, DomainError> {
+        let shares = self
+            .shares
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let count = shares
+            .iter()
+            .filter(|share| {
+                share.is_active(now)
+                    && paths
+                        .iter()
+                        .any(|p| share.relative_path.is_same_or_descendant_of(p))
+            })
+            .count();
+        Ok(count as u64)
+    }
+
+    async fn revoke_by_paths(&self, paths: &[RelativeFilePath]) -> Result<u64, DomainError> {
+        let mut shares = self
+            .shares
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let mut revoked = 0u64;
+        for share in shares.iter_mut() {
+            if !share.is_revoked
+                && paths
+                    .iter()
+                    .any(|p| share.relative_path.is_same_or_descendant_of(p))
+            {
+                share.is_revoked = true;
+                revoked += 1;
+            }
+        }
+        Ok(revoked)
+    }
+
+    async fn remap_paths(
+        &self,
+        mappings: &[(RelativeFilePath, RelativeFilePath)],
+    ) -> Result<u64, DomainError> {
+        let mut shares = self
+            .shares
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let mut updated = 0u64;
+        for share in shares.iter_mut() {
+            if share.is_revoked {
+                continue;
+            }
+            for (old_prefix, new_prefix) in mappings {
+                if let Some(new_rel) = share.relative_path.replace_prefix(old_prefix, new_prefix) {
+                    if share.relative_path == *old_prefix
+                        && let Some(name) = new_rel.file_name()
+                    {
+                        share.target_name = name.to_string();
+                    }
+                    share.relative_path = new_rel;
+                    updated += 1;
+                    break;
+                }
+            }
+        }
+        Ok(updated)
     }
 
     async fn update(&self, id: Uuid, patch: SharePatch) -> Result<ShareLink, DomainError> {
@@ -226,6 +296,7 @@ pub type FakeFsEntry = (String, FileMetadata, Option<Vec<FileEntry>>);
 #[derive(Default)]
 pub struct FakeFileSystem {
     pub entries: Mutex<Vec<FakeFsEntry>>,
+    pub read_only: Mutex<bool>,
 }
 
 #[async_trait]
@@ -234,7 +305,11 @@ impl FileSystemPort for FakeFileSystem {
         &self,
         path: &RelativeFilePath,
         _show_hidden: bool,
-    ) -> Result<Vec<FileEntry>, DomainError> {
+    ) -> Result<DirectoryContents, DomainError> {
+        let is_writable = !*self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
         let entries = self
             .entries
             .lock()
@@ -244,7 +319,10 @@ impl FileSystemPort for FakeFileSystem {
                 if !meta.is_directory {
                     return Err(DomainError::NotFound);
                 }
-                return Ok(children.clone().unwrap_or_default());
+                return Ok(DirectoryContents {
+                    entries: children.clone().unwrap_or_default(),
+                    is_writable,
+                });
             }
         }
         Err(DomainError::NotFound)
@@ -290,6 +368,212 @@ impl FileSystemPort for FakeFileSystem {
             .find(|(p, _, _)| p == path.as_str())
             .map(|(_, m, _)| m.clone())
             .ok_or(DomainError::NotFound)
+    }
+}
+
+#[derive(Default)]
+pub struct FakeFileMutationPort {
+    pub read_only: Mutex<bool>,
+    pub existing: Mutex<HashMap<String, bool>>, // path -> is_directory
+}
+
+impl FakeFileMutationPort {
+    fn make_entry(&self, rel: &RelativeFilePath, is_directory: bool) -> FileEntry {
+        FileEntry {
+            name: rel.file_name().unwrap_or("").to_string(),
+            path: rel.as_str().to_string(),
+            is_directory,
+            size_bytes: if is_directory { None } else { Some(128) },
+            modified_at: Utc::now(),
+            mime_type: if is_directory {
+                None
+            } else {
+                Some("application/octet-stream".to_string())
+            },
+            has_thumbnail: false,
+            active_share_count: 0,
+            is_writable: true,
+        }
+    }
+}
+
+#[async_trait]
+impl FileMutationPort for FakeFileMutationPort {
+    async fn rename(
+        &self,
+        path: &RelativeFilePath,
+        new_name: &EntryName,
+        overwrite: bool,
+    ) -> Result<(FileEntry, RelativeFilePath), DomainError> {
+        if *self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?
+        {
+            return Err(DomainError::ReadOnly);
+        }
+        if path.is_root() {
+            return Err(DomainError::InvalidOperation(
+                "Cannot rename root folder.".to_string(),
+            ));
+        }
+        let mut map = self
+            .existing
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let Some(&is_dir) = map.get(path.as_str()) else {
+            return Err(DomainError::NotFound);
+        };
+        let parent = path.parent().unwrap_or_else(RelativeFilePath::root);
+        let new_rel = parent.join_segment(new_name);
+        if let Some(&target_is_dir) = map.get(new_rel.as_str()) {
+            if !overwrite {
+                return Err(DomainError::AlreadyExists(new_rel.as_str().to_string()));
+            }
+            if target_is_dir != is_dir {
+                return Err(DomainError::InvalidOperation(
+                    "Type mismatch on overwrite.".to_string(),
+                ));
+            }
+        }
+        map.remove(path.as_str());
+        map.insert(new_rel.as_str().to_string(), is_dir);
+        let entry = self.make_entry(&new_rel, is_dir);
+        Ok((entry, new_rel))
+    }
+
+    async fn delete(&self, paths: &[RelativeFilePath]) -> Result<u64, DomainError> {
+        if *self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?
+        {
+            return Err(DomainError::ReadOnly);
+        }
+        let mut map = self
+            .existing
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        for p in paths {
+            if p.is_root() {
+                return Err(DomainError::InvalidOperation(
+                    "Cannot delete root folder.".to_string(),
+                ));
+            }
+            if !map.contains_key(p.as_str()) {
+                return Err(DomainError::NotFound);
+            }
+        }
+        let mut count = 0u64;
+        for p in paths {
+            if map.remove(p.as_str()).is_some() {
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    async fn copy(
+        &self,
+        paths: &[RelativeFilePath],
+        destination_dir: &RelativeFilePath,
+        overwrite: bool,
+    ) -> Result<Vec<FileEntry>, DomainError> {
+        if *self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?
+        {
+            return Err(DomainError::ReadOnly);
+        }
+        let mut map = self
+            .existing
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        if !destination_dir.is_root()
+            && !map.get(destination_dir.as_str()).copied().unwrap_or(false)
+        {
+            return Err(DomainError::InvalidOperation(
+                "Destination must be an existing directory.".to_string(),
+            ));
+        }
+        let mut out = Vec::new();
+        for src in paths {
+            let Some(&is_dir) = map.get(src.as_str()) else {
+                return Err(DomainError::NotFound);
+            };
+            if is_dir && destination_dir.is_same_or_descendant_of(src) {
+                return Err(DomainError::InvalidOperation(
+                    "Cannot copy directory into itself.".to_string(),
+                ));
+            }
+            let name = EntryName::parse(src.file_name().unwrap_or(""))?;
+            let target = destination_dir.join_segment(&name);
+            if let Some(&target_is_dir) = map.get(target.as_str()) {
+                if !overwrite {
+                    return Err(DomainError::AlreadyExists(target.as_str().to_string()));
+                }
+                if target_is_dir != is_dir {
+                    return Err(DomainError::InvalidOperation(
+                        "Type mismatch on overwrite.".to_string(),
+                    ));
+                }
+            }
+            map.insert(target.as_str().to_string(), is_dir);
+            out.push(self.make_entry(&target, is_dir));
+        }
+        Ok(out)
+    }
+
+    async fn move_paths(
+        &self,
+        paths: &[RelativeFilePath],
+        destination_dir: &RelativeFilePath,
+        overwrite: bool,
+    ) -> Result<Vec<(RelativeFilePath, FileEntry)>, DomainError> {
+        if *self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?
+        {
+            return Err(DomainError::ReadOnly);
+        }
+        let mut map = self
+            .existing
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let mut out = Vec::new();
+        for src in paths {
+            if src.is_root() {
+                return Err(DomainError::InvalidOperation(
+                    "Cannot move root folder.".to_string(),
+                ));
+            }
+            let Some(&is_dir) = map.get(src.as_str()) else {
+                return Err(DomainError::NotFound);
+            };
+            if is_dir && destination_dir.is_same_or_descendant_of(src) {
+                return Err(DomainError::InvalidOperation(
+                    "Cannot move directory into itself.".to_string(),
+                ));
+            }
+            let name = EntryName::parse(src.file_name().unwrap_or(""))?;
+            let target = destination_dir.join_segment(&name);
+            if let Some(&target_is_dir) = map.get(target.as_str()) {
+                if !overwrite {
+                    return Err(DomainError::AlreadyExists(target.as_str().to_string()));
+                }
+                if target_is_dir != is_dir {
+                    return Err(DomainError::InvalidOperation(
+                        "Type mismatch on overwrite.".to_string(),
+                    ));
+                }
+            }
+            map.remove(src.as_str());
+            map.insert(target.as_str().to_string(), is_dir);
+            out.push((src.clone(), self.make_entry(&target, is_dir)));
+        }
+        Ok(out)
     }
 }
 
@@ -357,7 +641,10 @@ impl TokenService for FakeTokenService {
     }
 }
 
-pub struct FakeThumbnailer;
+#[derive(Default)]
+pub struct FakeThumbnailer {
+    pub invalidations: AtomicUsize,
+}
 
 #[async_trait]
 impl ThumbnailPort for FakeThumbnailer {
@@ -369,6 +656,11 @@ impl ThumbnailPort for FakeThumbnailer {
             bytes: format!("webp:{}", path.as_str()).into_bytes(),
             etag: format!("\"etag-{}\"", path.as_str()),
         })
+    }
+
+    async fn invalidate_all(&self) -> Result<(), DomainError> {
+        self.invalidations.fetch_add(1, Ordering::Relaxed);
+        Ok(())
     }
 }
 

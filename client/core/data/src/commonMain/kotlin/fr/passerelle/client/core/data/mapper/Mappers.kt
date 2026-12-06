@@ -4,14 +4,22 @@ import fr.passerelle.client.core.data.remote.dto.AuthSessionDto
 import fr.passerelle.client.core.data.remote.dto.BreadcrumbDto
 import fr.passerelle.client.core.data.remote.dto.CreateShareRequestDto
 import fr.passerelle.client.core.data.remote.dto.DirectoryContentDto
+import fr.passerelle.client.core.data.remote.dto.FileDeletePreviewDto
+import fr.passerelle.client.core.data.remote.dto.FileDeleteResultDto
 import fr.passerelle.client.core.data.remote.dto.FileItemDto
+import fr.passerelle.client.core.data.remote.dto.FileMoveResultDto
+import fr.passerelle.client.core.data.remote.dto.FileRenameResultDto
 import fr.passerelle.client.core.data.remote.dto.ShareDto
 import fr.passerelle.client.core.data.remote.dto.UpdateShareRequestDto
 import fr.passerelle.client.core.domain.model.AuthSession
 import fr.passerelle.client.core.domain.model.Breadcrumb
 import fr.passerelle.client.core.domain.model.CreateShareParams
 import fr.passerelle.client.core.domain.model.DirectoryContent
+import fr.passerelle.client.core.domain.model.FileDeletePreview
+import fr.passerelle.client.core.domain.model.FileDeleteResult
 import fr.passerelle.client.core.domain.model.FileItem
+import fr.passerelle.client.core.domain.model.FileMoveResult
+import fr.passerelle.client.core.domain.model.FileRenameResult
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.UpdateShareParams
 import kotlinx.datetime.Instant
@@ -37,6 +45,7 @@ internal fun FileItemDto.toDomain(): FileItem = FileItem(
     mimeType = mimeType,
     hasThumbnail = hasThumbnail,
     activeShareCount = activeShareCount,
+    isWritable = isWritable,
 )
 
 internal fun DirectoryContentDto.toDomain(): DirectoryContent = DirectoryContent(
@@ -44,6 +53,26 @@ internal fun DirectoryContentDto.toDomain(): DirectoryContent = DirectoryContent
     parentPath = parentPath,
     breadcrumbs = breadcrumbs.map { it.toDomain() },
     entries = entries.map { it.toDomain() },
+    isWritable = isWritable,
+)
+
+internal fun FileRenameResultDto.toDomain(): FileRenameResult = FileRenameResult(
+    entry = entry.toDomain(),
+    updatedShareCount = updatedShareCount,
+)
+
+internal fun FileDeletePreviewDto.toDomain(): FileDeletePreview = FileDeletePreview(
+    affectedShareCount = affectedShareCount,
+)
+
+internal fun FileDeleteResultDto.toDomain(): FileDeleteResult = FileDeleteResult(
+    deletedCount = deletedCount,
+    revokedShareCount = revokedShareCount,
+)
+
+internal fun FileMoveResultDto.toDomain(): FileMoveResult = FileMoveResult(
+    entries = entries.map { it.toDomain() },
+    updatedShareCount = updatedShareCount,
 )
 
 internal fun fr.passerelle.client.core.data.remote.dto.SearchResponseDto.toDomain():
@@ -99,5 +128,7 @@ internal fun fr.passerelle.client.core.data.remote.dto.RootFolderDto.toDomain():
         path = path,
         isStatic = isStatic,
         createdAt = createdAt?.let(Instant::parse),
+        isReadOnly = isReadOnly,
+        isOsReadOnly = isOsReadOnly,
     )
 

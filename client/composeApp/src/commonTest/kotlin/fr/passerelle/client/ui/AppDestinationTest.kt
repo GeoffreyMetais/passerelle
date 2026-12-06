@@ -2,6 +2,7 @@ package fr.passerelle.client.ui
 
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.window.core.layout.WindowWidthSizeClass
+import fr.passerelle.client.core.domain.model.RootFolder
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -12,10 +13,12 @@ import kotlin.test.assertTrue
 class AppDestinationTest {
 
     @Test
-    fun isFilesDestinationDefaultsToTrueWhenNullOrFalseAndFalseWhenShares() {
-        assertTrue(isFilesDestination(isSharesRoute = null))
-        assertTrue(isFilesDestination(isSharesRoute = false))
-        assertFalse(isFilesDestination(isSharesRoute = true))
+    fun isFilesDestinationDefaultsToTrueForNullOrFilesAndFalseForSharesAndSettings() {
+        assertTrue(isFilesDestination(null))
+        assertTrue(isFilesDestination(AppDestination.Files()))
+        assertTrue(isFilesDestination(AppDestination.Files(path = "Photos")))
+        assertFalse(isFilesDestination(AppDestination.Shares))
+        assertFalse(isFilesDestination(AppDestination.Settings))
     }
 
     @Test
@@ -41,19 +44,43 @@ class AppDestinationTest {
         val rootEncoded = Json.encodeToString<AppDestination>(rootFiles)
         val nestedEncoded = Json.encodeToString<AppDestination>(nestedFiles)
         val sharesEncoded = Json.encodeToString<AppDestination>(AppDestination.Shares)
+        val settingsEncoded = Json.encodeToString<AppDestination>(AppDestination.Settings)
 
         assertEquals(rootFiles, Json.decodeFromString<AppDestination>(rootEncoded))
         assertEquals(nestedFiles, Json.decodeFromString<AppDestination>(nestedEncoded))
         assertEquals(AppDestination.Shares, Json.decodeFromString<AppDestination>(sharesEncoded))
+        assertEquals(AppDestination.Settings, Json.decodeFromString<AppDestination>(settingsEncoded))
     }
 
     @Test
-    fun navBackDepthReflectsFolderNestingAndSharesRootDepth() {
+    fun navBackDepthReflectsFolderNestingSharesAndSettingsRootDepth() {
         assertEquals(0, navBackDepthFor(null))
         assertEquals(0, navBackDepthFor(AppDestination.Files()))
         assertEquals(1, navBackDepthFor(AppDestination.Files(path = "Photos")))
         assertEquals(3, navBackDepthFor(AppDestination.Files(path = "Photos/2025/Summer")))
         assertEquals(2, navBackDepthFor(AppDestination.Files(path = "/Photos/2025/")))
         assertEquals(1, navBackDepthFor(AppDestination.Shares))
+        assertEquals(1, navBackDepthFor(AppDestination.Settings))
+    }
+
+    @Test
+    fun isAllRootsReadOnlyReturnsTrueOnlyWhenAllConfiguredRootsAreReadOnly() {
+        assertFalse(isAllRootsReadOnly(emptyList()))
+        assertFalse(
+            isAllRootsReadOnly(
+                listOf(
+                    RootFolder(id = "1", name = "A", path = "/a", isStatic = false, isReadOnly = true),
+                    RootFolder(id = "2", name = "B", path = "/b", isStatic = false, isReadOnly = false),
+                )
+            )
+        )
+        assertTrue(
+            isAllRootsReadOnly(
+                listOf(
+                    RootFolder(id = null, name = "Config", path = "/data", isStatic = true, isReadOnly = true),
+                    RootFolder(id = "1", name = "Archive", path = "/mnt/archive", isStatic = false, isReadOnly = true),
+                )
+            )
+        )
     }
 }

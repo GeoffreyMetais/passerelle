@@ -65,6 +65,14 @@ impl SearchIndex {
         });
     }
 
+    /// Invalidates the in-memory index so subsequent searches reflect recent filesystem mutations.
+    pub fn invalidate(&self) {
+        if let Ok(mut state) = self.state.write() {
+            state.entries.clear();
+            state.is_ready = false;
+        }
+    }
+
     /// Rebuilds the entire in-memory index across all currently mounted roots.
     pub async fn rebuild(&self) -> Result<(), DomainError> {
         let _lock = self.rebuild_lock.lock().await;
@@ -198,6 +206,7 @@ fn scan_all_roots(guard: &PathGuard) -> Result<Vec<IndexedEntry>, DomainError> {
     let mut entries = Vec::new();
 
     for root in roots {
+        let is_writable = root.is_writable();
         let base_prefix = if is_virtual {
             let root_name = root.name.as_str().to_string();
             let modified_at = std::fs::metadata(&root.canonical_path)
@@ -214,6 +223,7 @@ fn scan_all_roots(guard: &PathGuard) -> Result<Vec<IndexedEntry>, DomainError> {
                 mime_type: None,
                 has_thumbnail: false,
                 active_share_count: 0,
+                is_writable,
             };
             entries.push(IndexedEntry {
                 normalized_name: normalize_search_text(&root_entry.name),
@@ -230,6 +240,7 @@ fn scan_all_roots(guard: &PathGuard) -> Result<Vec<IndexedEntry>, DomainError> {
             &root.canonical_path,
             &root.canonical_path,
             &base_prefix,
+            is_writable,
             &mut entries,
         );
     }
@@ -241,6 +252,7 @@ fn index_directory_tree(
     start_dir: &Path,
     root_canonical: &Path,
     base_prefix: &str,
+    is_writable: bool,
     out: &mut Vec<IndexedEntry>,
 ) {
     let walker = WalkDir::new(start_dir).follow_links(false).into_iter();
@@ -270,7 +282,7 @@ fn index_directory_tree(
             continue;
         };
         let name = entry.file_name().to_string_lossy().to_string();
-        let file_entry = build_file_entry(name, full_rel, &meta);
+        let file_entry = build_file_entry(name, full_rel, &meta, is_writable);
         out.push(IndexedEntry {
             normalized_name: normalize_search_text(&file_entry.name),
             normalized_path: normalize_search_text(&file_entry.path),
@@ -292,6 +304,7 @@ fn live_walkdir_search(
     match guard.resolve_target(base_path)? {
         ResolvedTarget::VirtualRoot(roots) => {
             for root in roots {
+                let is_writable = root.is_writable();
                 let root_name = root.name.as_str().to_string();
                 let modified_at = std::fs::metadata(&root.canonical_path)
                     .ok()
@@ -307,6 +320,7 @@ fn live_walkdir_search(
                     mime_type: None,
                     has_thumbnail: false,
                     active_share_count: 0,
+                    is_writable,
                 };
                 if category.is_none_or(|c| c.matches(&root_entry))
                     && matches_normalized(
@@ -322,6 +336,7 @@ fn live_walkdir_search(
                     &root.canonical_path,
                     &root.canonical_path,
                     &root_name,
+                    is_writable,
                     tokens,
                     match_path,
                     show_hidden,
@@ -334,11 +349,14 @@ fn live_walkdir_search(
         ResolvedTarget::Path {
             canonical_path: start_dir,
             root_canonical,
+            is_writable,
+            ..
         } => {
             walk_and_match(
                 &start_dir,
                 &root_canonical,
                 base_path.as_str(),
+                is_writable,
                 tokens,
                 match_path,
                 show_hidden,
@@ -355,6 +373,7 @@ fn walk_and_match(
     start_dir: &Path,
     root_canonical: &Path,
     base_prefix: &str,
+    is_writable: bool,
     tokens: &[String],
     match_path: bool,
     show_hidden: bool,
@@ -391,7 +410,7 @@ fn walk_and_match(
             continue;
         };
         let name = entry.file_name().to_string_lossy().to_string();
-        let file_entry = build_file_entry(name, full_rel, &meta);
+        let file_entry = build_file_entry(name, full_rel, &meta, is_writable);
         if let Some(cat) = category
             && !cat.matches(&file_entry)
         {
@@ -405,7 +424,12 @@ fn walk_and_match(
     }
 }
 
-pub(crate) fn build_file_entry(name: String, path: String, meta: &std::fs::Metadata) -> FileEntry {
+pub(crate) fn build_file_entry(
+    name: String,
+    path: String,
+    meta: &std::fs::Metadata,
+    is_writable: bool,
+) -> FileEntry {
     let is_dir = meta.is_dir();
     let modified_at = meta
         .modified()
@@ -422,6 +446,7 @@ pub(crate) fn build_file_entry(name: String, path: String, meta: &std::fs::Metad
             mime_type: None,
             has_thumbnail: false,
             active_share_count: 0,
+            is_writable,
         }
     } else {
         let mime_type = mime_guess::from_path(&name)
@@ -437,6 +462,7 @@ pub(crate) fn build_file_entry(name: String, path: String, meta: &std::fs::Metad
             mime_type,
             has_thumbnail,
             active_share_count: 0,
+            is_writable,
         }
     }
 }

@@ -166,6 +166,77 @@ object PasserelleIcons {
             return icon
         }
 
+    private var _checkBox: ImageVector? = null
+
+    val CheckBox: ImageVector
+        get() {
+            _checkBox?.let { return it }
+            val icon = ImageVector.Builder(
+                name = "CheckBox",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            ).apply {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(19.0f, 3.0f)
+                    horizontalLineTo(5.0f)
+                    curveToRelative(-1.11f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                    verticalLineToRelative(14.0f)
+                    curveToRelative(0.0f, 1.1f, 0.89f, 2.0f, 2.0f, 2.0f)
+                    horizontalLineToRelative(14.0f)
+                    curveToRelative(1.11f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                    verticalLineTo(5.0f)
+                    curveToRelative(0.0f, -1.1f, -0.89f, -2.0f, -2.0f, -2.0f)
+                    close()
+                    moveTo(10.0f, 17.0f)
+                    lineToRelative(-5.0f, -5.0f)
+                    lineToRelative(1.41f, -1.41f)
+                    lineTo(10.0f, 14.17f)
+                    lineToRelative(7.59f, -7.59f)
+                    lineTo(19.0f, 8.0f)
+                    lineToRelative(-9.0f, 9.0f)
+                    close()
+                }
+            }.build()
+            _checkBox = icon
+            return icon
+        }
+
+    private var _checkBoxOutlineBlank: ImageVector? = null
+
+    val CheckBoxOutlineBlank: ImageVector
+        get() {
+            _checkBoxOutlineBlank?.let { return it }
+            val icon = ImageVector.Builder(
+                name = "CheckBoxOutlineBlank",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            ).apply {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(19.0f, 5.0f)
+                    verticalLineToRelative(14.0f)
+                    horizontalLineTo(5.0f)
+                    verticalLineTo(5.0f)
+                    horizontalLineToRelative(14.0f)
+                    moveToRelative(0.0f, -2.0f)
+                    horizontalLineTo(5.0f)
+                    curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                    verticalLineToRelative(14.0f)
+                    curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                    horizontalLineToRelative(14.0f)
+                    curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                    verticalLineTo(5.0f)
+                    curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                    close()
+                }
+            }.build()
+            _checkBoxOutlineBlank = icon
+            return icon
+        }
+
     private var _chevronRight: ImageVector? = null
 
     val ChevronRight: ImageVector
@@ -294,6 +365,43 @@ object PasserelleIcons {
             return icon
         }
 
+    private var _delete: ImageVector? = null
+
+    val Delete: ImageVector
+        get() {
+            _delete?.let { return it }
+            val icon = ImageVector.Builder(
+                name = "Delete",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            ).apply {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(6.0f, 19.0f)
+                    curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                    horizontalLineToRelative(8.0f)
+                    curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                    verticalLineTo(7.0f)
+                    horizontalLineTo(6.0f)
+                    verticalLineToRelative(12.0f)
+                    close()
+                    moveTo(19.0f, 4.0f)
+                    horizontalLineToRelative(-3.5f)
+                    lineToRelative(-1.0f, -1.0f)
+                    horizontalLineToRelative(-5.0f)
+                    lineToRelative(-1.0f, 1.0f)
+                    horizontalLineTo(5.0f)
+                    verticalLineToRelative(2.0f)
+                    horizontalLineToRelative(14.0f)
+                    verticalLineTo(4.0f)
+                    close()
+                }
+            }.build()
+            _delete = icon
+            return icon
+        }
+
     private var _download: ImageVector? = null
 
     val Download: ImageVector
@@ -325,6 +433,81 @@ object PasserelleIcons {
                 }
             }.build()
             _download = icon
+            return icon
+        }
+
+    private var _driveFileMove: ImageVector? = null
+
+    val DriveFileMove: ImageVector
+        get() {
+            _driveFileMove?.let { return it }
+            val icon = ImageVector.Builder(
+                name = "DriveFileMove",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+                autoMirror = true,
+            ).apply {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(20.0f, 6.0f)
+                    horizontalLineToRelative(-8.0f)
+                    lineToRelative(-2.0f, -2.0f)
+                    horizontalLineTo(4.0f)
+                    curveTo(2.9f, 4.0f, 2.0f, 4.9f, 2.0f, 6.0f)
+                    verticalLineToRelative(12.0f)
+                    curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                    horizontalLineToRelative(16.0f)
+                    curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                    verticalLineTo(8.0f)
+                    curveTo(22.0f, 6.9f, 21.1f, 6.0f, 20.0f, 6.0f)
+                    close()
+                    moveTo(14.0f, 18.0f)
+                    verticalLineToRelative(-3.0f)
+                    horizontalLineToRelative(-4.0f)
+                    verticalLineToRelative(-4.0f)
+                    horizontalLineToRelative(4.0f)
+                    verticalLineTo(8.0f)
+                    lineToRelative(5.0f, 5.0f)
+                    lineTo(14.0f, 18.0f)
+                    close()
+                }
+            }.build()
+            _driveFileMove = icon
+            return icon
+        }
+
+    private var _edit: ImageVector? = null
+
+    val Edit: ImageVector
+        get() {
+            _edit?.let { return it }
+            val icon = ImageVector.Builder(
+                name = "Edit",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            ).apply {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(3.0f, 17.25f)
+                    verticalLineTo(21.0f)
+                    horizontalLineToRelative(3.75f)
+                    lineTo(17.81f, 9.94f)
+                    lineToRelative(-3.75f, -3.75f)
+                    lineTo(3.0f, 17.25f)
+                    close()
+                    moveTo(20.71f, 7.04f)
+                    curveToRelative(0.39f, -0.39f, 0.39f, -1.02f, 0.0f, -1.41f)
+                    lineToRelative(-2.34f, -2.34f)
+                    curveToRelative(-0.39f, -0.39f, -1.02f, -0.39f, -1.41f, 0.0f)
+                    lineToRelative(-1.83f, 1.83f)
+                    lineToRelative(3.75f, 3.75f)
+                    lineToRelative(1.83f, -1.83f)
+                    close()
+                }
+            }.build()
+            _edit = icon
             return icon
         }
 
@@ -741,6 +924,102 @@ object PasserelleIcons {
             return icon
         }
 
+    private var _lock: ImageVector? = null
+
+    val Lock: ImageVector
+        get() {
+            _lock?.let { return it }
+            val icon = ImageVector.Builder(
+                name = "Lock",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            ).apply {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(18.0f, 8.0f)
+                    horizontalLineToRelative(-1.0f)
+                    verticalLineTo(6.0f)
+                    curveToRelative(0.0f, -2.76f, -2.24f, -5.0f, -5.0f, -5.0f)
+                    reflectiveCurveTo(7.0f, 3.24f, 7.0f, 6.0f)
+                    verticalLineToRelative(2.0f)
+                    horizontalLineTo(6.0f)
+                    curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                    verticalLineToRelative(10.0f)
+                    curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                    horizontalLineToRelative(12.0f)
+                    curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                    verticalLineTo(10.0f)
+                    curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                    close()
+                    moveTo(12.0f, 17.0f)
+                    curveToRelative(-1.1f, 0.0f, -2.0f, -0.9f, -2.0f, -2.0f)
+                    reflectiveCurveToRelative(0.9f, -2.0f, 2.0f, -2.0f)
+                    reflectiveCurveToRelative(2.0f, 0.9f, 2.0f, 2.0f)
+                    reflectiveCurveToRelative(-0.9f, 2.0f, -2.0f, 2.0f)
+                    close()
+                    moveTo(15.1f, 8.0f)
+                    horizontalLineTo(8.9f)
+                    verticalLineTo(6.0f)
+                    curveToRelative(0.0f, -1.71f, 1.39f, -3.1f, 3.1f, -3.1f)
+                    curveToRelative(1.71f, 0.0f, 3.1f, 1.39f, 3.1f, 3.1f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                }
+            }.build()
+            _lock = icon
+            return icon
+        }
+
+    private var _lockOpen: ImageVector? = null
+
+    val LockOpen: ImageVector
+        get() {
+            _lockOpen?.let { return it }
+            val icon = ImageVector.Builder(
+                name = "LockOpen",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            ).apply {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(12.0f, 17.0f)
+                    curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                    reflectiveCurveToRelative(-0.9f, -2.0f, -2.0f, -2.0f)
+                    reflectiveCurveToRelative(-2.0f, 0.9f, -2.0f, 2.0f)
+                    reflectiveCurveToRelative(0.9f, 2.0f, 2.0f, 2.0f)
+                    close()
+                    moveTo(18.0f, 8.0f)
+                    horizontalLineToRelative(-1.0f)
+                    verticalLineTo(6.0f)
+                    curveToRelative(0.0f, -2.76f, -2.24f, -5.0f, -5.0f, -5.0f)
+                    reflectiveCurveTo(7.0f, 3.24f, 7.0f, 6.0f)
+                    horizontalLineToRelative(1.9f)
+                    curveToRelative(0.0f, -1.71f, 1.39f, -3.1f, 3.1f, -3.1f)
+                    curveToRelative(1.71f, 0.0f, 3.1f, 1.39f, 3.1f, 3.1f)
+                    verticalLineToRelative(2.0f)
+                    horizontalLineTo(6.0f)
+                    curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                    verticalLineToRelative(10.0f)
+                    curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                    horizontalLineToRelative(12.0f)
+                    curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                    verticalLineTo(10.0f)
+                    curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                    close()
+                    moveTo(18.0f, 20.0f)
+                    horizontalLineTo(6.0f)
+                    verticalLineTo(10.0f)
+                    horizontalLineToRelative(12.0f)
+                    verticalLineToRelative(10.0f)
+                    close()
+                }
+            }.build()
+            _lockOpen = icon
+            return icon
+        }
+
     private var _logout: ImageVector? = null
 
     val Logout: ImageVector
@@ -780,6 +1059,43 @@ object PasserelleIcons {
                 }
             }.build()
             _logout = icon
+            return icon
+        }
+
+    private var _moreVert: ImageVector? = null
+
+    val MoreVert: ImageVector
+        get() {
+            _moreVert?.let { return it }
+            val icon = ImageVector.Builder(
+                name = "MoreVert",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            ).apply {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(12.0f, 8.0f)
+                    curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                    reflectiveCurveToRelative(-0.9f, -2.0f, -2.0f, -2.0f)
+                    reflectiveCurveToRelative(-2.0f, 0.9f, -2.0f, 2.0f)
+                    reflectiveCurveToRelative(0.9f, 2.0f, 2.0f, 2.0f)
+                    close()
+                    moveTo(12.0f, 10.0f)
+                    curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                    reflectiveCurveToRelative(0.9f, 2.0f, 2.0f, 2.0f)
+                    reflectiveCurveToRelative(2.0f, -0.9f, 2.0f, -2.0f)
+                    reflectiveCurveToRelative(-0.9f, -2.0f, -2.0f, -2.0f)
+                    close()
+                    moveTo(12.0f, 16.0f)
+                    curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                    reflectiveCurveToRelative(0.9f, 2.0f, 2.0f, 2.0f)
+                    reflectiveCurveToRelative(2.0f, -0.9f, 2.0f, -2.0f)
+                    reflectiveCurveToRelative(-0.9f, -2.0f, -2.0f, -2.0f)
+                    close()
+                }
+            }.build()
+            _moreVert = icon
             return icon
         }
 
@@ -1009,6 +1325,194 @@ object PasserelleIcons {
                 }
             }.build()
             _qrCode2 = icon
+            return icon
+        }
+
+    private var _selectAll: ImageVector? = null
+
+    val SelectAll: ImageVector
+        get() {
+            _selectAll?.let { return it }
+            val icon = ImageVector.Builder(
+                name = "SelectAll",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            ).apply {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(3.0f, 5.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineTo(3.0f)
+                    curveToRelative(-1.1f, 0.0f, -2.0f, 0.9f, -2.0f, 2.0f)
+                    close()
+                    moveTo(3.0f, 13.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineToRelative(-2.0f)
+                    horizontalLineTo(3.0f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                    moveTo(7.0f, 21.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineToRelative(-2.0f)
+                    horizontalLineTo(7.0f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                    moveTo(3.0f, 9.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineTo(7.0f)
+                    horizontalLineTo(3.0f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                    moveTo(13.0f, 3.0f)
+                    horizontalLineToRelative(-2.0f)
+                    verticalLineToRelative(2.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineTo(3.0f)
+                    close()
+                    moveTo(19.0f, 3.0f)
+                    verticalLineToRelative(2.0f)
+                    horizontalLineToRelative(2.0f)
+                    curveToRelative(0.0f, -1.1f, -0.9f, -2.0f, -2.0f, -2.0f)
+                    close()
+                    moveTo(5.0f, 21.0f)
+                    verticalLineToRelative(-2.0f)
+                    horizontalLineTo(3.0f)
+                    curveToRelative(0.0f, 1.1f, 0.9f, 2.0f, 2.0f, 2.0f)
+                    close()
+                    moveTo(3.0f, 17.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineToRelative(-2.0f)
+                    horizontalLineTo(3.0f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                    moveTo(9.0f, 3.0f)
+                    horizontalLineTo(7.0f)
+                    verticalLineToRelative(2.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineTo(3.0f)
+                    close()
+                    moveTo(11.0f, 21.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineToRelative(-2.0f)
+                    horizontalLineToRelative(-2.0f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                    moveTo(19.0f, 13.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineToRelative(-2.0f)
+                    horizontalLineToRelative(-2.0f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                    moveTo(19.0f, 21.0f)
+                    curveToRelative(1.1f, 0.0f, 2.0f, -0.9f, 2.0f, -2.0f)
+                    horizontalLineToRelative(-2.0f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                    moveTo(19.0f, 9.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineTo(7.0f)
+                    horizontalLineToRelative(-2.0f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                    moveTo(19.0f, 17.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineToRelative(-2.0f)
+                    horizontalLineToRelative(-2.0f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                    moveTo(15.0f, 21.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineToRelative(-2.0f)
+                    horizontalLineToRelative(-2.0f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                    moveTo(15.0f, 5.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineTo(3.0f)
+                    horizontalLineToRelative(-2.0f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                    moveTo(7.0f, 17.0f)
+                    horizontalLineToRelative(10.0f)
+                    verticalLineTo(7.0f)
+                    horizontalLineTo(7.0f)
+                    verticalLineToRelative(10.0f)
+                    close()
+                    moveTo(9.0f, 9.0f)
+                    horizontalLineToRelative(6.0f)
+                    verticalLineToRelative(6.0f)
+                    horizontalLineTo(9.0f)
+                    verticalLineTo(9.0f)
+                    close()
+                }
+            }.build()
+            _selectAll = icon
+            return icon
+        }
+
+    private var _settings: ImageVector? = null
+
+    val Settings: ImageVector
+        get() {
+            _settings?.let { return it }
+            val icon = ImageVector.Builder(
+                name = "Settings",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            ).apply {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(19.14f, 12.94f)
+                    curveToRelative(0.04f, -0.3f, 0.06f, -0.61f, 0.06f, -0.94f)
+                    curveToRelative(0.0f, -0.32f, -0.02f, -0.64f, -0.07f, -0.94f)
+                    lineToRelative(2.03f, -1.58f)
+                    curveToRelative(0.18f, -0.14f, 0.23f, -0.41f, 0.12f, -0.61f)
+                    lineToRelative(-1.92f, -3.32f)
+                    curveToRelative(-0.12f, -0.22f, -0.37f, -0.29f, -0.59f, -0.22f)
+                    lineToRelative(-2.39f, 0.96f)
+                    curveToRelative(-0.5f, -0.38f, -1.03f, -0.7f, -1.62f, -0.94f)
+                    lineTo(14.4f, 2.81f)
+                    curveToRelative(-0.04f, -0.24f, -0.24f, -0.41f, -0.48f, -0.41f)
+                    horizontalLineToRelative(-3.84f)
+                    curveToRelative(-0.24f, 0.0f, -0.43f, 0.17f, -0.47f, 0.41f)
+                    lineTo(9.25f, 5.35f)
+                    curveTo(8.66f, 5.59f, 8.12f, 5.92f, 7.63f, 6.29f)
+                    lineTo(5.24f, 5.33f)
+                    curveToRelative(-0.22f, -0.08f, -0.47f, 0.0f, -0.59f, 0.22f)
+                    lineTo(2.74f, 8.87f)
+                    curveTo(2.62f, 9.08f, 2.66f, 9.34f, 2.86f, 9.48f)
+                    lineToRelative(2.03f, 1.58f)
+                    curveTo(4.84f, 11.36f, 4.8f, 11.69f, 4.8f, 12.0f)
+                    reflectiveCurveToRelative(0.02f, 0.64f, 0.07f, 0.94f)
+                    lineToRelative(-2.03f, 1.58f)
+                    curveToRelative(-0.18f, 0.14f, -0.23f, 0.41f, -0.12f, 0.61f)
+                    lineToRelative(1.92f, 3.32f)
+                    curveToRelative(0.12f, 0.22f, 0.37f, 0.29f, 0.59f, 0.22f)
+                    lineToRelative(2.39f, -0.96f)
+                    curveToRelative(0.5f, 0.38f, 1.03f, 0.7f, 1.62f, 0.94f)
+                    lineToRelative(0.36f, 2.54f)
+                    curveToRelative(0.05f, 0.24f, 0.24f, 0.41f, 0.48f, 0.41f)
+                    horizontalLineToRelative(3.84f)
+                    curveToRelative(0.24f, 0.0f, 0.44f, -0.17f, 0.47f, -0.41f)
+                    lineToRelative(0.36f, -2.54f)
+                    curveToRelative(0.59f, -0.24f, 1.13f, -0.56f, 1.62f, -0.94f)
+                    lineToRelative(2.39f, 0.96f)
+                    curveToRelative(0.22f, 0.08f, 0.47f, 0.0f, 0.59f, -0.22f)
+                    lineToRelative(1.92f, -3.32f)
+                    curveToRelative(0.12f, -0.22f, 0.07f, -0.47f, -0.12f, -0.61f)
+                    lineTo(19.14f, 12.94f)
+                    close()
+                    moveTo(12.0f, 15.6f)
+                    curveToRelative(-1.98f, 0.0f, -3.6f, -1.62f, -3.6f, -3.6f)
+                    reflectiveCurveToRelative(1.62f, -3.6f, 3.6f, -3.6f)
+                    reflectiveCurveToRelative(3.6f, 1.62f, 3.6f, 3.6f)
+                    reflectiveCurveToRelative(-1.62f, 3.6f, -3.6f, 3.6f)
+                    close()
+                }
+            }.build()
+            _settings = icon
             return icon
         }
 
@@ -1244,6 +1748,42 @@ object PasserelleIcons {
                 }
             }.build()
             _visibilityOff = icon
+            return icon
+        }
+
+    private var _warning: ImageVector? = null
+
+    val Warning: ImageVector
+        get() {
+            _warning?.let { return it }
+            val icon = ImageVector.Builder(
+                name = "Warning",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            ).apply {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(1.0f, 21.0f)
+                    horizontalLineToRelative(22.0f)
+                    lineTo(12.0f, 2.0f)
+                    lineTo(1.0f, 21.0f)
+                    close()
+                    moveTo(13.0f, 18.0f)
+                    horizontalLineToRelative(-2.0f)
+                    verticalLineToRelative(-2.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                    moveTo(13.0f, 14.0f)
+                    horizontalLineToRelative(-2.0f)
+                    verticalLineToRelative(-4.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineToRelative(4.0f)
+                    close()
+                }
+            }.build()
+            _warning = icon
             return icon
         }
 }

@@ -223,3 +223,81 @@ pub fn sanitize_filename(name: &str) -> String {
         })
         .collect()
 }
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenameFileRequest {
+    pub path: String,
+    pub new_name: String,
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeleteFilesRequest {
+    pub paths: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TransferFilesRequest {
+    pub paths: Vec<String>,
+    pub destination_dir: String,
+    #[serde(default)]
+    pub overwrite: bool,
+}
+
+pub async fn rename_file(
+    State(state): State<AppState>,
+    _auth: AdminAuth,
+    Json(body): Json<RenameFileRequest>,
+) -> Result<Json<crate::application::file_use_cases::RenameResult>, ApiError> {
+    let res = state
+        .files
+        .rename_file(&body.path, &body.new_name, body.overwrite)
+        .await?;
+    Ok(Json(res))
+}
+
+pub async fn delete_preview(
+    State(state): State<AppState>,
+    _auth: AdminAuth,
+    Json(body): Json<DeleteFilesRequest>,
+) -> Result<Json<crate::application::file_use_cases::DeletePreviewResult>, ApiError> {
+    let res = state.files.delete_preview(&body.paths).await?;
+    Ok(Json(res))
+}
+
+pub async fn delete_files(
+    State(state): State<AppState>,
+    _auth: AdminAuth,
+    Json(body): Json<DeleteFilesRequest>,
+) -> Result<Json<crate::application::file_use_cases::DeleteResult>, ApiError> {
+    let res = state.files.delete_files(&body.paths).await?;
+    Ok(Json(res))
+}
+
+pub async fn copy_files(
+    State(state): State<AppState>,
+    _auth: AdminAuth,
+    Json(body): Json<TransferFilesRequest>,
+) -> Result<Json<crate::application::file_use_cases::CopyResult>, ApiError> {
+    let res = state
+        .files
+        .copy_files(&body.paths, &body.destination_dir, body.overwrite)
+        .await?;
+    Ok(Json(res))
+}
+
+pub async fn move_files(
+    State(state): State<AppState>,
+    _auth: AdminAuth,
+    Json(body): Json<TransferFilesRequest>,
+) -> Result<Json<crate::application::file_use_cases::MoveResult>, ApiError> {
+    let res = state
+        .files
+        .move_files(&body.paths, &body.destination_dir, body.overwrite)
+        .await?;
+    Ok(Json(res))
+}

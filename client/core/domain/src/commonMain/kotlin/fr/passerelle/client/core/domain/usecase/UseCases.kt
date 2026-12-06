@@ -246,6 +246,7 @@ class AddRootFolderUseCase(
     suspend operator fun invoke(
         name: String? = null,
         path: String,
+        isReadOnly: Boolean = false,
     ): Resource<fr.passerelle.client.core.domain.model.RootFolder> {
         val trimmedPath = path.trim()
         if (trimmedPath.isEmpty()) {
@@ -267,7 +268,23 @@ class AddRootFolderUseCase(
         return rootFolderRepository.addRoot(
             name = normalizedName,
             path = trimmedPath,
+            isReadOnly = isReadOnly,
         )
+    }
+}
+
+class UpdateRootFolderUseCase(
+    private val rootFolderRepository: fr.passerelle.client.core.domain.repository.RootFolderRepository,
+) {
+    suspend operator fun invoke(
+        id: String,
+        isReadOnly: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.RootFolder> {
+        val trimmedId = id.trim()
+        if (trimmedId.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("id", "Root ID is required"))
+        }
+        return rootFolderRepository.updateRootReadOnly(id = trimmedId, isReadOnly = isReadOnly)
     }
 }
 
@@ -275,5 +292,104 @@ class DeleteRootFolderUseCase(
     private val rootFolderRepository: fr.passerelle.client.core.domain.repository.RootFolderRepository,
 ) {
     suspend operator fun invoke(id: String): Resource<Unit> = rootFolderRepository.deleteRoot(id)
+}
+
+class RenameFileUseCase(
+    private val fileRepository: FileRepository,
+) {
+    suspend operator fun invoke(
+        path: String,
+        newName: String,
+        overwrite: Boolean = false,
+    ): Resource<fr.passerelle.client.core.domain.model.FileRenameResult> {
+        val normalizedPath = path.trim().trim('/')
+        if (normalizedPath.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("path", "Path is required"))
+        }
+        val normalizedName = newName.trim()
+        if (
+            normalizedName.isEmpty() ||
+            normalizedName == "." ||
+            normalizedName == ".." ||
+            normalizedName.contains('/') ||
+            normalizedName.contains('\\') ||
+            normalizedName.contains('\u0000')
+        ) {
+            return Resource.Error(AppError.ValidationError("newName", "Invalid file name"))
+        }
+        return fileRepository.renameFile(
+            path = normalizedPath,
+            newName = normalizedName,
+            overwrite = overwrite,
+        )
+    }
+}
+
+class PreviewDeleteFilesUseCase(
+    private val fileRepository: FileRepository,
+) {
+    suspend operator fun invoke(
+        paths: List<String>,
+    ): Resource<fr.passerelle.client.core.domain.model.FileDeletePreview> {
+        val normalizedPaths = paths.map { it.trim().trim('/') }.filter { it.isNotEmpty() }
+        if (normalizedPaths.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("paths", "At least one path is required"))
+        }
+        return fileRepository.previewDelete(normalizedPaths)
+    }
+}
+
+class DeleteFilesUseCase(
+    private val fileRepository: FileRepository,
+) {
+    suspend operator fun invoke(
+        paths: List<String>,
+    ): Resource<fr.passerelle.client.core.domain.model.FileDeleteResult> {
+        val normalizedPaths = paths.map { it.trim().trim('/') }.filter { it.isNotEmpty() }
+        if (normalizedPaths.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("paths", "At least one path is required"))
+        }
+        return fileRepository.deleteFiles(normalizedPaths)
+    }
+}
+
+class CopyFilesUseCase(
+    private val fileRepository: FileRepository,
+) {
+    suspend operator fun invoke(
+        paths: List<String>,
+        destinationDir: String,
+        overwrite: Boolean = false,
+    ): Resource<List<FileItem>> {
+        val normalizedPaths = paths.map { it.trim().trim('/') }.filter { it.isNotEmpty() }
+        if (normalizedPaths.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("paths", "At least one path is required"))
+        }
+        return fileRepository.copyFiles(
+            paths = normalizedPaths,
+            destinationDir = destinationDir.trim().trim('/'),
+            overwrite = overwrite,
+        )
+    }
+}
+
+class MoveFilesUseCase(
+    private val fileRepository: FileRepository,
+) {
+    suspend operator fun invoke(
+        paths: List<String>,
+        destinationDir: String,
+        overwrite: Boolean = false,
+    ): Resource<fr.passerelle.client.core.domain.model.FileMoveResult> {
+        val normalizedPaths = paths.map { it.trim().trim('/') }.filter { it.isNotEmpty() }
+        if (normalizedPaths.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("paths", "At least one path is required"))
+        }
+        return fileRepository.moveFiles(
+            paths = normalizedPaths,
+            destinationDir = destinationDir.trim().trim('/'),
+            overwrite = overwrite,
+        )
+    }
 }
 

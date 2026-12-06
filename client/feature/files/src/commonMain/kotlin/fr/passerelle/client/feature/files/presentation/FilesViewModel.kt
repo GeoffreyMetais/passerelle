@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
 import fr.passerelle.client.core.designsystem.error.UiError
+import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.error.Resource
 import fr.passerelle.client.core.domain.error.onError
 import fr.passerelle.client.core.domain.error.onSuccess
@@ -15,12 +16,19 @@ import fr.passerelle.client.core.domain.model.SortDirection
 import fr.passerelle.client.core.domain.model.SortOption
 import fr.passerelle.client.core.domain.repository.FileRepository
 import fr.passerelle.client.core.domain.usecase.BrowseDirectoryUseCase
+import fr.passerelle.client.core.domain.usecase.CopyFilesUseCase
 import fr.passerelle.client.core.domain.usecase.CreateShareUseCase
+import fr.passerelle.client.core.domain.usecase.DeleteFilesUseCase
 import fr.passerelle.client.core.domain.usecase.GetCachedDirectoryUseCase
 import fr.passerelle.client.core.domain.usecase.GetCachedRootDirectoryUseCase
+import fr.passerelle.client.core.domain.usecase.GetRootFoldersUseCase
 import fr.passerelle.client.core.domain.usecase.GetShareQrSvgUseCase
 import fr.passerelle.client.core.domain.usecase.GetSharesUseCase
+import fr.passerelle.client.core.domain.usecase.MoveFilesUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveRootFoldersUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveSharesUseCase
+import fr.passerelle.client.core.domain.usecase.PreviewDeleteFilesUseCase
+import fr.passerelle.client.core.domain.usecase.RenameFileUseCase
 import fr.passerelle.client.core.domain.usecase.SearchFilesUseCase
 import fr.passerelle.client.core.platform.PlatformActions
 import kotlinx.coroutines.Job
@@ -49,10 +57,13 @@ class FilesViewModel(
     private val platformActions: PlatformActions,
     private val getCachedRootDirectoryUseCase: GetCachedRootDirectoryUseCase? = null,
     private val getCachedDirectoryUseCase: GetCachedDirectoryUseCase? = null,
-    private val observeRootFoldersUseCase: fr.passerelle.client.core.domain.usecase.ObserveRootFoldersUseCase? = null,
-    private val getRootFoldersUseCase: fr.passerelle.client.core.domain.usecase.GetRootFoldersUseCase? = null,
-    private val addRootFolderUseCase: fr.passerelle.client.core.domain.usecase.AddRootFolderUseCase? = null,
-    private val deleteRootFolderUseCase: fr.passerelle.client.core.domain.usecase.DeleteRootFolderUseCase? = null,
+    private val observeRootFoldersUseCase: ObserveRootFoldersUseCase? = null,
+    private val getRootFoldersUseCase: GetRootFoldersUseCase? = null,
+    private val renameFileUseCase: RenameFileUseCase? = null,
+    private val previewDeleteFilesUseCase: PreviewDeleteFilesUseCase? = null,
+    private val deleteFilesUseCase: DeleteFilesUseCase? = null,
+    private val copyFilesUseCase: CopyFilesUseCase? = null,
+    private val moveFilesUseCase: MoveFilesUseCase? = null,
     initialPath: String = "",
 ) : ViewModel() {
 
@@ -79,6 +90,8 @@ class FilesViewModel(
     private var selectedSharesJob: Job? = null
     private var refreshSpinnerDelayJob: Job? = null
     private var thumbnailPrefetchJob: Job? = null
+    private var destinationPickerBrowseJob: Job? = null
+    private var deletePreviewJob: Job? = null
     private var searchGeneration: Long = 0L
     private val searchRequests = MutableSharedFlow<SearchRequest>(
         replay = 0,
@@ -99,6 +112,11 @@ class FilesViewModel(
                 observeRoots().collect { roots ->
                     _uiState.update { it.copy(rootFolders = roots) }
                 }
+            }
+        }
+        getRootFoldersUseCase?.let { fetchRoots ->
+            viewModelScope.launch {
+                fetchRoots()
             }
         }
         viewModelScope.launch {
@@ -137,6 +155,7 @@ class FilesViewModel(
                     parentPath = cachedInitial.parentPath,
                     breadcrumbs = cachedInitial.breadcrumbs,
                     entries = cachedInitial.entries,
+                    isCurrentDirectoryWritable = cachedInitial.isWritable,
                     isLoading = false,
                     isLoadingIndicatorVisible = false,
                     error = null,
@@ -160,6 +179,7 @@ class FilesViewModel(
         browseJob?.cancel()
         searchGeneration += 1
         val current = _uiState.value
+        val isChangingDirectory = path.trim().trim('/') != current.currentPath.trim().trim('/')
         val cached = if (!immediateRefreshSpinner && !backgroundRefresh) {
             getCachedDirectoryUseCase?.invoke(
                 path = path,
@@ -179,12 +199,15 @@ class FilesViewModel(
                     parentPath = cached.parentPath,
                     breadcrumbs = cached.breadcrumbs,
                     entries = cached.entries,
+                    isCurrentDirectoryWritable = cached.isWritable,
                     isSearchActive = false,
                     searchQuery = "",
                     searchCategory = null,
                     searchAllRoots = false,
                     searchTotalCount = 0,
                     searchTruncated = false,
+                    isSelectionMode = if (isChangingDirectory) false else it.isSelectionMode,
+                    selectedPaths = if (isChangingDirectory) emptySet() else it.selectedPaths,
                     isLoading = false,
                     isLoadingIndicatorVisible = false,
                     isPullToRefreshVisible = false,
@@ -208,6 +231,8 @@ class FilesViewModel(
                         searchAllRoots = false,
                         searchTotalCount = 0,
                         searchTruncated = false,
+                        isSelectionMode = if (isChangingDirectory) false else it.isSelectionMode,
+                        selectedPaths = if (isChangingDirectory) emptySet() else it.selectedPaths,
                         isLoading = true,
                         isLoadingIndicatorVisible = false,
                         isPullToRefreshVisible = immediateRefreshSpinner,
@@ -222,12 +247,19 @@ class FilesViewModel(
                 showHidden = current.showHidden,
             ).onSuccess { content ->
                 refreshSpinnerDelayJob?.cancel()
-                _uiState.update {
-                    it.copy(
+                _uiState.update { state ->
+                    val availablePaths = content.entries.mapTo(HashSet()) { it.path }
+                    state.copy(
                         currentPath = content.currentPath,
                         parentPath = content.parentPath,
                         breadcrumbs = content.breadcrumbs,
                         entries = content.entries,
+                        isCurrentDirectoryWritable = content.isWritable,
+                        selectedPaths = if (state.isSelectionMode) {
+                            state.selectedPaths.intersect(availablePaths)
+                        } else {
+                            emptySet()
+                        },
                         isLoading = false,
                         isLoadingIndicatorVisible = false,
                         isPullToRefreshVisible = false,
@@ -251,12 +283,28 @@ class FilesViewModel(
 
     fun dismissLocalBackOverlay(): Boolean {
         val state = _uiState.value
-        if (state.isRootsDialogOpen) {
-            dismissRootsDialog()
+        if (state.overwriteConfirm != null) {
+            dismissOverwriteConfirm()
+            return true
+        }
+        if (state.renameDialog != null) {
+            dismissRenameDialog()
+            return true
+        }
+        if (state.deleteDialog != null) {
+            dismissDeleteDialog()
+            return true
+        }
+        if (state.destinationPicker != null) {
+            dismissDestinationPicker()
             return true
         }
         if (state.qrSvgForModal != null) {
             dismissQrModal()
+            return true
+        }
+        if (state.isSelectionMode) {
+            clearSelection()
             return true
         }
         if (state.isSearchActive) {
@@ -291,6 +339,15 @@ class FilesViewModel(
             )
         } else {
             loadDirectory(state.currentPath, immediateRefreshSpinner = fromPullToRefresh)
+        }
+    }
+
+    private fun refreshAfterMutation() {
+        val state = _uiState.value
+        if (state.isSearchActive && state.searchQuery.isNotBlank()) {
+            enqueueSearch(query = state.searchQuery, refreshIndex = true)
+        } else {
+            loadDirectory(state.currentPath)
         }
     }
 
@@ -330,6 +387,8 @@ class FilesViewModel(
                 selectedItem = null,
                 selectedItemShares = emptyList(),
                 lastCreatedShare = null,
+                isSelectionMode = false,
+                selectedPaths = emptySet(),
             )
         }
         loadDirectory(parent)
@@ -381,11 +440,17 @@ class FilesViewModel(
         ).onSuccess { result ->
             if (request.generation != searchGeneration) return
             refreshSpinnerDelayJob?.cancel()
-            _uiState.update {
-                it.copy(
+            _uiState.update { state ->
+                val availablePaths = result.entries.mapTo(HashSet()) { it.path }
+                state.copy(
                     entries = result.entries,
                     searchTotalCount = result.totalCount,
                     searchTruncated = result.truncated,
+                    selectedPaths = if (state.isSelectionMode) {
+                        state.selectedPaths.intersect(availablePaths)
+                    } else {
+                        emptySet()
+                    },
                     isLoading = false,
                     isLoadingIndicatorVisible = false,
                     isPullToRefreshVisible = false,
@@ -478,7 +543,57 @@ class FilesViewModel(
         }
     }
 
+    fun enterSelectionMode(initialItem: FileItem? = null) {
+        _uiState.update { state ->
+            val nextSelected = if (initialItem != null) {
+                state.selectedPaths + initialItem.path
+            } else {
+                state.selectedPaths
+            }
+            state.copy(
+                isSelectionMode = true,
+                selectedPaths = nextSelected,
+            )
+        }
+    }
+
+    fun toggleItemSelection(item: FileItem) {
+        _uiState.update { state ->
+            val nextSelected = if (item.path in state.selectedPaths) {
+                state.selectedPaths - item.path
+            } else {
+                state.selectedPaths + item.path
+            }
+            state.copy(
+                isSelectionMode = true,
+                selectedPaths = nextSelected,
+            )
+        }
+    }
+
+    fun selectAll() {
+        _uiState.update { state ->
+            state.copy(
+                isSelectionMode = true,
+                selectedPaths = state.entries.mapTo(LinkedHashSet()) { it.path },
+            )
+        }
+    }
+
+    fun clearSelection() {
+        _uiState.update {
+            it.copy(
+                isSelectionMode = false,
+                selectedPaths = emptySet(),
+            )
+        }
+    }
+
     fun onItemClicked(item: FileItem, openDirectoryOnClick: Boolean = true) {
+        if (_uiState.value.isSelectionMode) {
+            toggleItemSelection(item)
+            return
+        }
         if (item.isDirectory && openDirectoryOnClick) {
             loadDirectory(item.path)
         } else {
@@ -520,6 +635,514 @@ class FilesViewModel(
                 .onError {
                     _uiState.update { it.copy(isLoadingSelectedShares = false) }
                 }
+        }
+    }
+
+    fun openRenameDialog(item: FileItem) {
+        if (!_uiState.value.canRenameItem(item)) return
+        _uiState.update {
+            it.copy(
+                renameDialog = RenameDialogState(
+                    item = item,
+                    newName = item.name,
+                )
+            )
+        }
+    }
+
+    fun onRenameNameChanged(newName: String) {
+        _uiState.update { state ->
+            val current = state.renameDialog ?: return@update state
+            state.copy(
+                renameDialog = current.copy(
+                    newName = newName,
+                    validationError = false,
+                    error = null,
+                )
+            )
+        }
+    }
+
+    fun dismissRenameDialog() {
+        _uiState.update { it.copy(renameDialog = null) }
+    }
+
+    fun confirmRename() {
+        val useCase = renameFileUseCase ?: return
+        val dialog = _uiState.value.renameDialog ?: return
+        if (dialog.isSubmitting) return
+
+        val trimmed = dialog.newName.trim()
+        if (!isValidFileName(trimmed)) {
+            _uiState.update { state ->
+                state.copy(
+                    renameDialog = state.renameDialog?.copy(
+                        validationError = true,
+                        error = null,
+                    )
+                )
+            }
+            return
+        }
+
+        _uiState.update { state ->
+            state.copy(
+                renameDialog = state.renameDialog?.copy(
+                    isSubmitting = true,
+                    validationError = false,
+                    error = null,
+                )
+            )
+        }
+
+        viewModelScope.launch {
+            useCase(path = dialog.item.path, newName = trimmed, overwrite = false)
+                .onSuccess { result ->
+                    onRenameSucceeded(oldPath = dialog.item.path, result = result)
+                }
+                .onError { err ->
+                    if (err is AppError.AlreadyExists) {
+                        _uiState.update { state ->
+                            state.copy(
+                                renameDialog = state.renameDialog?.copy(isSubmitting = false, error = null),
+                                overwriteConfirm = OverwriteConfirmState(
+                                    action = PendingOverwriteAction.Rename(
+                                        path = dialog.item.path,
+                                        newName = trimmed,
+                                    )
+                                ),
+                            )
+                        }
+                    } else {
+                        _uiState.update { state ->
+                            state.copy(
+                                renameDialog = state.renameDialog?.copy(
+                                    isSubmitting = false,
+                                    error = err.toFilesUiError(),
+                                )
+                            )
+                        }
+                    }
+                }
+        }
+    }
+
+    private suspend fun onRenameSucceeded(
+        oldPath: String,
+        result: fr.passerelle.client.core.domain.model.FileRenameResult,
+    ) {
+        val wasInspected = _uiState.value.selectedItem?.path == oldPath
+        _uiState.update { state ->
+            val updatedSelected = if (state.selectedItem?.path == oldPath) result.entry else state.selectedItem
+            val updatedSelectedPaths = if (oldPath in state.selectedPaths) {
+                (state.selectedPaths - oldPath) + result.entry.path
+            } else {
+                state.selectedPaths
+            }
+            state.copy(
+                renameDialog = null,
+                overwriteConfirm = null,
+                selectedItem = updatedSelected,
+                selectedPaths = updatedSelectedPaths,
+            )
+        }
+        if (wasInspected) {
+            loadSharesForItem(result.entry.path)
+        }
+        refreshAfterMutation()
+        _events.emit(
+            FilesEvent.ShowMessage(
+                type = FilesEvent.ShowMessage.MessageType.FILE_RENAMED,
+                count = 1,
+                secondaryCount = result.updatedShareCount.toInt(),
+            )
+        )
+    }
+
+    private fun isValidFileName(name: String): Boolean =
+        name.isNotEmpty() &&
+            name != "." &&
+            name != ".." &&
+            !name.contains('/') &&
+            !name.contains('\\') &&
+            !name.contains('\u0000')
+
+    fun openDeleteDialog(items: List<FileItem>) {
+        val state = _uiState.value
+        val targets = items.filter { state.canDeleteItem(it) }
+        if (targets.isEmpty()) return
+
+        deletePreviewJob?.cancel()
+        _uiState.update {
+            it.copy(
+                deleteDialog = DeleteDialogState(
+                    items = targets,
+                    isLoadingPreview = true,
+                )
+            )
+        }
+
+        val previewUseCase = previewDeleteFilesUseCase ?: run {
+            _uiState.update { s ->
+                s.copy(deleteDialog = s.deleteDialog?.copy(isLoadingPreview = false))
+            }
+            return
+        }
+
+        deletePreviewJob = viewModelScope.launch {
+            previewUseCase(targets.map { it.path })
+                .onSuccess { preview ->
+                    _uiState.update { s ->
+                        s.copy(
+                            deleteDialog = s.deleteDialog?.copy(
+                                isLoadingPreview = false,
+                                affectedShareCount = preview.affectedShareCount,
+                                error = null,
+                            )
+                        )
+                    }
+                }
+                .onError { err ->
+                    _uiState.update { s ->
+                        s.copy(
+                            deleteDialog = s.deleteDialog?.copy(
+                                isLoadingPreview = false,
+                                error = err.toFilesUiError(),
+                            )
+                        )
+                    }
+                }
+        }
+    }
+
+    fun dismissDeleteDialog() {
+        deletePreviewJob?.cancel()
+        _uiState.update { it.copy(deleteDialog = null) }
+    }
+
+    fun confirmDelete() {
+        val useCase = deleteFilesUseCase ?: return
+        val dialog = _uiState.value.deleteDialog ?: return
+        if (dialog.isDeleting) return
+
+        _uiState.update { s ->
+            s.copy(deleteDialog = s.deleteDialog?.copy(isDeleting = true, error = null))
+        }
+
+        val deletedPaths = dialog.items.map { it.path }
+        viewModelScope.launch {
+            useCase(deletedPaths)
+                .onSuccess { result ->
+                    _uiState.update { state ->
+                        val inspectedPath = state.selectedItem?.path
+                        val inspectedDeleted = inspectedPath != null && deletedPaths.any { deleted ->
+                            inspectedPath == deleted || inspectedPath.startsWith("$deleted/")
+                        }
+                        state.copy(
+                            deleteDialog = null,
+                            isSelectionMode = false,
+                            selectedPaths = emptySet(),
+                            selectedItem = if (inspectedDeleted) null else state.selectedItem,
+                            selectedItemShares = if (inspectedDeleted) emptyList() else state.selectedItemShares,
+                            lastCreatedShare = if (inspectedDeleted) null else state.lastCreatedShare,
+                        )
+                    }
+                    refreshAfterMutation()
+                    val count = result.deletedCount.toInt().takeIf { it > 0 } ?: deletedPaths.size
+                    _events.emit(
+                        FilesEvent.ShowMessage(
+                            type = FilesEvent.ShowMessage.MessageType.FILES_DELETED,
+                            count = count,
+                            secondaryCount = result.revokedShareCount.toInt(),
+                        )
+                    )
+                }
+                .onError { err ->
+                    _uiState.update { s ->
+                        s.copy(
+                            deleteDialog = s.deleteDialog?.copy(
+                                isDeleting = false,
+                                error = err.toFilesUiError(),
+                            )
+                        )
+                    }
+                }
+        }
+    }
+
+    fun openCopyPicker(items: List<FileItem>) {
+        val state = _uiState.value
+        if (!state.hasWritableRoot || items.isEmpty()) return
+        openDestinationPicker(mode = TransferMode.COPY, paths = items.map { it.path })
+    }
+
+    fun openMovePicker(items: List<FileItem>) {
+        val state = _uiState.value
+        val movable = items.filter { state.canMoveItem(it) }
+        if (movable.isEmpty()) return
+        openDestinationPicker(mode = TransferMode.MOVE, paths = movable.map { it.path })
+    }
+
+    private fun openDestinationPicker(mode: TransferMode, paths: List<String>) {
+        val state = _uiState.value
+        val initialPath = if (state.isSearchActive) "" else state.currentPath
+        _uiState.update {
+            it.copy(
+                destinationPicker = DestinationPickerState(
+                    mode = mode,
+                    sourcePaths = paths,
+                    currentPath = initialPath,
+                    isLoading = true,
+                )
+            )
+        }
+        navigateDestinationPicker(initialPath)
+    }
+
+    fun navigateDestinationPicker(path: String) {
+        val normalized = path.trim().trim('/')
+        destinationPickerBrowseJob?.cancel()
+        _uiState.update { state ->
+            state.copy(
+                destinationPicker = state.destinationPicker?.copy(
+                    isLoading = true,
+                    error = null,
+                )
+            )
+        }
+        destinationPickerBrowseJob = viewModelScope.launch {
+            browseDirectoryUseCase(
+                path = normalized,
+                sortBy = SortOption.NAME,
+                sortOrder = SortDirection.ASC,
+                showHidden = _uiState.value.showHidden,
+            ).onSuccess { content ->
+                _uiState.update { state ->
+                    state.copy(
+                        destinationPicker = state.destinationPicker?.copy(
+                            currentPath = content.currentPath,
+                            parentPath = content.parentPath,
+                            breadcrumbs = content.breadcrumbs,
+                            directories = content.entries.filter { it.isDirectory },
+                            isCurrentDirWritable = content.isWritable,
+                            isLoading = false,
+                            error = null,
+                        )
+                    )
+                }
+            }.onError { err ->
+                _uiState.update { state ->
+                    state.copy(
+                        destinationPicker = state.destinationPicker?.copy(
+                            isLoading = false,
+                            error = err.toFilesUiError(),
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun navigateDestinationPickerUp() {
+        val picker = _uiState.value.destinationPicker ?: return
+        val parent = resolveParentPath(
+            currentPath = picker.currentPath,
+            parentPath = picker.parentPath,
+            breadcrumbs = picker.breadcrumbs,
+        ) ?: return
+        navigateDestinationPicker(parent)
+    }
+
+    fun dismissDestinationPicker() {
+        destinationPickerBrowseJob?.cancel()
+        _uiState.update { it.copy(destinationPicker = null) }
+    }
+
+    fun confirmDestinationPicker() {
+        val picker = _uiState.value.destinationPicker ?: return
+        if (picker.isSubmitting || !picker.isCurrentDirWritable) return
+
+        _uiState.update { state ->
+            state.copy(
+                destinationPicker = state.destinationPicker?.copy(
+                    isSubmitting = true,
+                    error = null,
+                )
+            )
+        }
+
+        when (picker.mode) {
+            TransferMode.COPY -> executeCopy(
+                paths = picker.sourcePaths,
+                destinationDir = picker.currentPath,
+                overwrite = false,
+            )
+            TransferMode.MOVE -> executeMove(
+                paths = picker.sourcePaths,
+                destinationDir = picker.currentPath,
+                overwrite = false,
+            )
+        }
+    }
+
+    private fun executeCopy(
+        paths: List<String>,
+        destinationDir: String,
+        overwrite: Boolean,
+    ) {
+        val useCase = copyFilesUseCase ?: return
+        viewModelScope.launch {
+            useCase(paths = paths, destinationDir = destinationDir, overwrite = overwrite)
+                .onSuccess { copied ->
+                    _uiState.update {
+                        it.copy(
+                            destinationPicker = null,
+                            overwriteConfirm = null,
+                            isSelectionMode = false,
+                            selectedPaths = emptySet(),
+                        )
+                    }
+                    refreshAfterMutation()
+                    val count = copied.size.takeIf { it > 0 } ?: paths.size
+                    _events.emit(
+                        FilesEvent.ShowMessage(
+                            type = FilesEvent.ShowMessage.MessageType.FILES_COPIED,
+                            count = count,
+                            secondaryCount = 0,
+                        )
+                    )
+                }
+                .onError { err ->
+                    handleTransferError(
+                        err = err,
+                        overwrite = overwrite,
+                        conflictAction = PendingOverwriteAction.Copy(paths, destinationDir),
+                    )
+                }
+        }
+    }
+
+    private fun executeMove(
+        paths: List<String>,
+        destinationDir: String,
+        overwrite: Boolean,
+    ) {
+        val useCase = moveFilesUseCase ?: return
+        viewModelScope.launch {
+            useCase(paths = paths, destinationDir = destinationDir, overwrite = overwrite)
+                .onSuccess { moveResult ->
+                    _uiState.update { state ->
+                        val inspectedPath = state.selectedItem?.path
+                        val inspectedMoved = inspectedPath != null && paths.any { moved ->
+                            inspectedPath == moved || inspectedPath.startsWith("$moved/")
+                        }
+                        state.copy(
+                            destinationPicker = null,
+                            overwriteConfirm = null,
+                            isSelectionMode = false,
+                            selectedPaths = emptySet(),
+                            selectedItem = if (inspectedMoved) null else state.selectedItem,
+                            selectedItemShares = if (inspectedMoved) emptyList() else state.selectedItemShares,
+                            lastCreatedShare = if (inspectedMoved) null else state.lastCreatedShare,
+                        )
+                    }
+                    refreshAfterMutation()
+                    val count = moveResult.entries.size.takeIf { it > 0 } ?: paths.size
+                    _events.emit(
+                        FilesEvent.ShowMessage(
+                            type = FilesEvent.ShowMessage.MessageType.FILES_MOVED,
+                            count = count,
+                            secondaryCount = moveResult.updatedShareCount.toInt(),
+                        )
+                    )
+                }
+                .onError { err ->
+                    handleTransferError(
+                        err = err,
+                        overwrite = overwrite,
+                        conflictAction = PendingOverwriteAction.Move(paths, destinationDir),
+                    )
+                }
+        }
+    }
+
+    private fun handleTransferError(
+        err: AppError,
+        overwrite: Boolean,
+        conflictAction: PendingOverwriteAction,
+    ) {
+        if (!overwrite && err is AppError.AlreadyExists) {
+            _uiState.update { state ->
+                state.copy(
+                    destinationPicker = state.destinationPicker?.copy(isSubmitting = false, error = null),
+                    overwriteConfirm = OverwriteConfirmState(action = conflictAction),
+                )
+            }
+        } else if (overwrite) {
+            _uiState.update { state ->
+                state.copy(
+                    overwriteConfirm = state.overwriteConfirm?.copy(
+                        isSubmitting = false,
+                        error = err.toFilesUiError(),
+                    )
+                )
+            }
+        } else {
+            _uiState.update { state ->
+                state.copy(
+                    destinationPicker = state.destinationPicker?.copy(
+                        isSubmitting = false,
+                        error = err.toFilesUiError(),
+                    )
+                )
+            }
+        }
+    }
+
+    fun dismissOverwriteConfirm() {
+        _uiState.update { it.copy(overwriteConfirm = null) }
+    }
+
+    fun confirmOverwrite() {
+        val confirm = _uiState.value.overwriteConfirm ?: return
+        if (confirm.isSubmitting) return
+
+        _uiState.update { state ->
+            state.copy(
+                overwriteConfirm = state.overwriteConfirm?.copy(isSubmitting = true, error = null)
+            )
+        }
+
+        when (val action = confirm.action) {
+            is PendingOverwriteAction.Rename -> {
+                val useCase = renameFileUseCase ?: return
+                viewModelScope.launch {
+                    useCase(path = action.path, newName = action.newName, overwrite = true)
+                        .onSuccess { result ->
+                            onRenameSucceeded(oldPath = action.path, result = result)
+                        }
+                        .onError { err ->
+                            _uiState.update { state ->
+                                state.copy(
+                                    overwriteConfirm = state.overwriteConfirm?.copy(
+                                        isSubmitting = false,
+                                        error = err.toFilesUiError(),
+                                    )
+                                )
+                            }
+                        }
+                }
+            }
+            is PendingOverwriteAction.Copy -> executeCopy(
+                paths = action.paths,
+                destinationDir = action.destinationDir,
+                overwrite = true,
+            )
+            is PendingOverwriteAction.Move -> executeMove(
+                paths = action.paths,
+                destinationDir = action.destinationDir,
+                overwrite = true,
+            )
         }
     }
 
@@ -651,98 +1274,6 @@ class FilesViewModel(
 
     fun dismissQrModal() {
         _uiState.update { it.copy(qrSvgForModal = null, qrShareTitle = null) }
-    }
-
-    fun openRootsDialog() {
-        _uiState.update {
-            it.copy(
-                isRootsDialogOpen = true,
-                isLoadingRoots = true,
-                rootsError = null,
-            )
-        }
-        viewModelScope.launch {
-            val useCase = getRootFoldersUseCase
-            if (useCase == null) {
-                _uiState.update { it.copy(isLoadingRoots = false) }
-                return@launch
-            }
-            useCase()
-                .onSuccess {
-                    _uiState.update { it.copy(isLoadingRoots = false, rootsError = null) }
-                }
-                .onError { err ->
-                    _uiState.update {
-                        it.copy(isLoadingRoots = false, rootsError = err.toFilesUiError())
-                    }
-                }
-        }
-    }
-
-    fun dismissRootsDialog() {
-        _uiState.update {
-            it.copy(
-                isRootsDialogOpen = false,
-                rootsError = null,
-                newRootPath = "",
-                newRootName = "",
-            )
-        }
-    }
-
-    fun onNewRootPathChanged(value: String) {
-        _uiState.update { it.copy(newRootPath = value, rootsError = null) }
-    }
-
-    fun onNewRootNameChanged(value: String) {
-        _uiState.update { it.copy(newRootName = value, rootsError = null) }
-    }
-
-    fun addRootFolder() {
-        val addUseCase = addRootFolderUseCase ?: return
-        val state = _uiState.value
-        if (state.isSubmittingRoot) return
-        _uiState.update { it.copy(isSubmittingRoot = true, rootsError = null) }
-        viewModelScope.launch {
-            addUseCase(
-                name = state.newRootName.trim().takeIf { it.isNotEmpty() },
-                path = state.newRootPath,
-            ).onSuccess {
-                _uiState.update {
-                    it.copy(
-                        isSubmittingRoot = false,
-                        newRootPath = "",
-                        newRootName = "",
-                        rootsError = null,
-                    )
-                }
-                _events.emit(FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.ROOT_ADDED))
-                loadDirectory(path = "")
-            }.onError { err ->
-                _uiState.update {
-                    it.copy(isSubmittingRoot = false, rootsError = err.toFilesUiError())
-                }
-            }
-        }
-    }
-
-    fun deleteRootFolder(id: String) {
-        val deleteUseCase = deleteRootFolderUseCase ?: return
-        if (_uiState.value.isSubmittingRoot) return
-        _uiState.update { it.copy(isSubmittingRoot = true, rootsError = null) }
-        viewModelScope.launch {
-            deleteUseCase(id)
-                .onSuccess {
-                    _uiState.update { it.copy(isSubmittingRoot = false, rootsError = null) }
-                    _events.emit(FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.ROOT_DELETED))
-                    loadDirectory(path = "")
-                }
-                .onError { err ->
-                    _uiState.update {
-                        it.copy(isSubmittingRoot = false, rootsError = err.toFilesUiError())
-                    }
-                }
-        }
     }
 
     fun downloadDirect(item: FileItem) {
