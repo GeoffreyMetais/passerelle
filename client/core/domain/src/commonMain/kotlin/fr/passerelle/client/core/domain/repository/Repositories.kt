@@ -77,3 +77,17 @@ interface ShareRepository {
 
     suspend fun getShareQrSvg(id: String): Resource<String>
 }
+
+interface RootFolderRepository {
+    fun observeRoots(): StateFlow<List<fr.passerelle.client.core.domain.model.RootFolder>>
+
+    suspend fun getRoots(): Resource<List<fr.passerelle.client.core.domain.model.RootFolder>>
+
+    suspend fun addRoot(
+        name: String? = null,
+        path: String,
+    ): Resource<fr.passerelle.client.core.domain.model.RootFolder>
+
+    suspend fun deleteRoot(id: String): Resource<Unit>
+}
+

@@ -34,6 +34,9 @@ val coreDataModule = module {
     single<AuthRepository> { AuthRepositoryImpl(get(), get(), get(), localCache = get()) }
     single<FileRepository> { FileRepositoryImpl(get(), get(), localCache = get(), sessionStore = get()) }
     single<ShareRepository> { ShareRepositoryImpl(get(), get()) }
+    single<fr.passerelle.client.core.domain.repository.RootFolderRepository> {
+        fr.passerelle.client.core.data.repository.RootFolderRepositoryImpl(get(), get(), localCache = get())
+    }
 
     factory { LoginUseCase(get()) }
     factory { LogoutUseCase(get()) }
@@ -48,4 +51,8 @@ val coreDataModule = module {
     factory { UpdateShareUseCase(get()) }
     factory { DeleteShareUseCase(get()) }
     factory { GetShareQrSvgUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.ObserveRootFoldersUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.GetRootFoldersUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.AddRootFolderUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.DeleteRootFolderUseCase(get()) }
 }

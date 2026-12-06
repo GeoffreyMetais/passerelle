@@ -79,3 +79,12 @@ data class UpdateShareParams(
     val newPassword: String? = null,
     val clearPassword: Boolean = false,
 )
+
+data class RootFolder(
+    val id: String?,
+    val name: String,
+    val path: String,
+    val isStatic: Boolean,
+    val createdAt: Instant? = null,
+)
+

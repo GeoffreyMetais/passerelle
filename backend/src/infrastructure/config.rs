@@ -1,13 +1,20 @@
 use crate::domain::errors::DomainError;
+use crate::domain::value_objects::RootName;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
 pub const DEFAULT_MAX_ZIP_SIZE_BYTES: u64 = 10_737_418_240; // 10 GiB
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataDirConfig {
+    pub name: Option<String>,
+    pub path: PathBuf,
+}
+
 #[derive(Debug, Clone)]
 pub struct Config {
     pub bind_addr: SocketAddr,
-    pub data_dir: PathBuf,
+    pub data_dirs: Vec<DataDirConfig>,
     pub state_dir: PathBuf,
     pub admin_username: String,
     pub admin_password: String,
@@ -16,6 +23,41 @@ pub struct Config {
     pub base_path: String,
     pub allowed_origins: Vec<String>,
     pub max_zip_size_bytes: u64,
+}
+
+pub fn parse_data_dirs(raw: &str) -> Result<Vec<DataDirConfig>, DomainError> {
+    let mut entries = Vec::new();
+    for item in raw.split(',') {
+        let trimmed = item.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        let (name, path_str) = match trimmed.split_once('=') {
+            Some((alias_raw, path_raw)) => {
+                let alias = RootName::parse(alias_raw)?;
+                let p = path_raw.trim();
+                if p.is_empty() {
+                    return Err(DomainError::ValidationError(format!(
+                        "Empty path in DATA_DIRS entry '{trimmed}'."
+                    )));
+                }
+                (Some(alias.as_str().to_string()), p)
+            }
+            None => (None, trimmed),
+        };
+        entries.push(DataDirConfig {
+            name,
+            path: PathBuf::from(path_str),
+        });
+    }
+
+    if entries.is_empty() {
+        return Err(DomainError::ValidationError(
+            "DATA_DIRS must contain at least one directory.".to_string(),
+        ));
+    }
+
+    Ok(entries)
 }
 
 pub fn normalize_base_path(raw: &str) -> String {
@@ -65,8 +107,19 @@ impl Config {
             DomainError::ValidationError(format!("Invalid BIND_ADDR '{bind_raw}': {e}"))
         })?;
 
-        let data_dir =
-            PathBuf::from(std::env::var("DATA_DIR").unwrap_or_else(|_| "/data".to_string()));
+        let data_dirs = match std::env::var("DATA_DIRS") {
+            Ok(raw) if !raw.trim().is_empty() => parse_data_dirs(&raw)?,
+            _ => {
+                let single = PathBuf::from(
+                    std::env::var("DATA_DIR").unwrap_or_else(|_| "/data".to_string()),
+                );
+                vec![DataDirConfig {
+                    name: None,
+                    path: single,
+                }]
+            }
+        };
+
         let state_dir = PathBuf::from(
             std::env::var("STATE_DIR").unwrap_or_else(|_| "/var/lib/passerelle".to_string()),
         );
@@ -119,7 +172,7 @@ impl Config {
 
         Ok(Self {
             bind_addr,
-            data_dir,
+            data_dirs,
             state_dir,
             admin_username,
             admin_password,

@@ -37,6 +37,7 @@ import fr.passerelle.client.core.designsystem.component.PasserelleSearchBar
 import fr.passerelle.client.core.designsystem.component.PasserelleToolbarButton
 import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
+import fr.passerelle.client.core.designsystem.resources.action_manage_roots
 import fr.passerelle.client.core.designsystem.resources.action_refresh
 import fr.passerelle.client.core.designsystem.resources.files_clear_search
 import fr.passerelle.client.core.designsystem.resources.files_item_count
@@ -70,6 +71,7 @@ internal fun FilesHeaderToolbar(
     onToggleViewMode: () -> Unit,
     onToggleShowHidden: () -> Unit,
     onRefresh: () -> Unit,
+    onManageRoots: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -103,6 +105,12 @@ internal fun FilesHeaderToolbar(
                         modifier = Modifier
                             .weight(1f)
                             .focusRequester(searchFocusRequester),
+                    )
+
+                    PasserelleToolbarButton(
+                        tooltipText = stringResource(Res.string.action_manage_roots),
+                        icon = PasserelleIcons.Folder,
+                        onClick = onManageRoots,
                     )
 
                     PasserelleToolbarButton(

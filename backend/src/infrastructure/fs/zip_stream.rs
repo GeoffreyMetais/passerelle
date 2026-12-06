@@ -40,7 +40,7 @@ fn walk_zip_entries(
                 return true;
             }
             let name = e.file_name().to_string_lossy();
-            !is_hidden_name(&name) && guard.is_within_root(e.path())
+            !is_hidden_name(&name) && guard.is_within_same_root(dir, e.path())
         })
     {
         let entry = entry.map_err(|e| {

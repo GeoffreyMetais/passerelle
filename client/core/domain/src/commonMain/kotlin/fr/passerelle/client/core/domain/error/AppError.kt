@@ -9,6 +9,7 @@ sealed class AppError {
     data object SlugAlreadyExists : AppError()
     data object ReservedSlug : AppError()
     data object InvalidSlugFormat : AppError()
+    data object RootAlreadyExists : AppError()
     data object PayloadTooLarge : AppError()
     data object ShareExpired : AppError()
     data object ShareRevoked : AppError()

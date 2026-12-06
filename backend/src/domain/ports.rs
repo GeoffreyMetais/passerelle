@@ -119,3 +119,19 @@ pub trait ThumbnailPort: Send + Sync {
         path: &RelativeFilePath,
     ) -> Result<ThumbnailPayload, DomainError>;
 }
+
+#[async_trait]
+pub trait RootFolderRepository: Send + Sync {
+    async fn list(&self) -> Result<Vec<crate::domain::entities::RootFolder>, DomainError>;
+    async fn create(&self, root: &crate::domain::entities::RootFolder) -> Result<(), DomainError>;
+    async fn delete(&self, id: Uuid) -> Result<bool, DomainError>;
+}
+
+pub trait RootRegistryPort: Send + Sync {
+    fn canonicalize_directory(&self, raw_path: &str) -> Result<String, DomainError>;
+    fn list_all_roots(&self) -> Vec<crate::domain::entities::RootFolder>;
+    fn set_dynamic_roots(
+        &self,
+        roots: Vec<crate::domain::entities::RootFolder>,
+    ) -> Result<(), DomainError>;
+}

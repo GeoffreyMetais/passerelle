@@ -46,6 +46,10 @@ class FilesViewModel(
     private val platformActions: PlatformActions,
     private val getCachedRootDirectoryUseCase: GetCachedRootDirectoryUseCase? = null,
     private val getCachedDirectoryUseCase: GetCachedDirectoryUseCase? = null,
+    private val observeRootFoldersUseCase: fr.passerelle.client.core.domain.usecase.ObserveRootFoldersUseCase? = null,
+    private val getRootFoldersUseCase: fr.passerelle.client.core.domain.usecase.GetRootFoldersUseCase? = null,
+    private val addRootFolderUseCase: fr.passerelle.client.core.domain.usecase.AddRootFolderUseCase? = null,
+    private val deleteRootFolderUseCase: fr.passerelle.client.core.domain.usecase.DeleteRootFolderUseCase? = null,
     initialPath: String = "",
 ) : ViewModel() {
 
@@ -63,6 +67,13 @@ class FilesViewModel(
     private var thumbnailPrefetchJob: Job? = null
 
     init {
+        observeRootFoldersUseCase?.let { observeRoots ->
+            viewModelScope.launch {
+                observeRoots().collect { roots ->
+                    _uiState.update { it.copy(rootFolders = roots) }
+                }
+            }
+        }
         viewModelScope.launch {
             observeSharesUseCase()
                 .drop(1)
@@ -205,6 +216,10 @@ class FilesViewModel(
 
     fun dismissLocalBackOverlay(): Boolean {
         val state = _uiState.value
+        if (state.isRootsDialogOpen) {
+            dismissRootsDialog()
+            return true
+        }
         if (state.qrSvgForModal != null) {
             dismissQrModal()
             return true
@@ -524,6 +539,98 @@ class FilesViewModel(
 
     fun dismissQrModal() {
         _uiState.update { it.copy(qrSvgForModal = null, qrShareTitle = null) }
+    }
+
+    fun openRootsDialog() {
+        _uiState.update {
+            it.copy(
+                isRootsDialogOpen = true,
+                isLoadingRoots = true,
+                rootsError = null,
+            )
+        }
+        viewModelScope.launch {
+            val useCase = getRootFoldersUseCase
+            if (useCase == null) {
+                _uiState.update { it.copy(isLoadingRoots = false) }
+                return@launch
+            }
+            useCase()
+                .onSuccess {
+                    _uiState.update { it.copy(isLoadingRoots = false, rootsError = null) }
+                }
+                .onError { err ->
+                    _uiState.update {
+                        it.copy(isLoadingRoots = false, rootsError = err.toFilesUiError())
+                    }
+                }
+        }
+    }
+
+    fun dismissRootsDialog() {
+        _uiState.update {
+            it.copy(
+                isRootsDialogOpen = false,
+                rootsError = null,
+                newRootPath = "",
+                newRootName = "",
+            )
+        }
+    }
+
+    fun onNewRootPathChanged(value: String) {
+        _uiState.update { it.copy(newRootPath = value, rootsError = null) }
+    }
+
+    fun onNewRootNameChanged(value: String) {
+        _uiState.update { it.copy(newRootName = value, rootsError = null) }
+    }
+
+    fun addRootFolder() {
+        val addUseCase = addRootFolderUseCase ?: return
+        val state = _uiState.value
+        if (state.isSubmittingRoot) return
+        _uiState.update { it.copy(isSubmittingRoot = true, rootsError = null) }
+        viewModelScope.launch {
+            addUseCase(
+                name = state.newRootName.trim().takeIf { it.isNotEmpty() },
+                path = state.newRootPath,
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isSubmittingRoot = false,
+                        newRootPath = "",
+                        newRootName = "",
+                        rootsError = null,
+                    )
+                }
+                _events.emit(FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.ROOT_ADDED))
+                loadDirectory(path = "")
+            }.onError { err ->
+                _uiState.update {
+                    it.copy(isSubmittingRoot = false, rootsError = err.toFilesUiError())
+                }
+            }
+        }
+    }
+
+    fun deleteRootFolder(id: String) {
+        val deleteUseCase = deleteRootFolderUseCase ?: return
+        if (_uiState.value.isSubmittingRoot) return
+        _uiState.update { it.copy(isSubmittingRoot = true, rootsError = null) }
+        viewModelScope.launch {
+            deleteUseCase(id)
+                .onSuccess {
+                    _uiState.update { it.copy(isSubmittingRoot = false, rootsError = null) }
+                    _events.emit(FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.ROOT_DELETED))
+                    loadDirectory(path = "")
+                }
+                .onError { err ->
+                    _uiState.update {
+                        it.copy(isSubmittingRoot = false, rootsError = err.toFilesUiError())
+                    }
+                }
+        }
     }
 
     fun downloadDirect(item: FileItem) {

@@ -81,3 +81,14 @@ internal fun UpdateShareParams.toDto(): UpdateShareRequestDto = UpdateShareReque
     newPassword = newPassword,
     clearPassword = clearPassword,
 )
+
+internal fun fr.passerelle.client.core.data.remote.dto.RootFolderDto.toDomain():
+    fr.passerelle.client.core.domain.model.RootFolder =
+    fr.passerelle.client.core.domain.model.RootFolder(
+        id = id,
+        name = name,
+        path = path,
+        isStatic = isStatic,
+        createdAt = createdAt?.let(Instant::parse),
+    )
+

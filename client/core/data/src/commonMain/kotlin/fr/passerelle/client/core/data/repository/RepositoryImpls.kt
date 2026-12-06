@@ -367,3 +367,62 @@ internal class ShareRepositoryImpl(
         }
     }
 }
+
+internal class RootFolderRepositoryImpl(
+    private val httpClient: HttpClient,
+    private val serverUrlProvider: ServerUrlProvider,
+    private val localCache: LocalKeyValueStore? = null,
+) : fr.passerelle.client.core.domain.repository.RootFolderRepository {
+
+    private val _roots = MutableStateFlow<List<fr.passerelle.client.core.domain.model.RootFolder>>(emptyList())
+
+    override fun observeRoots(): StateFlow<List<fr.passerelle.client.core.domain.model.RootFolder>> =
+        _roots.asStateFlow()
+
+    override suspend fun getRoots(): Resource<List<fr.passerelle.client.core.domain.model.RootFolder>> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.get("$baseUrl/api/v1/roots")
+                .body<fr.passerelle.client.core.data.remote.dto.RootFoldersResponseDto>()
+                .roots
+                .map { it.toDomain() }
+        }.onSuccess { roots ->
+            _roots.value = roots
+        }
+    }
+
+    override suspend fun addRoot(
+        name: String?,
+        path: String,
+    ): Resource<fr.passerelle.client.core.domain.model.RootFolder> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.post("$baseUrl/api/v1/roots") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    fr.passerelle.client.core.data.remote.dto.CreateRootFolderRequestDto(
+                        name = name,
+                        path = path,
+                    )
+                )
+            }.body<fr.passerelle.client.core.data.remote.dto.RootFolderDto>().toDomain()
+        }.onSuccess { created ->
+            localCache?.remove(ROOT_DIRECTORY_CACHE_KEY)
+            _roots.update { current ->
+                current.filterNot { it.id != null && it.id == created.id } + created
+            }
+        }
+    }
+
+    override suspend fun deleteRoot(id: String): Resource<Unit> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.delete("$baseUrl/api/v1/roots/$id")
+            Unit
+        }.onSuccess {
+            localCache?.remove(ROOT_DIRECTORY_CACHE_KEY)
+            _roots.update { current -> current.filterNot { it.id == id } }
+        }
+    }
+}
+

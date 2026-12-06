@@ -47,3 +47,20 @@ fn normalize_origin_strips_path_and_trailing_slashes() {
         "http://localhost:3000"
     );
 }
+
+#[test]
+fn parse_data_dirs_supports_aliases_plain_paths_and_validation() {
+    let parsed = parse_data_dirs("Photos=/mnt/nas/photos, /mnt/nas/videos , Docs=/srv/docs/")
+        .expect("should parse valid DATA_DIRS");
+    assert_eq!(parsed.len(), 3);
+    assert_eq!(parsed[0].name.as_deref(), Some("Photos"));
+    assert_eq!(parsed[0].path, PathBuf::from("/mnt/nas/photos"));
+    assert_eq!(parsed[1].name, None);
+    assert_eq!(parsed[1].path, PathBuf::from("/mnt/nas/videos"));
+    assert_eq!(parsed[2].name.as_deref(), Some("Docs"));
+    assert_eq!(parsed[2].path, PathBuf::from("/srv/docs/"));
+
+    assert!(parse_data_dirs("   ,  ").is_err());
+    assert!(parse_data_dirs("Bad/Name=/tmp").is_err());
+    assert!(parse_data_dirs("EmptyPath=").is_err());
+}

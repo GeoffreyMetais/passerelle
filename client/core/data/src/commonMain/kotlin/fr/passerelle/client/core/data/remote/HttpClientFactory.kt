@@ -248,6 +248,8 @@ internal fun mapApiError(status: HttpStatusCode, dto: ApiErrorDto?): AppError {
             "NOT_FOUND" -> return AppError.NotFound
             "SLUG_ALREADY_EXISTS" -> return AppError.SlugAlreadyExists
             "RESERVED_SLUG" -> return AppError.ReservedSlug
+            "ROOT_ALREADY_EXISTS" -> return AppError.RootAlreadyExists
+            "VALIDATION_ERROR" -> return AppError.ValidationError("server", dto.message)
             "PAYLOAD_TOO_LARGE" -> return AppError.PayloadTooLarge
             "SHARE_EXPIRED" -> return AppError.ShareExpired
             "SHARE_REVOKED" -> return AppError.ShareRevoked

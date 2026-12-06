@@ -1,5 +1,6 @@
 use crate::application::auth_use_cases::AuthUseCases;
 use crate::application::file_use_cases::FileUseCases;
+use crate::application::root_use_cases::RootUseCases;
 use crate::application::share_use_cases::ShareUseCases;
 use crate::domain::errors::DomainError;
 use crate::infrastructure::fs::PathGuard;
@@ -17,6 +18,7 @@ pub struct AppState {
     pub auth: AuthUseCases,
     pub files: FileUseCases,
     pub shares: ShareUseCases,
+    pub roots: RootUseCases,
     pub path_guard: PathGuard,
     pub public_base_url: String,
     pub public_path_prefix: String,

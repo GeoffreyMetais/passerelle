@@ -191,3 +191,48 @@ class FakeShareRepository : ShareRepository {
     override suspend fun getShareQrSvg(id: String): Resource<String> =
         Resource.Success("<svg viewBox=\"0 0 21 21\"><rect x=\"0\" y=\"0\" width=\"1\" height=\"1\"/></svg>")
 }
+
+class FakeRootFolderRepository(
+    initialRoots: List<fr.passerelle.client.core.domain.model.RootFolder> = emptyList(),
+) : fr.passerelle.client.core.domain.repository.RootFolderRepository {
+    private val roots = initialRoots.toMutableList()
+    private val rootsFlow = MutableStateFlow(roots.toList())
+    private var nextId = 1
+
+    override fun observeRoots(): StateFlow<List<fr.passerelle.client.core.domain.model.RootFolder>> =
+        rootsFlow
+
+    override suspend fun getRoots(): Resource<List<fr.passerelle.client.core.domain.model.RootFolder>> {
+        rootsFlow.value = roots.toList()
+        return Resource.Success(roots.toList())
+    }
+
+    override suspend fun addRoot(
+        name: String?,
+        path: String,
+    ): Resource<fr.passerelle.client.core.domain.model.RootFolder> {
+        val resolvedName = name ?: path.trimEnd('/').substringAfterLast('/').ifEmpty { "root" }
+        if (roots.any { it.name.equals(resolvedName, ignoreCase = true) || it.path == path }) {
+            return Resource.Error(AppError.RootAlreadyExists)
+        }
+        val created = fr.passerelle.client.core.domain.model.RootFolder(
+            id = "root-${nextId++}",
+            name = resolvedName,
+            path = path,
+            isStatic = false,
+            createdAt = Instant.parse("2026-11-27T09:30:00Z"),
+        )
+        roots.add(created)
+        rootsFlow.value = roots.toList()
+        return Resource.Success(created)
+    }
+
+    override suspend fun deleteRoot(id: String): Resource<Unit> {
+        val removed = roots.removeAll { it.id == id && !it.isStatic }
+        if (removed) {
+            rootsFlow.value = roots.toList()
+        }
+        return if (removed) Resource.Success(Unit) else Resource.Error(AppError.NotFound)
+    }
+}
+
