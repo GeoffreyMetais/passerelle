@@ -27,7 +27,7 @@ Any API error (`4xx` / `5xx`) returns:
   "message": "Identifiants administrateur invalides."
 }
 ```
-Standard codes: `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `TOKEN_EXPIRED`, `FORBIDDEN_PATH`, `NOT_FOUND`, `SLUG_ALREADY_EXISTS`, `RESERVED_SLUG`, `PAYLOAD_TOO_LARGE`, `SHARE_EXPIRED`, `SHARE_REVOKED`, `QUOTA_EXCEEDED`, `INVALID_PASSWORD`, `RATE_LIMITED`, `INTERNAL_ERROR`.
+Standard codes: `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `TOKEN_EXPIRED`, `FORBIDDEN_PATH`, `NOT_FOUND`, `SLUG_ALREADY_EXISTS`, `RESERVED_SLUG`, `ROOT_ALREADY_EXISTS`, `PAYLOAD_TOO_LARGE`, `SHARE_EXPIRED`, `SHARE_REVOKED`, `QUOTA_EXCEEDED`, `INVALID_PASSWORD`, `RATE_LIMITED`, `INTERNAL_ERROR`.
 
 > Note: `message` is the literal human-readable string returned by the server (currently in French); only `code` is part of the machine-readable contract.
 
@@ -253,7 +253,55 @@ Request (optional fields for partial update):
 
 ---
 
-## 6. Public Recipient Routes (`https://s.domaine.fr`)
+## 6. Admin Root Folders Management (`Authorization: Bearer <accessToken>`)
+
+Passerelle supports configuring one or more accessible root directories via environment variables (`DATA_DIR` for a single legacy root, or `DATA_DIRS` as a comma-separated list with optional `Alias=/path` syntax) as well as dynamically via this API (persisted in SQLite).
+
+- When **1** root directory is configured, `GET /api/v1/files?path=` lists its contents directly (100% backward compatible).
+- When **2 or more** root directories are configured, `GET /api/v1/files?path=` exposes a **virtual root** (`Racine`) listing each configured folder as a top-level directory identified by its alias (or folder basename).
+
+### `RootFolderDto` JSON Model
+```json
+{
+  "id": "01936d8a-7c10-7000-8000-000000000001",
+  "name": "Videos",
+  "path": "/mnt/nas/videos",
+  "isStatic": false,
+  "createdAt": "2026-11-27T09:30:00Z"
+}
+```
+*(For static roots configured via `DATA_DIR` / `DATA_DIRS`, `id` is `null`, `isStatic` is `true`, and `createdAt` is `null`. Static roots cannot be deleted via the API.)*
+
+### `GET /api/v1/roots`
+`200 OK` response:
+```json
+{
+  "roots": [ /* RootFolderDto[] */ ]
+}
+```
+
+### `POST /api/v1/roots`
+Request:
+```json
+{
+  "name": "Videos",
+  "path": "/mnt/nas/videos"
+}
+```
+- `path` (required): directory path on the server filesystem (canonicalized and verified to exist as a readable directory).
+- `name` (optional): display alias (`1..=64` characters, no `/`, `\`, `\0`, not `.` or `..`). If `null` or blank, defaults to the directory's basename.
+- Returns `409 Conflict` (`ROOT_ALREADY_EXISTS`) if the name (case-insensitive) or canonical path already exists.
+- Returns `400 Bad Request` (`VALIDATION_ERROR`) if the path does not exist, is not a directory, or the name is invalid.
+- `201 Created` response: `RootFolderDto`.
+
+### `DELETE /api/v1/roots/{id}`
+Removes a dynamically added root folder by its UUID.
+- `204 No Content` on success.
+- `404 Not Found` if the ID does not match any dynamic root folder.
+
+---
+
+## 7. Public Recipient Routes (`https://s.domaine.fr`)
 
 1. **`GET /{slug}`**:
    - Renders lightweight Material 3 HTML/CSS (`< 20 KB`, automatic light/dark theme via `@media (prefers-color-scheme: dark)`), OpenGraph tags (`og:title`, `og:description`, `og:type`).

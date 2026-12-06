@@ -71,6 +71,8 @@ import fr.passerelle.client.core.designsystem.resources.files_empty_search
 import fr.passerelle.client.core.designsystem.resources.files_select_hint
 import fr.passerelle.client.core.designsystem.resources.shares_qr_title
 import fr.passerelle.client.core.designsystem.resources.snackbar_link_copied
+import fr.passerelle.client.core.designsystem.resources.snackbar_root_added
+import fr.passerelle.client.core.designsystem.resources.snackbar_root_deleted
 import fr.passerelle.client.core.designsystem.resources.snackbar_share_created
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.Breadcrumb
@@ -98,6 +100,8 @@ fun FilesRoute(
     val snackbarHostState = remember { SnackbarHostState() }
     val copiedMessage = stringResource(Res.string.snackbar_link_copied)
     val shareCreatedMessage = stringResource(Res.string.snackbar_share_created)
+    val rootAddedMessage = stringResource(Res.string.snackbar_root_added)
+    val rootDeletedMessage = stringResource(Res.string.snackbar_root_deleted)
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -106,6 +110,8 @@ fun FilesRoute(
                     val msg = when (event.type) {
                         FilesEvent.ShowMessage.MessageType.LINK_COPIED -> copiedMessage
                         FilesEvent.ShowMessage.MessageType.SHARE_CREATED -> shareCreatedMessage
+                        FilesEvent.ShowMessage.MessageType.ROOT_ADDED -> rootAddedMessage
+                        FilesEvent.ShowMessage.MessageType.ROOT_DELETED -> rootDeletedMessage
                     }
                     snackbarHostState.showSnackbar(msg)
                 }
@@ -155,6 +161,12 @@ fun FilesRoute(
         onOpenQr = viewModel::openQrModal,
         onDismissQr = viewModel::dismissQrModal,
         onDownloadDirect = viewModel::downloadDirect,
+        onOpenRootsDialog = viewModel::openRootsDialog,
+        onDismissRootsDialog = viewModel::dismissRootsDialog,
+        onNewRootPathChanged = viewModel::onNewRootPathChanged,
+        onNewRootNameChanged = viewModel::onNewRootNameChanged,
+        onAddRootFolder = viewModel::addRootFolder,
+        onDeleteRootFolder = viewModel::deleteRootFolder,
         modifier = modifier,
     )
 }
@@ -188,6 +200,12 @@ fun FilesScreenContent(
     onOpenQr: (ShareLink) -> Unit,
     onDismissQr: () -> Unit,
     onDownloadDirect: (FileItem) -> Unit,
+    onOpenRootsDialog: () -> Unit = {},
+    onDismissRootsDialog: () -> Unit = {},
+    onNewRootPathChanged: (String) -> Unit = {},
+    onNewRootNameChanged: (String) -> Unit = {},
+    onAddRootFolder: () -> Unit = {},
+    onDeleteRootFolder: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val searchFocusRequester = remember { FocusRequester() }
@@ -284,6 +302,7 @@ fun FilesScreenContent(
                         onToggleViewMode = onToggleViewMode,
                         onToggleShowHidden = onToggleShowHidden,
                         onRefresh = onRefresh,
+                        onManageRoots = onOpenRootsDialog,
                     )
 
                     if (uiState.isLoadingIndicatorVisible) {
@@ -492,6 +511,22 @@ fun FilesScreenContent(
                     Text(stringResource(Res.string.action_close))
                 }
             },
+        )
+    }
+
+    if (uiState.isRootsDialogOpen) {
+        ManageRootsDialog(
+            roots = uiState.rootFolders,
+            isLoading = uiState.isLoadingRoots,
+            isSubmitting = uiState.isSubmittingRoot,
+            newPath = uiState.newRootPath,
+            newName = uiState.newRootName,
+            error = uiState.rootsError,
+            onNewPathChanged = onNewRootPathChanged,
+            onNewNameChanged = onNewRootNameChanged,
+            onAddRoot = onAddRootFolder,
+            onDeleteRoot = onDeleteRootFolder,
+            onDismiss = onDismissRootsDialog,
         )
     }
 }

@@ -114,3 +114,24 @@ internal data class UpdateShareRequestDto(
     val newPassword: String? = null,
     val clearPassword: Boolean = false,
 )
+
+@Serializable
+internal data class RootFolderDto(
+    val id: String? = null,
+    val name: String,
+    val path: String,
+    val isStatic: Boolean,
+    val createdAt: String? = null,
+)
+
+@Serializable
+internal data class RootFoldersResponseDto(
+    val roots: List<RootFolderDto>,
+)
+
+@Serializable
+internal data class CreateRootFolderRequestDto(
+    val name: String? = null,
+    val path: String,
+)
+

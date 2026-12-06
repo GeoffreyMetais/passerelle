@@ -18,6 +18,10 @@ val filesModule = module {
             platformActions = get(),
             getCachedRootDirectoryUseCase = get(),
             getCachedDirectoryUseCase = get(),
+            observeRootFoldersUseCase = get(),
+            getRootFoldersUseCase = get(),
+            addRootFolderUseCase = get(),
+            deleteRootFolderUseCase = get(),
         )
     }
 }

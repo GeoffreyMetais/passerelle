@@ -27,6 +27,9 @@ pub enum DomainError {
     #[error("Invalid slug: must contain 3 to 64 alphanumeric characters, '-' or '_'.")]
     InvalidSlug,
 
+    #[error("A root folder with this name or path already exists.")]
+    RootAlreadyExists,
+
     #[error("Folder size exceeds the allowed limit for ZIP export.")]
     PayloadTooLarge,
 

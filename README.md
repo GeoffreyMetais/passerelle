@@ -71,6 +71,8 @@ Edit `deploy/.env` with your values. Example on a single domain (`partage.exempl
 API_PORT=8080
 WEB_PORT=3000
 HOST_DATA_DIR=/absolute/path/to/your/files
+# Optional: comma-separated list of multiple roots (supports Alias=/path syntax)
+# DATA_DIRS=Photos=/data,Videos=/data-videos
 
 APP_SCHEME=https
 APP_DOMAIN=partage.exemple.fr

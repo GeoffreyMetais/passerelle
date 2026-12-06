@@ -113,5 +113,15 @@ pub struct DirectoryListing {
     pub entries: Vec<FileEntry>,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RootFolder {
+    pub id: Option<Uuid>,
+    pub name: crate::domain::value_objects::RootName,
+    pub path: String,
+    pub is_static: bool,
+    pub created_at: Option<DateTime<Utc>>,
+}
+
 #[cfg(test)]
 mod tests;

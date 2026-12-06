@@ -133,5 +133,46 @@ impl fmt::Display for RelativeFilePath {
     }
 }
 
+/// Value Object representing a validated root folder display name (1..=64 chars, no path separators or control chars).
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RootName(String);
+
+impl RootName {
+    pub fn parse(raw: &str) -> Result<Self, DomainError> {
+        let trimmed = raw.trim();
+        if trimmed.is_empty() || trimmed.len() > 64 {
+            return Err(DomainError::ValidationError(
+                "Root folder name must be between 1 and 64 characters.".to_string(),
+            ));
+        }
+        if trimmed == "." || trimmed == ".." {
+            return Err(DomainError::ValidationError(
+                "Root folder name cannot be '.' or '..'.".to_string(),
+            ));
+        }
+        if trimmed.contains('/') || trimmed.contains('\\') || trimmed.contains('\0') {
+            return Err(DomainError::ValidationError(
+                "Root folder name cannot contain path separators.".to_string(),
+            ));
+        }
+        Ok(Self(trimmed.to_string()))
+    }
+
+    pub fn from_trusted(raw: impl Into<String>) -> Self {
+        Self(raw.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for RootName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 #[cfg(test)]
 mod tests;

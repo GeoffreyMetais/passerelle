@@ -6,16 +6,17 @@ pub mod infrastructure;
 
 use crate::application::auth_use_cases::{ACCESS_TOKEN_TTL_SECONDS, AuthUseCases};
 use crate::application::file_use_cases::FileUseCases;
+use crate::application::root_use_cases::RootUseCases;
 use crate::application::share_use_cases::ShareUseCases;
 use crate::domain::errors::DomainError;
-use crate::domain::ports::PasswordHasher;
+use crate::domain::ports::{PasswordHasher, RootFolderRepository, RootRegistryPort};
 use crate::infrastructure::config::{Config, extract_url_path_prefix};
 use crate::infrastructure::fs::{LocalFileSystem, PathGuard, WebpThumbnailer};
 use crate::infrastructure::http::build_router;
 use crate::infrastructure::http::rate_limit::RateLimiter;
 use crate::infrastructure::http::state::AppState;
 use crate::infrastructure::persistence::{
-    SqliteSessionRepository, SqliteShareRepository, init_sqlite_pool,
+    SqliteRootFolderRepository, SqliteSessionRepository, SqliteShareRepository, init_sqlite_pool,
 };
 use crate::infrastructure::security::{Argon2Hasher, JwtTokenService};
 use axum::Router;
@@ -33,7 +34,17 @@ pub async fn build_app_with_limits(
     rate_window: Duration,
 ) -> Result<Router, DomainError> {
     let pool = init_sqlite_pool(&config.state_dir).await?;
-    let path_guard = PathGuard::new(&config.data_dir)?;
+    let static_entries = config
+        .data_dirs
+        .iter()
+        .map(|d| (d.name.clone(), d.path.clone()))
+        .collect();
+    let path_guard = PathGuard::from_static_roots(static_entries)?;
+
+    let root_repo = Arc::new(SqliteRootFolderRepository::new(pool.clone()));
+    let stored_dynamic_roots = root_repo.list().await?;
+    path_guard.set_dynamic_roots(stored_dynamic_roots)?;
+
     let local_fs = Arc::new(LocalFileSystem::new(path_guard.clone()));
     let thumbnailer = Arc::new(WebpThumbnailer::new(path_guard.clone(), &config.state_dir).await?);
 
@@ -64,6 +75,7 @@ pub async fn build_app_with_limits(
         config.public_base_url.clone(),
         config.max_zip_size_bytes,
     );
+    let roots = RootUseCases::new(root_repo, Arc::new(path_guard.clone()));
 
     let public_path_prefix = extract_url_path_prefix(&config.public_base_url);
 
@@ -71,6 +83,7 @@ pub async fn build_app_with_limits(
         auth,
         files,
         shares,
+        roots,
         path_guard,
         public_base_url: config.public_base_url.clone(),
         public_path_prefix,

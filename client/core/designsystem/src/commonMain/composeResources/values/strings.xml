@@ -100,6 +100,20 @@
     <string name="snackbar_share_created">Lien de partage créé</string>
     <string name="snackbar_share_updated">Lien mis à jour</string>
     <string name="snackbar_share_deleted">Lien supprimé</string>
+    <string name="snackbar_root_added">Dossier ajouté aux accès</string>
+    <string name="snackbar_root_deleted">Dossier retiré des accès</string>
+
+    <string name="action_manage_roots">Gérer les dossiers</string>
+    <string name="roots_dialog_title">Dossiers accessibles</string>
+    <string name="roots_dialog_subtitle">Configurez les dossiers exposés en lecture seule par Passerelle.</string>
+    <string name="roots_field_path_label">Chemin sur le serveur</string>
+    <string name="roots_field_path_placeholder">/mnt/nas/videos</string>
+    <string name="roots_field_name_label">Nom affiché (optionnel)</string>
+    <string name="roots_field_name_placeholder">Vidéos</string>
+    <string name="roots_add_button">Ajouter</string>
+    <string name="roots_badge_static">Config</string>
+    <string name="roots_delete_action">Retirer ce dossier</string>
+    <string name="roots_empty">Aucun dossier configuré</string>
 
     <string name="error_invalid_credentials">Identifiant ou mot de passe incorrect.</string>
     <string name="error_unauthorized">Session expirée. Veuillez vous reconnecter.</string>
@@ -108,6 +122,7 @@
     <string name="error_slug_exists">Cet alias personnalisé est déjà utilisé.</string>
     <string name="error_reserved_slug">Cet alias est réservé par le système.</string>
     <string name="error_invalid_slug">L’alias doit contenir 3 à 64 caractères (lettres, chiffres, - ou _).</string>
+    <string name="error_root_already_exists">Un dossier avec ce nom ou ce chemin existe déjà.</string>
     <string name="error_rate_limited">Trop de tentatives. Veuillez patienter avant de réessayer.</string>
     <string name="error_network">Serveur injoignable. Vérifiez votre connexion ou l’URL.</string>
     <string name="error_timeout">La requête a expiré. Réessayez.</string>

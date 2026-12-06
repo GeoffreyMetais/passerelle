@@ -31,6 +31,7 @@ impl ApiError {
             DomainError::SlugAlreadyExists => (StatusCode::CONFLICT, "SLUG_ALREADY_EXISTS"),
             DomainError::ReservedSlug => (StatusCode::BAD_REQUEST, "RESERVED_SLUG"),
             DomainError::InvalidSlug => (StatusCode::BAD_REQUEST, "RESERVED_SLUG"),
+            DomainError::RootAlreadyExists => (StatusCode::CONFLICT, "ROOT_ALREADY_EXISTS"),
             DomainError::PayloadTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE"),
             DomainError::ShareExpired => (StatusCode::GONE, "SHARE_EXPIRED"),
             DomainError::ShareRevoked => (StatusCode::GONE, "SHARE_REVOKED"),

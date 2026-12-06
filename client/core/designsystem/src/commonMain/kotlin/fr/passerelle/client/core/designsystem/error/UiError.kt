@@ -12,6 +12,7 @@ import fr.passerelle.client.core.designsystem.resources.error_not_found
 import fr.passerelle.client.core.designsystem.resources.error_rate_limited
 import fr.passerelle.client.core.designsystem.resources.error_required_fields
 import fr.passerelle.client.core.designsystem.resources.error_reserved_slug
+import fr.passerelle.client.core.designsystem.resources.error_root_already_exists
 import fr.passerelle.client.core.designsystem.resources.error_server
 import fr.passerelle.client.core.designsystem.resources.error_slug_exists
 import fr.passerelle.client.core.designsystem.resources.error_timeout
@@ -26,6 +27,7 @@ enum class ErrorMessageKey {
     SLUG_ALREADY_EXISTS,
     RESERVED_SLUG,
     INVALID_SLUG_FORMAT,
+    ROOT_ALREADY_EXISTS,
     RATE_LIMITED,
     NETWORK_ERROR,
     TIMEOUT_ERROR,
@@ -52,13 +54,14 @@ fun mapErrorCodeToUiError(
     "SlugAlreadyExists" -> UiError(ErrorMessageKey.SLUG_ALREADY_EXISTS)
     "ReservedSlug" -> UiError(ErrorMessageKey.RESERVED_SLUG)
     "InvalidSlugFormat" -> UiError(ErrorMessageKey.INVALID_SLUG_FORMAT)
+    "RootAlreadyExists" -> UiError(ErrorMessageKey.ROOT_ALREADY_EXISTS)
     "RateLimited" -> UiError(ErrorMessageKey.RATE_LIMITED)
     "NetworkError" -> UiError(ErrorMessageKey.NETWORK_ERROR)
     "TimeoutError" -> UiError(ErrorMessageKey.TIMEOUT_ERROR)
     "ServerError" -> UiError(ErrorMessageKey.SERVER_ERROR, statusCode = statusCode)
     "ValidationError" -> when (field) {
         "serverUrl" -> UiError(ErrorMessageKey.INVALID_SERVER_URL)
-        "username", "password" -> UiError(ErrorMessageKey.REQUIRED_FIELDS)
+        "username", "password", "path" -> UiError(ErrorMessageKey.REQUIRED_FIELDS)
         else -> UiError(ErrorMessageKey.GENERIC)
     }
     else -> UiError(ErrorMessageKey.GENERIC)
@@ -73,6 +76,7 @@ fun UiError.resolveMessage(): String = when (key) {
     ErrorMessageKey.SLUG_ALREADY_EXISTS -> stringResource(Res.string.error_slug_exists)
     ErrorMessageKey.RESERVED_SLUG -> stringResource(Res.string.error_reserved_slug)
     ErrorMessageKey.INVALID_SLUG_FORMAT -> stringResource(Res.string.error_invalid_slug)
+    ErrorMessageKey.ROOT_ALREADY_EXISTS -> stringResource(Res.string.error_root_already_exists)
     ErrorMessageKey.RATE_LIMITED -> stringResource(Res.string.error_rate_limited)
     ErrorMessageKey.NETWORK_ERROR -> stringResource(Res.string.error_network)
     ErrorMessageKey.TIMEOUT_ERROR -> stringResource(Res.string.error_timeout)

@@ -74,7 +74,10 @@ impl TestEnv {
 
         let config = Config {
             bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
-            data_dir: data_dir.path().to_path_buf(),
+            data_dirs: vec![passerelle_backend::infrastructure::config::DataDirConfig {
+                name: None,
+                path: data_dir.path().to_path_buf(),
+            }],
             state_dir: state_dir.path().to_path_buf(),
             admin_username: "admin".to_string(),
             admin_password: "super-admin-password".to_string(),

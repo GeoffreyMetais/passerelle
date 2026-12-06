@@ -63,10 +63,18 @@ data class FilesUiState(
     val thumbnails: Map<String, ByteArray> = emptyMap(),
     val qrSvgForModal: String? = null,
     val qrShareTitle: String? = null,
+    val isRootsDialogOpen: Boolean = false,
+    val rootFolders: List<fr.passerelle.client.core.domain.model.RootFolder> = emptyList(),
+    val isLoadingRoots: Boolean = false,
+    val isSubmittingRoot: Boolean = false,
+    val newRootPath: String = "",
+    val newRootName: String = "",
+    val rootsError: UiError? = null,
 ) {
     val localBackDepth: Int
         get() = (if (isSearchActive) 1 else 0) +
-            (if (qrSvgForModal != null) 1 else 0)
+            (if (qrSvgForModal != null) 1 else 0) +
+            (if (isRootsDialogOpen) 1 else 0)
 
     val hasLocalBackHandler: Boolean
         get() = localBackDepth > 0
@@ -95,6 +103,8 @@ sealed interface FilesEvent {
         enum class MessageType {
             LINK_COPIED,
             SHARE_CREATED,
+            ROOT_ADDED,
+            ROOT_DELETED,
         }
     }
     data class OpenUrl(val url: String) : FilesEvent
@@ -107,11 +117,16 @@ internal fun AppError.toFilesUiError(): UiError = when (this) {
     AppError.SlugAlreadyExists -> UiError(ErrorMessageKey.SLUG_ALREADY_EXISTS)
     AppError.ReservedSlug -> UiError(ErrorMessageKey.RESERVED_SLUG)
     AppError.InvalidSlugFormat -> UiError(ErrorMessageKey.INVALID_SLUG_FORMAT)
+    AppError.RootAlreadyExists -> UiError(ErrorMessageKey.ROOT_ALREADY_EXISTS)
     AppError.RateLimited -> UiError(ErrorMessageKey.RATE_LIMITED)
     AppError.NetworkError -> UiError(ErrorMessageKey.NETWORK_ERROR)
     AppError.TimeoutError -> UiError(ErrorMessageKey.TIMEOUT_ERROR)
     is AppError.ServerError -> UiError(ErrorMessageKey.SERVER_ERROR, statusCode)
-    is AppError.ValidationError -> UiError(ErrorMessageKey.GENERIC)
+    is AppError.ValidationError -> if (field == "path") {
+        UiError(ErrorMessageKey.REQUIRED_FIELDS)
+    } else {
+        UiError(ErrorMessageKey.GENERIC)
+    }
     else -> UiError(ErrorMessageKey.GENERIC)
 }
 

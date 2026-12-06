@@ -215,3 +215,55 @@ class GetShareQrSvgUseCase(
 ) {
     suspend operator fun invoke(id: String): Resource<String> = shareRepository.getShareQrSvg(id)
 }
+
+class ObserveRootFoldersUseCase(
+    private val rootFolderRepository: fr.passerelle.client.core.domain.repository.RootFolderRepository,
+) {
+    operator fun invoke(): StateFlow<List<fr.passerelle.client.core.domain.model.RootFolder>> =
+        rootFolderRepository.observeRoots()
+}
+
+class GetRootFoldersUseCase(
+    private val rootFolderRepository: fr.passerelle.client.core.domain.repository.RootFolderRepository,
+) {
+    suspend operator fun invoke(): Resource<List<fr.passerelle.client.core.domain.model.RootFolder>> =
+        rootFolderRepository.getRoots()
+}
+
+class AddRootFolderUseCase(
+    private val rootFolderRepository: fr.passerelle.client.core.domain.repository.RootFolderRepository,
+) {
+    suspend operator fun invoke(
+        name: String? = null,
+        path: String,
+    ): Resource<fr.passerelle.client.core.domain.model.RootFolder> {
+        val trimmedPath = path.trim()
+        if (trimmedPath.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("path", "Path is required"))
+        }
+        val normalizedName = name?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalizedName != null) {
+            if (
+                normalizedName.length > 64 ||
+                normalizedName == "." ||
+                normalizedName == ".." ||
+                normalizedName.contains('/') ||
+                normalizedName.contains('\\') ||
+                normalizedName.contains('\u0000')
+            ) {
+                return Resource.Error(AppError.ValidationError("name", "Invalid folder alias"))
+            }
+        }
+        return rootFolderRepository.addRoot(
+            name = normalizedName,
+            path = trimmedPath,
+        )
+    }
+}
+
+class DeleteRootFolderUseCase(
+    private val rootFolderRepository: fr.passerelle.client.core.domain.repository.RootFolderRepository,
+) {
+    suspend operator fun invoke(id: String): Resource<Unit> = rootFolderRepository.deleteRoot(id)
+}
+

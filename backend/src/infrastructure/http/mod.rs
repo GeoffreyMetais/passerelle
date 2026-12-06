@@ -2,6 +2,7 @@ pub mod error;
 pub mod handlers_auth;
 pub mod handlers_files;
 pub mod handlers_public;
+pub mod handlers_roots;
 pub mod handlers_shares;
 pub mod rate_limit;
 pub mod state;
@@ -35,6 +36,11 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
             "/api/v1/files/download-ticket",
             post(handlers_files::create_download_ticket),
         )
+        .route(
+            "/api/v1/roots",
+            get(handlers_roots::list_roots).post(handlers_roots::add_root),
+        )
+        .route("/api/v1/roots/{id}", delete(handlers_roots::delete_root))
         .route(
             "/api/v1/shares",
             post(handlers_shares::create_share).get(handlers_shares::list_shares),
