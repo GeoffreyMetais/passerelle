@@ -113,6 +113,179 @@ pub struct DirectoryListing {
     pub entries: Vec<FileEntry>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileCategory {
+    Folder,
+    Image,
+    Video,
+    Audio,
+    Document,
+    Archive,
+}
+
+impl FileCategory {
+    pub fn matches(self, entry: &FileEntry) -> bool {
+        if self == Self::Folder {
+            return entry.is_directory;
+        }
+        if entry.is_directory {
+            return false;
+        }
+
+        let ext = entry
+            .name
+            .rsplit_once('.')
+            .map(|(_, e)| e.to_ascii_lowercase());
+        let mime = entry.mime_type.as_deref().unwrap_or("");
+
+        match self {
+            Self::Folder => true,
+            Self::Image => {
+                mime.starts_with("image/")
+                    || matches!(
+                        ext.as_deref(),
+                        Some(
+                            "jpg"
+                                | "jpeg"
+                                | "png"
+                                | "gif"
+                                | "webp"
+                                | "bmp"
+                                | "svg"
+                                | "heic"
+                                | "heif"
+                                | "avif"
+                                | "tiff"
+                                | "tif"
+                                | "raw"
+                                | "cr2"
+                                | "nef"
+                                | "dng"
+                        )
+                    )
+            }
+            Self::Video => {
+                mime.starts_with("video/")
+                    || matches!(
+                        ext.as_deref(),
+                        Some(
+                            "mp4"
+                                | "mkv"
+                                | "avi"
+                                | "mov"
+                                | "wmv"
+                                | "flv"
+                                | "webm"
+                                | "m4v"
+                                | "mpeg"
+                                | "mpg"
+                                | "ts"
+                                | "3gp"
+                        )
+                    )
+            }
+            Self::Audio => {
+                mime.starts_with("audio/")
+                    || matches!(
+                        ext.as_deref(),
+                        Some(
+                            "mp3"
+                                | "flac"
+                                | "wav"
+                                | "ogg"
+                                | "oga"
+                                | "m4a"
+                                | "aac"
+                                | "opus"
+                                | "wma"
+                                | "aiff"
+                        )
+                    )
+            }
+            Self::Archive => {
+                matches!(
+                    ext.as_deref(),
+                    Some(
+                        "zip"
+                            | "tar"
+                            | "gz"
+                            | "tgz"
+                            | "bz2"
+                            | "xz"
+                            | "7z"
+                            | "rar"
+                            | "zst"
+                            | "lz4"
+                            | "iso"
+                    )
+                ) || matches!(
+                    mime,
+                    "application/zip"
+                        | "application/x-tar"
+                        | "application/gzip"
+                        | "application/x-7z-compressed"
+                        | "application/vnd.rar"
+                        | "application/x-rar-compressed"
+                )
+            }
+            Self::Document => {
+                mime.starts_with("text/")
+                    || mime == "application/pdf"
+                    || mime.contains("word")
+                    || mime.contains("excel")
+                    || mime.contains("powerpoint")
+                    || mime.contains("opendocument")
+                    || matches!(
+                        ext.as_deref(),
+                        Some(
+                            "pdf"
+                                | "txt"
+                                | "md"
+                                | "doc"
+                                | "docx"
+                                | "odt"
+                                | "rtf"
+                                | "xls"
+                                | "xlsx"
+                                | "ods"
+                                | "csv"
+                                | "ppt"
+                                | "pptx"
+                                | "odp"
+                                | "epub"
+                                | "json"
+                                | "xml"
+                                | "yaml"
+                                | "yml"
+                        )
+                    )
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SearchOptions {
+    pub query: String,
+    pub base_path: String,
+    pub show_hidden: bool,
+    pub category: Option<FileCategory>,
+    pub sort_by: SortBy,
+    pub sort_order: SortOrder,
+    pub limit: Option<usize>,
+    pub refresh: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SearchResult {
+    pub query: String,
+    pub results: Vec<FileEntry>,
+    pub total_count: usize,
+    pub truncated: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RootFolder {

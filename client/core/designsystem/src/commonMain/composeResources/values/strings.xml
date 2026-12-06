@@ -115,6 +115,21 @@
     <string name="roots_delete_action">Retirer ce dossier</string>
     <string name="roots_empty">Aucun dossier configuré</string>
 
+    <string name="files_search_scope_current">Dossier courant</string>
+    <string name="files_search_scope_all">Partout</string>
+    <string name="files_search_category_all">Tous</string>
+    <string name="files_search_category_folder">Dossiers</string>
+    <string name="files_search_category_image">Images</string>
+    <string name="files_search_category_video">Vidéos</string>
+    <string name="files_search_category_audio">Audio</string>
+    <string name="files_search_category_document">Documents</string>
+    <string name="files_search_category_archive">Archives</string>
+    <string name="files_search_results_single">1 résultat</string>
+    <string name="files_search_results_count">%1$d résultats</string>
+    <string name="files_search_results_truncated">%1$d sur %2$d résultats</string>
+    <string name="files_open_parent_folder">Ouvrir le dossier parent</string>
+    <string name="files_root_label">Racine</string>
+
     <string name="error_invalid_credentials">Identifiant ou mot de passe incorrect.</string>
     <string name="error_unauthorized">Session expirée. Veuillez vous reconnecter.</string>
     <string name="error_forbidden_path">Accès refusé à ce chemin.</string>

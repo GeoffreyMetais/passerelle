@@ -245,11 +245,17 @@ class CoreDataRepositoriesTest {
                     status = HttpStatusCode.OK,
                     headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
                 )
-                "/api/v1/files/search" -> respond(
-                    content = """{"query":"plage","results":[]}""",
-                    status = HttpStatusCode.OK,
-                    headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
-                )
+                "/api/v1/files/search" -> {
+                    assertEquals("image", request.url.parameters["type"])
+                    assertEquals("size", request.url.parameters["sortBy"])
+                    assertEquals("desc", request.url.parameters["sortOrder"])
+                    assertEquals("true", request.url.parameters["refresh"])
+                    respond(
+                        content = """{"query":"plage","totalCount":42,"truncated":true,"results":[]}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                }
                 "/api/v1/files/thumbnail" -> respond(
                     content = byteArrayOf(1, 2, 3, 4),
                     status = HttpStatusCode.OK,
@@ -273,8 +279,18 @@ class CoreDataRepositoriesTest {
         assertEquals(2, browse.entries.first().activeShareCount)
         assertEquals(browse, repo.getCachedDirectory("Photos/Vacances"))
 
-        val search = assertIs<Resource.Success<*>>(repo.search("plage"))
-        assertTrue((search.data as List<*>).isEmpty())
+        val search = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.SearchResult>>(
+            repo.search(
+                query = "plage",
+                category = fr.passerelle.client.core.domain.model.FileCategory.IMAGE,
+                sortBy = fr.passerelle.client.core.domain.model.SortOption.SIZE,
+                sortOrder = fr.passerelle.client.core.domain.model.SortDirection.DESC,
+                refresh = true,
+            )
+        ).data
+        assertTrue(search.entries.isEmpty())
+        assertEquals(42, search.totalCount)
+        assertTrue(search.truncated)
 
         val thumb = assertIs<Resource.Success<ByteArray>>(repo.getThumbnail("Photos/Vacances/plage.jpg"))
         assertEquals(4, thumb.data.size)

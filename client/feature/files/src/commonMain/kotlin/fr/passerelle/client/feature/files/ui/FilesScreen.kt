@@ -135,6 +135,13 @@ fun FilesRoute(
         },
         onSearchQueryChanged = viewModel::onSearchQueryChanged,
         onClearSearch = viewModel::onClearSearch,
+        onSearchCategorySelected = viewModel::onSearchCategorySelected,
+        onToggleSearchScope = viewModel::onToggleSearchScope,
+        onOpenParentFolder = { item ->
+            val parent = item.path.trim('/').substringBeforeLast('/', missingDelimiterValue = "")
+            viewModel.onDismissSelection()
+            onOpenDirectory(parent)
+        },
         onSortSelected = viewModel::onSortSelected,
         onToggleViewMode = viewModel::onToggleViewMode,
         onToggleShowHidden = viewModel::onToggleShowHidden,
@@ -180,6 +187,9 @@ fun FilesScreenContent(
     onBreadcrumbClick: (Breadcrumb) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
     onClearSearch: () -> Unit,
+    onSearchCategorySelected: (fr.passerelle.client.core.domain.model.FileCategory?) -> Unit = {},
+    onToggleSearchScope: () -> Unit = {},
+    onOpenParentFolder: (FileItem) -> Unit = {},
     onSortSelected: (SortOption) -> Unit,
     onToggleViewMode: () -> Unit,
     onToggleShowHidden: () -> Unit,
@@ -298,6 +308,8 @@ fun FilesScreenContent(
                         onBreadcrumbClick = onBreadcrumbClick,
                         onSearchQueryChanged = onSearchQueryChanged,
                         onClearSearch = onClearSearch,
+                        onSearchCategorySelected = onSearchCategorySelected,
+                        onToggleSearchScope = onToggleSearchScope,
                         onSortSelected = onSortSelected,
                         onToggleViewMode = onToggleViewMode,
                         onToggleShowHidden = onToggleShowHidden,
@@ -364,6 +376,8 @@ fun FilesScreenContent(
                                             onClick = { onItemClick(item, true) },
                                             onShareClick = { onInspectItem(item) },
                                             onQuickShareClick = { onQuickShare(item) },
+                                            isSearchActive = uiState.isSearchActive,
+                                            searchQuery = uiState.searchQuery,
                                         )
                                     }
                                 }
@@ -384,6 +398,8 @@ fun FilesScreenContent(
                                             isSelected = uiState.selectedItem?.path == item.path,
                                             onClick = { onItemClick(item, true) },
                                             onShareClick = { onInspectItem(item) },
+                                            isSearchActive = uiState.isSearchActive,
+                                            searchQuery = uiState.searchQuery,
                                         )
                                     }
                                 }
@@ -438,6 +454,11 @@ fun FilesScreenContent(
                                 onCopyLink = onCopyLink,
                                 onShareLink = onShareLink,
                                 onOpenQr = onOpenQr,
+                                onOpenParentFolder = if (uiState.isSearchActive) {
+                                    { onOpenParentFolder(selected) }
+                                } else {
+                                    null
+                                },
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
@@ -475,6 +496,11 @@ fun FilesScreenContent(
                         onCopyLink = onCopyLink,
                         onShareLink = onShareLink,
                         onOpenQr = onOpenQr,
+                        onOpenParentFolder = if (uiState.isSearchActive) {
+                            { onOpenParentFolder(selected) }
+                        } else {
+                            null
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .imePadding()

@@ -2,11 +2,13 @@
 
 mod local_fs;
 mod path_guard;
+mod search_index;
 mod thumbnails;
 mod zip_stream;
 
 pub use local_fs::LocalFileSystem;
 pub use path_guard::PathGuard;
+pub use search_index::SearchIndex;
 pub use thumbnails::WebpThumbnailer;
 pub use zip_stream::{collect_zip_entries, stream_directory_zip};
 

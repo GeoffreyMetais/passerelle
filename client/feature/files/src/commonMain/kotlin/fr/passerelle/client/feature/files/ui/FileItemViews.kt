@@ -51,6 +51,7 @@ import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_share
 import fr.passerelle.client.core.designsystem.resources.files_active_shares_badge
 import fr.passerelle.client.core.designsystem.resources.files_folder_label
+import fr.passerelle.client.core.designsystem.resources.files_root_label
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.FileItem
 import org.jetbrains.compose.resources.ExperimentalResourceApi
@@ -104,7 +105,12 @@ internal fun FileListRow(
     onClick: () -> Unit,
     onShareClick: () -> Unit,
     onQuickShareClick: () -> Unit,
+    isSearchActive: Boolean = false,
+    searchQuery: String = "",
 ) {
+    val highlightBg = MaterialTheme.colorScheme.primaryContainer
+    val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
+    val rootLabel = stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.files_root_label)
     PasserelleSurfaceCard(
         selected = isSelected,
         onClick = onClick,
@@ -134,17 +140,47 @@ internal fun FileListRow(
             ) {
                 FileThumbnailOrIcon(item = item, thumbnailBytes = thumbnailBytes, sizeDp = 40)
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (isSearchActive && searchQuery.isNotBlank()) {
+                        val highlighted = remember(item.name, searchQuery, highlightBg, highlightFg) {
+                            buildHighlightedText(item.name, searchQuery, highlightBg, highlightFg)
+                        }
+                        Text(
+                            text = highlighted,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        Text(
+                            text = item.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (isSearchActive) {
+                        val parentPath = item.path
+                            .trim('/')
+                            .substringBeforeLast('/', missingDelimiterValue = "")
+                            .ifEmpty { rootLabel }
+                        Text(
+                            text = parentPath,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     val sizeText = if (item.isDirectory) {
                         stringResource(Res.string.files_folder_label)
                     } else {
@@ -198,7 +234,12 @@ internal fun FileGridCard(
     isSelected: Boolean,
     onClick: () -> Unit,
     onShareClick: () -> Unit,
+    isSearchActive: Boolean = false,
+    searchQuery: String = "",
 ) {
+    val highlightBg = MaterialTheme.colorScheme.primaryContainer
+    val highlightFg = MaterialTheme.colorScheme.onPrimaryContainer
+    val rootLabel = stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.files_root_label)
     PasserelleSurfaceCard(
         selected = isSelected,
         onClick = onClick,
@@ -232,17 +273,47 @@ internal fun FileGridCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    if (isSearchActive && searchQuery.isNotBlank()) {
+                        val highlighted = remember(item.name, searchQuery, highlightBg, highlightFg) {
+                            buildHighlightedText(item.name, searchQuery, highlightBg, highlightFg)
+                        }
+                        Text(
+                            text = highlighted,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    } else {
+                        Text(
+                            text = item.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurface
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    if (isSearchActive) {
+                        val parentPath = item.path
+                            .trim('/')
+                            .substringBeforeLast('/', missingDelimiterValue = "")
+                            .ifEmpty { rootLabel }
+                        Text(
+                            text = parentPath,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                     Text(
                         text = if (item.isDirectory) {
                             stringResource(Res.string.files_folder_label)

@@ -1,6 +1,7 @@
 use super::path_guard::ResolvedTarget;
+use super::search_index::{SearchIndex, build_file_entry};
 use super::{PathGuard, has_thumbnail_support, is_hidden_name};
-use crate::domain::entities::FileEntry;
+use crate::domain::entities::{FileCategory, FileEntry};
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{FileMetadata, FileSystemPort};
 use crate::domain::value_objects::RelativeFilePath;
@@ -12,15 +13,24 @@ use walkdir::WalkDir;
 #[derive(Clone)]
 pub struct LocalFileSystem {
     guard: PathGuard,
+    search_index: SearchIndex,
 }
 
 impl LocalFileSystem {
     pub fn new(guard: PathGuard) -> Self {
-        Self { guard }
+        let search_index = SearchIndex::new(guard.clone());
+        Self {
+            guard,
+            search_index,
+        }
     }
 
     pub fn guard(&self) -> &PathGuard {
         &self.guard
+    }
+
+    pub fn search_index(&self) -> &SearchIndex {
+        &self.search_index
     }
 }
 
@@ -110,74 +120,12 @@ impl FileSystemPort for LocalFileSystem {
         base_path: &RelativeFilePath,
         query: &str,
         show_hidden: bool,
+        category: Option<FileCategory>,
+        refresh: bool,
     ) -> Result<Vec<FileEntry>, DomainError> {
-        let guard = self.guard.clone();
-        let base_rel = base_path.clone();
-        let q_lower = query.to_ascii_lowercase();
-
-        tokio::task::spawn_blocking(move || {
-            let mut results = Vec::new();
-            match guard.resolve_target(&base_rel)? {
-                ResolvedTarget::VirtualRoot(roots) => {
-                    for root in roots {
-                        let root_name = root.name.as_str().to_string();
-                        if root_name.to_ascii_lowercase().contains(&q_lower) {
-                            let modified_at = std::fs::metadata(&root.canonical_path)
-                                .ok()
-                                .and_then(|m| m.modified().ok())
-                                .map(DateTime::<Utc>::from)
-                                .unwrap_or_else(Utc::now);
-                            results.push(FileEntry {
-                                name: root_name.clone(),
-                                path: root_name.clone(),
-                                is_directory: true,
-                                size_bytes: None,
-                                modified_at,
-                                mime_type: None,
-                                has_thumbnail: false,
-                                active_share_count: 0,
-                            });
-                            if results.len() >= 500 {
-                                break;
-                            }
-                        }
-                        search_within_dir(
-                            &root.canonical_path,
-                            &root.canonical_path,
-                            &root_name,
-                            &q_lower,
-                            show_hidden,
-                            &mut results,
-                        );
-                        if results.len() >= 500 {
-                            break;
-                        }
-                    }
-                    Ok(results)
-                }
-                ResolvedTarget::Path {
-                    canonical_path: start_dir,
-                    root_canonical,
-                } => {
-                    let start_meta =
-                        std::fs::metadata(&start_dir).map_err(|_| DomainError::NotFound)?;
-                    if !start_meta.is_dir() {
-                        return Err(DomainError::NotFound);
-                    }
-                    search_within_dir(
-                        &start_dir,
-                        &root_canonical,
-                        base_rel.as_str(),
-                        &q_lower,
-                        show_hidden,
-                        &mut results,
-                    );
-                    Ok(results)
-                }
-            }
-        })
-        .await
-        .map_err(|e| DomainError::Internal(format!("spawn_blocking search error: {e}")))?
+        self.search_index
+            .search(base_path, query, show_hidden, category, refresh)
+            .await
     }
 
     async fn get_metadata(&self, path: &RelativeFilePath) -> Result<FileMetadata, DomainError> {
@@ -246,90 +194,6 @@ impl FileSystemPort for LocalFileSystem {
     }
 }
 
-fn search_within_dir(
-    start_dir: &Path,
-    root_canonical: &Path,
-    base_prefix: &str,
-    q_lower: &str,
-    show_hidden: bool,
-    results: &mut Vec<FileEntry>,
-) {
-    let walker = WalkDir::new(start_dir).follow_links(false).into_iter();
-    for item in walker.filter_entry(|e| {
-        if e.depth() == 0 {
-            return true;
-        }
-        let name = e.file_name().to_string_lossy();
-        if !show_hidden && is_hidden_name(&name) {
-            return false;
-        }
-        PathGuard::is_within_specific_root(e.path(), root_canonical)
-    }) {
-        let Ok(entry) = item else {
-            continue;
-        };
-        if entry.depth() == 0 {
-            continue;
-        }
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.to_ascii_lowercase().contains(q_lower) {
-            continue;
-        }
-        let Ok(rel_from_start) = entry.path().strip_prefix(start_dir) else {
-            continue;
-        };
-        let rel_sub = rel_from_start.to_string_lossy().replace('\\', "/");
-        let full_rel = if base_prefix.is_empty() {
-            rel_sub
-        } else {
-            format!("{base_prefix}/{rel_sub}")
-        };
-        let Ok(meta) = entry.metadata() else {
-            continue;
-        };
-        results.push(build_file_entry(name, full_rel, &meta));
-        if results.len() >= 500 {
-            break;
-        }
-    }
-}
-
-fn build_file_entry(name: String, path: String, meta: &std::fs::Metadata) -> FileEntry {
-    let is_dir = meta.is_dir();
-    let modified_at = meta
-        .modified()
-        .map(DateTime::<Utc>::from)
-        .unwrap_or_else(|_| Utc::now());
-
-    if is_dir {
-        FileEntry {
-            name,
-            path,
-            is_directory: true,
-            size_bytes: None,
-            modified_at,
-            mime_type: None,
-            has_thumbnail: false,
-            active_share_count: 0,
-        }
-    } else {
-        let mime_type = mime_guess::from_path(&name)
-            .first_raw()
-            .map(ToString::to_string);
-        let has_thumbnail = has_thumbnail_support(&name);
-        FileEntry {
-            name,
-            path,
-            is_directory: false,
-            size_bytes: Some(meta.len()),
-            modified_at,
-            mime_type,
-            has_thumbnail,
-            active_share_count: 0,
-        }
-    }
-}
-
 fn compute_dir_size(root_canonical: &Path, dir: &Path) -> u64 {
     let mut total = 0u64;
     for entry in WalkDir::new(dir)
@@ -344,10 +208,10 @@ fn compute_dir_size(root_canonical: &Path, dir: &Path) -> u64 {
         })
         .flatten()
     {
-        if entry.file_type().is_file() {
-            if let Ok(m) = entry.metadata() {
-                total = total.saturating_add(m.len());
-            }
+        if entry.file_type().is_file()
+            && let Ok(m) = entry.metadata()
+        {
+            total = total.saturating_add(m.len());
         }
     }
     total

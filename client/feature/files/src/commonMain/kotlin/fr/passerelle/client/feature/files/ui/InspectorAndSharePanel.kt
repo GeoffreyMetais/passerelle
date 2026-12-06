@@ -67,6 +67,7 @@ import fr.passerelle.client.core.designsystem.resources.files_expiry_30d
 import fr.passerelle.client.core.designsystem.resources.files_expiry_7d
 import fr.passerelle.client.core.designsystem.resources.files_expiry_label
 import fr.passerelle.client.core.designsystem.resources.files_expiry_never
+import fr.passerelle.client.core.designsystem.resources.files_open_parent_folder
 import fr.passerelle.client.core.designsystem.resources.files_password_optional
 import fr.passerelle.client.core.designsystem.resources.files_quota_1
 import fr.passerelle.client.core.designsystem.resources.files_quota_10
@@ -107,6 +108,7 @@ internal fun InspectorAndSharePanel(
     onCopyLink: (String) -> Unit,
     onShareLink: (ShareLink) -> Unit,
     onOpenQr: (ShareLink) -> Unit,
+    onOpenParentFolder: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -187,6 +189,21 @@ internal fun InspectorAndSharePanel(
                     Spacer(Modifier.width(Spacing.xs))
                     Text(stringResource(Res.string.action_download))
                 }
+            }
+        }
+
+        if (onOpenParentFolder != null) {
+            OutlinedButton(
+                onClick = onOpenParentFolder,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerHoverIcon(PointerIcon.Hand),
+            ) {
+                Icon(PasserelleIcons.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Spacing.xs))
+                Text(stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.files_open_parent_folder))
             }
         }
 

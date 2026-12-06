@@ -46,6 +46,15 @@ internal fun DirectoryContentDto.toDomain(): DirectoryContent = DirectoryContent
     entries = entries.map { it.toDomain() },
 )
 
+internal fun fr.passerelle.client.core.data.remote.dto.SearchResponseDto.toDomain():
+    fr.passerelle.client.core.domain.model.SearchResult =
+    fr.passerelle.client.core.domain.model.SearchResult(
+        query = query,
+        entries = results.map { it.toDomain() },
+        totalCount = totalCount,
+        truncated = truncated,
+    )
+
 internal fun ShareDto.toDomain(): ShareLink = ShareLink(
     id = id,
     slug = slug,

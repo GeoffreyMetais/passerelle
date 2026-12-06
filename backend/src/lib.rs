@@ -46,6 +46,9 @@ pub async fn build_app_with_limits(
     path_guard.set_dynamic_roots(stored_dynamic_roots)?;
 
     let local_fs = Arc::new(LocalFileSystem::new(path_guard.clone()));
+    local_fs
+        .search_index()
+        .spawn_background_refresher(Duration::from_secs(config.search_index_refresh_secs));
     let thumbnailer = Arc::new(WebpThumbnailer::new(path_guard.clone(), &config.state_dir).await?);
 
     let share_repo = Arc::new(SqliteShareRepository::new(pool.clone()));

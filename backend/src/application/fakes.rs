@@ -255,8 +255,9 @@ impl FileSystemPort for FakeFileSystem {
         _base_path: &RelativeFilePath,
         query: &str,
         _show_hidden: bool,
+        category: Option<crate::domain::entities::FileCategory>,
+        _refresh: bool,
     ) -> Result<Vec<FileEntry>, DomainError> {
-        let q = query.to_lowercase();
         let entries = self
             .entries
             .lock()
@@ -265,7 +266,12 @@ impl FileSystemPort for FakeFileSystem {
         for (_p, _meta, children) in entries.iter() {
             if let Some(list) = children {
                 for item in list {
-                    if item.name.to_lowercase().contains(&q) {
+                    if let Some(cat) = category
+                        && !cat.matches(item)
+                    {
+                        continue;
+                    }
+                    if crate::domain::search::matches_search_query(&item.name, &item.path, query) {
                         out.push(item.clone());
                     }
                 }

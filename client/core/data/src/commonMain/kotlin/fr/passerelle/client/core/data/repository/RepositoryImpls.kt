@@ -256,14 +256,30 @@ internal class FileRepositoryImpl(
         query: String,
         path: String,
         showHidden: Boolean,
-    ): Resource<List<FileItem>> {
+        category: fr.passerelle.client.core.domain.model.FileCategory?,
+        sortBy: SortOption,
+        sortOrder: SortDirection,
+        limit: Int?,
+        refresh: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.SearchResult> {
         val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
         return safeApiCall {
             httpClient.get("$baseUrl/api/v1/files/search") {
                 parameter("q", query)
                 parameter("path", path)
                 parameter("showHidden", showHidden)
-            }.body<SearchResponseDto>().results.map { it.toDomain() }
+                if (category != null) {
+                    parameter("type", category.apiValue)
+                }
+                parameter("sortBy", sortBy.apiValue)
+                parameter("sortOrder", sortOrder.apiValue)
+                if (limit != null) {
+                    parameter("limit", limit)
+                }
+                if (refresh) {
+                    parameter("refresh", true)
+                }
+            }.body<SearchResponseDto>().toDomain()
         }
     }
 

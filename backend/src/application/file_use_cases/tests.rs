@@ -123,15 +123,39 @@ async fn list_directory_groups_folders_first_builds_breadcrumbs_and_enriches_sha
 async fn search_files_rejects_empty_query_and_returns_matches() {
     let (uc, _) = setup_fs();
     assert_eq!(
-        uc.search_files("   ", "", false).await,
+        uc.search_files(SearchOptions {
+            query: "   ".to_string(),
+            base_path: String::new(),
+            show_hidden: false,
+            category: None,
+            sort_by: SortBy::Name,
+            sort_order: SortOrder::Asc,
+            limit: None,
+            refresh: false,
+        })
+        .await,
         Err(DomainError::ValidationError(
             "Search parameter 'q' is required.".to_string()
         ))
     );
 
-    let results = uc.search_files("ALPHA", "", false).await.unwrap();
-    assert_eq!(results.len(), 1);
-    assert_eq!(results[0].name, "alpha.jpg");
+    let res = uc
+        .search_files(SearchOptions {
+            query: "ALPHA".to_string(),
+            base_path: String::new(),
+            show_hidden: false,
+            category: Some(crate::domain::entities::FileCategory::Image),
+            sort_by: SortBy::Name,
+            sort_order: SortOrder::Asc,
+            limit: Some(10),
+            refresh: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(res.total_count, 1);
+    assert!(!res.truncated);
+    assert_eq!(res.results.len(), 1);
+    assert_eq!(res.results[0].name, "alpha.jpg");
 }
 
 #[tokio::test]

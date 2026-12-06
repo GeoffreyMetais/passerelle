@@ -115,6 +115,21 @@
     <string name="roots_delete_action">Remove folder</string>
     <string name="roots_empty">No folders configured</string>
 
+    <string name="files_search_scope_current">Current folder</string>
+    <string name="files_search_scope_all">Everywhere</string>
+    <string name="files_search_category_all">All</string>
+    <string name="files_search_category_folder">Folders</string>
+    <string name="files_search_category_image">Images</string>
+    <string name="files_search_category_video">Videos</string>
+    <string name="files_search_category_audio">Audio</string>
+    <string name="files_search_category_document">Documents</string>
+    <string name="files_search_category_archive">Archives</string>
+    <string name="files_search_results_single">1 result</string>
+    <string name="files_search_results_count">%1$d results</string>
+    <string name="files_search_results_truncated">%1$d of %2$d results</string>
+    <string name="files_open_parent_folder">Open parent folder</string>
+    <string name="files_root_label">Root</string>
+
     <string name="error_invalid_credentials">Invalid username or password.</string>
     <string name="error_unauthorized">Session expired. Please sign in again.</string>
     <string name="error_forbidden_path">Access denied to this path.</string>

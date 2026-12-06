@@ -126,14 +126,21 @@ Query params:
 
 ### `GET /api/v1/files/search`
 Query params:
-- `q` (required, case-insensitive search string, min 1 character)
-- `path` (optional, starting subdirectory, default `""`)
+- `q` (required, multi-token AND search, case-insensitive and accent/diacritic-insensitive; matches filename, or full relative path when any token contains `/`)
+- `path` (optional, starting subdirectory, default `""` = all configured roots)
 - `showHidden` (optional, default `false`)
+- `type` (optional category filter: `folder` | `image` | `video` | `audio` | `document` | `archive`)
+- `sortBy` (optional: `name` | `size` | `modifiedAt`, default `name`)
+- `sortOrder` (optional: `asc` | `desc`, default `asc`)
+- `limit` (optional, default `200`, clamped to `1..=500`)
+- `refresh` (optional, default `false`; forces an immediate rebuild of the in-memory search index before querying)
 
 `200 OK` response:
 ```json
 {
   "query": "beach",
+  "totalCount": 1,
+  "truncated": false,
   "results": [
     {
       "name": "beach.jpg",

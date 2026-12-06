@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 pub const DEFAULT_MAX_ZIP_SIZE_BYTES: u64 = 10_737_418_240; // 10 GiB
+pub const DEFAULT_SEARCH_INDEX_REFRESH_SECS: u64 = 300; // 5 minutes
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataDirConfig {
@@ -23,6 +24,7 @@ pub struct Config {
     pub base_path: String,
     pub allowed_origins: Vec<String>,
     pub max_zip_size_bytes: u64,
+    pub search_index_refresh_secs: u64,
 }
 
 pub fn parse_data_dirs(raw: &str) -> Result<Vec<DataDirConfig>, DomainError> {
@@ -170,6 +172,15 @@ impl Config {
             Err(_) => DEFAULT_MAX_ZIP_SIZE_BYTES,
         };
 
+        let search_index_refresh_secs = match std::env::var("SEARCH_INDEX_REFRESH_SECS") {
+            Ok(v) => v.parse::<u64>().map_err(|e| {
+                DomainError::ValidationError(format!(
+                    "Invalid SEARCH_INDEX_REFRESH_SECS '{v}': {e}"
+                ))
+            })?,
+            Err(_) => DEFAULT_SEARCH_INDEX_REFRESH_SECS,
+        };
+
         Ok(Self {
             bind_addr,
             data_dirs,
@@ -181,6 +192,7 @@ impl Config {
             base_path,
             allowed_origins,
             max_zip_size_bytes,
+            search_index_refresh_secs,
         })
     }
 }

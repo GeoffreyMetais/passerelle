@@ -71,8 +71,37 @@ private class FakeFileRepositoryForVm : FileRepository {
         )
     }
 
-    override suspend fun search(query: String, path: String, showHidden: Boolean): Resource<List<FileItem>> =
-        Resource.Success(listOf(file).filter { it.name.contains(query, ignoreCase = true) })
+    var lastSearchQuery: String? = null
+    var lastSearchPath: String? = null
+    var lastSearchCategory: fr.passerelle.client.core.domain.model.FileCategory? = null
+    var lastSearchRefresh: Boolean = false
+    var nextSearchTotalCount: Int? = null
+    var nextSearchTruncated: Boolean = false
+
+    override suspend fun search(
+        query: String,
+        path: String,
+        showHidden: Boolean,
+        category: fr.passerelle.client.core.domain.model.FileCategory?,
+        sortBy: SortOption,
+        sortOrder: SortDirection,
+        limit: Int?,
+        refresh: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.SearchResult> {
+        lastSearchQuery = query
+        lastSearchPath = path
+        lastSearchCategory = category
+        lastSearchRefresh = refresh
+        val matches = listOf(file).filter { it.name.contains(query, ignoreCase = true) }
+        return Resource.Success(
+            fr.passerelle.client.core.domain.model.SearchResult(
+                query = query,
+                entries = matches,
+                totalCount = nextSearchTotalCount ?: matches.size,
+                truncated = nextSearchTruncated,
+            )
+        )
+    }
 
     override suspend fun getThumbnail(path: String): Resource<ByteArray> =
         Resource.Success(byteArrayOf(7, 8, 9))
@@ -524,8 +553,19 @@ class FilesViewModelTest {
                 sortOrder: SortDirection,
                 showHidden: Boolean,
             ): Resource<DirectoryContent> = networkGate.await()
-            override suspend fun search(query: String, path: String, showHidden: Boolean): Resource<List<FileItem>> =
-                Resource.Success(emptyList())
+            override suspend fun search(
+                query: String,
+                path: String,
+                showHidden: Boolean,
+                category: fr.passerelle.client.core.domain.model.FileCategory?,
+                sortBy: SortOption,
+                sortOrder: SortDirection,
+                limit: Int?,
+                refresh: Boolean,
+            ): Resource<fr.passerelle.client.core.domain.model.SearchResult> =
+                Resource.Success(
+                    fr.passerelle.client.core.domain.model.SearchResult(query, emptyList(), 0, false)
+                )
             override suspend fun getThumbnail(path: String): Resource<ByteArray> = Resource.Error(AppError.NotFound)
             override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> =
                 Resource.Success("")
@@ -583,8 +623,19 @@ class FilesViewModelTest {
                     entries = entries,
                 )
             )
-            override suspend fun search(query: String, path: String, showHidden: Boolean): Resource<List<FileItem>> =
-                Resource.Success(emptyList())
+            override suspend fun search(
+                query: String,
+                path: String,
+                showHidden: Boolean,
+                category: fr.passerelle.client.core.domain.model.FileCategory?,
+                sortBy: SortOption,
+                sortOrder: SortDirection,
+                limit: Int?,
+                refresh: Boolean,
+            ): Resource<fr.passerelle.client.core.domain.model.SearchResult> =
+                Resource.Success(
+                    fr.passerelle.client.core.domain.model.SearchResult(query, emptyList(), 0, false)
+                )
             override suspend fun getThumbnail(path: String): Resource<ByteArray> {
                 inFlight += 1
                 if (inFlight > maxInFlight) maxInFlight = inFlight
@@ -641,8 +692,19 @@ class FilesViewModelTest {
                 showHidden: Boolean,
             ): Resource<DirectoryContent> = networkGate.await()
 
-            override suspend fun search(query: String, path: String, showHidden: Boolean): Resource<List<FileItem>> =
-                Resource.Success(emptyList())
+            override suspend fun search(
+                query: String,
+                path: String,
+                showHidden: Boolean,
+                category: fr.passerelle.client.core.domain.model.FileCategory?,
+                sortBy: SortOption,
+                sortOrder: SortDirection,
+                limit: Int?,
+                refresh: Boolean,
+            ): Resource<fr.passerelle.client.core.domain.model.SearchResult> =
+                Resource.Success(
+                    fr.passerelle.client.core.domain.model.SearchResult(query, emptyList(), 0, false)
+                )
 
             override suspend fun getThumbnail(path: String): Resource<ByteArray> = Resource.Error(AppError.NotFound)
 
@@ -680,6 +742,93 @@ class FilesViewModelTest {
         assertEquals(listOf("nouveau.jpg"), vm.uiState.value.entries.map { it.name })
         assertFalse(vm.uiState.value.isLoadingIndicatorVisible)
     }
+
+    @Test
+    fun `search supports scope toggle, category filter, forced refresh, and open parent folder`() = runTest {
+        viewModel.loadDirectory("Photos/Vacances")
+        fileRepo.nextSearchTotalCount = 350
+        fileRepo.nextSearchTruncated = true
+
+        viewModel.onSearchQueryChanged("plage")
+        assertEquals("Photos/Vacances", fileRepo.lastSearchPath)
+        assertEquals(350, viewModel.uiState.value.searchTotalCount)
+        assertTrue(viewModel.uiState.value.searchTruncated)
+        assertFalse(fileRepo.lastSearchRefresh)
+
+        viewModel.onToggleSearchScope()
+        assertTrue(viewModel.uiState.value.searchAllRoots)
+        assertEquals("", fileRepo.lastSearchPath)
+
+        viewModel.onSearchCategorySelected(fr.passerelle.client.core.domain.model.FileCategory.IMAGE)
+        assertEquals(fr.passerelle.client.core.domain.model.FileCategory.IMAGE, fileRepo.lastSearchCategory)
+
+        viewModel.refresh()
+        assertTrue(fileRepo.lastSearchRefresh)
+
+        viewModel.openParentFolder(fileRepo.file)
+        assertFalse(viewModel.uiState.value.isSearchActive)
+        assertEquals("Photos", fileRepo.lastPath)
+    }
+
+    @Test
+    fun `search conflates rapid intermediate queries while a request is in flight`() = runTest {
+        val firstGate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val executedQueries = mutableListOf<String>()
+        val gatingRepo = object : FileRepository {
+            override suspend fun browse(
+                path: String,
+                sortBy: SortOption,
+                sortOrder: SortDirection,
+                showHidden: Boolean,
+            ): Resource<DirectoryContent> = Resource.Success(
+                DirectoryContent(path, null, listOf(Breadcrumb("Racine", "")), emptyList())
+            )
+
+            override suspend fun search(
+                query: String,
+                path: String,
+                showHidden: Boolean,
+                category: fr.passerelle.client.core.domain.model.FileCategory?,
+                sortBy: SortOption,
+                sortOrder: SortDirection,
+                limit: Int?,
+                refresh: Boolean,
+            ): Resource<fr.passerelle.client.core.domain.model.SearchResult> {
+                executedQueries.add(query)
+                if (query == "p") {
+                    firstGate.await()
+                }
+                return Resource.Success(
+                    fr.passerelle.client.core.domain.model.SearchResult(query, emptyList(), 0, false)
+                )
+            }
+
+            override suspend fun getThumbnail(path: String): Resource<ByteArray> = Resource.Error(AppError.NotFound)
+            override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> =
+                Resource.Success("")
+        }
+
+        val vm = FilesViewModel(
+            browseDirectoryUseCase = BrowseDirectoryUseCase(gatingRepo),
+            searchFilesUseCase = SearchFilesUseCase(gatingRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = gatingRepo,
+            platformActions = platform,
+        )
+
+        // First query starts immediately; subsequent rapid keystrokes while in-flight are conflated
+        vm.onSearchQueryChanged("p")
+        vm.onSearchQueryChanged("pl")
+        vm.onSearchQueryChanged("pla")
+        vm.onSearchQueryChanged("plage")
+        firstGate.complete(Unit)
+        advanceUntilIdle()
+
+        assertEquals(listOf("p", "plage"), executedQueries)
+    }
 }
 
 private class SlowFileRepositoryForVm(
@@ -704,9 +853,20 @@ private class SlowFileRepositoryForVm(
         )
     }
 
-    override suspend fun search(query: String, path: String, showHidden: Boolean): Resource<List<FileItem>> {
+    override suspend fun search(
+        query: String,
+        path: String,
+        showHidden: Boolean,
+        category: fr.passerelle.client.core.domain.model.FileCategory?,
+        sortBy: SortOption,
+        sortOrder: SortDirection,
+        limit: Int?,
+        refresh: Boolean,
+    ): Resource<fr.passerelle.client.core.domain.model.SearchResult> {
         kotlinx.coroutines.delay(delayMs)
-        return Resource.Success(listOf(file))
+        return Resource.Success(
+            fr.passerelle.client.core.domain.model.SearchResult(query, listOf(file), 1, false)
+        )
     }
 
     override suspend fun getThumbnail(path: String): Resource<ByteArray> =

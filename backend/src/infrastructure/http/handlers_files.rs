@@ -1,4 +1,4 @@
-use crate::domain::entities::{DirectoryListing, FileEntry, SortBy, SortOrder};
+use crate::domain::entities::{DirectoryListing, SortBy, SortOrder};
 use crate::domain::errors::DomainError;
 use crate::infrastructure::http::error::ApiError;
 use crate::infrastructure::http::state::{AdminAuth, AppState};
@@ -49,28 +49,37 @@ pub struct SearchFilesQuery {
     pub path: String,
     #[serde(default)]
     pub show_hidden: bool,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SearchFilesResponse {
-    pub query: String,
-    pub results: Vec<FileEntry>,
+    #[serde(rename = "type", default)]
+    pub category: Option<crate::domain::entities::FileCategory>,
+    #[serde(default)]
+    pub sort_by: SortBy,
+    #[serde(default)]
+    pub sort_order: SortOrder,
+    #[serde(default)]
+    pub limit: Option<usize>,
+    #[serde(default)]
+    pub refresh: bool,
 }
 
 pub async fn search_files(
     State(state): State<AppState>,
     _auth: AdminAuth,
     Query(query): Query<SearchFilesQuery>,
-) -> Result<Json<SearchFilesResponse>, ApiError> {
-    let results = state
+) -> Result<Json<crate::domain::entities::SearchResult>, ApiError> {
+    let result = state
         .files
-        .search_files(&query.q, &query.path, query.show_hidden)
+        .search_files(crate::domain::entities::SearchOptions {
+            query: query.q,
+            base_path: query.path,
+            show_hidden: query.show_hidden,
+            category: query.category,
+            sort_by: query.sort_by,
+            sort_order: query.sort_order,
+            limit: query.limit,
+            refresh: query.refresh,
+        })
         .await?;
-    Ok(Json(SearchFilesResponse {
-        query: query.q,
-        results,
-    }))
+    Ok(Json(result))
 }
 
 #[derive(Debug, Deserialize)]
