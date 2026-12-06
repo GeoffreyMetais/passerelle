@@ -9,8 +9,7 @@ services:
       - "${API_PORT:-8080}:8080"
     environment:
       BIND_ADDR: "0.0.0.0:8080"
-      DATA_DIR: "/data"
-      DATA_DIRS: "${DATA_DIRS:-}"
+      DATA_DIRS: "${DATA_DIRS:-/data}"
       STATE_DIR: "/var/lib/passerelle"
       ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:?ADMIN_PASSWORD must be set in .env}"
@@ -22,7 +21,7 @@ services:
       RUST_LOG: "${RUST_LOG:-info}"
     volumes:
       # Use :rw to enable file mutations (rename, delete, copy, move), or :ro to enforce OS-level read-only.
-      - "${HOST_DATA_DIR:-./sample-data}:/data:ro"
+      - "${HOST_DATA_DIR:-./sample-data}:/data"
       # Optional: mount additional folders (with :rw or :ro) and list them in DATA_DIRS
       # (e.g. DATA_DIRS="Photos=/data,Videos=/data-videos:ro"), or add them dynamically from the admin UI:
       # - "/mnt/nas/videos:/data-videos:ro"

@@ -371,7 +371,7 @@ Request (optional fields for partial update):
 
 ## 6. Admin Root Folders Management (`Authorization: Bearer <accessToken>`)
 
-Passerelle supports configuring one or more accessible root directories via environment variables (`DATA_DIR` for a single legacy root, or `DATA_DIRS` as a comma-separated list with optional `Alias=/path` and optional `:ro` / `:rw` suffix, defaulting to read-write unless OS-mounted read-only) as well as dynamically via this API (persisted in SQLite).
+Passerelle supports configuring one or more accessible root directories via the single `DATA_DIRS` environment variable (a comma-separated list with optional `Alias=/path` and optional `:ro` / `:rw` suffix, defaulting to read-write unless OS-mounted read-only; legacy `DATA_DIR` is still accepted as fallback) as well as dynamically via this API (persisted in SQLite).
 
 - When **1** root directory is configured, `GET /api/v1/files?path=` lists its contents directly (100% backward compatible).
 - When **2 or more** root directories are configured, `GET /api/v1/files?path=` exposes a **virtual root** (`Racine`) listing each configured folder as a top-level directory identified by its alias (or folder basename).
@@ -388,7 +388,7 @@ Passerelle supports configuring one or more accessible root directories via envi
   "createdAt": "2026-11-27T09:30:00Z"
 }
 ```
-*(For static roots configured via `DATA_DIR` / `DATA_DIRS`, `id` is `null`, `isStatic` is `true`, and `createdAt` is `null`. Static roots cannot be deleted or patched via the API. `isReadOnly` is the effective read-only status (`true` if configured read-only OR `isOsReadOnly` is `true`). `isOsReadOnly` indicates that the underlying filesystem mount is read-only.)*
+*(For static roots configured via `DATA_DIRS`, `id` is `null`, `isStatic` is `true`, and `createdAt` is `null`. Static roots cannot be deleted or patched via the API. `isReadOnly` is the effective read-only status (`true` if configured read-only OR `isOsReadOnly` is `true`). `isOsReadOnly` indicates that the underlying filesystem mount is read-only.)*
 
 ### `GET /api/v1/roots`
 `200 OK` response:
