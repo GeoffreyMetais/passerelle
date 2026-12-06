@@ -1,6 +1,6 @@
 # Passerelle
 
-**Passerelle** is a self-hosted secure file and folder sharing solution, built around a **strict read-only** (`:ro`) architecture, a high-performance **Rust** backend, and a **Kotlin Multiplatform** client (native Android app + **Progressive Web App** `wasmJs` Material Design 3 Adaptive).
+**Passerelle** is a self-hosted secure file and folder sharing solution, built around a **non-destructive** architecture (supporting optional `:ro` read-only mounts), a high-performance **Rust** backend, and a **Kotlin Multiplatform** client (native Android app + **Progressive Web App** `wasmJs` Material Design 3 Adaptive).
 
 ---
 
@@ -27,8 +27,8 @@ Passerelle strictly separates the admin interface (PWA) from the API server and 
              │ • Service Worker & icons│   │ • Range & ZIP64 stream  │
              └─────────────────────────┘   └────────────┬────────────┘
                                                         │          │
-                                          read-only     │          │ SQLite WAL
-                                          (:ro)          │          │ + WebP thumbnails
+                                          host storage  │          │ SQLite WAL
+                                          (:ro optional)│          │ + WebP thumbnails
                                                         ▼          ▼
                                                      /data    /var/lib/passerelle
 ```
@@ -41,7 +41,7 @@ Passerelle strictly separates the admin interface (PWA) from the API server and 
 
 ## Key Features
 
-- **Read-Only Security (`:ro`)**: the `/data` directory is mounted strictly read-only. No file is ever created, renamed, or deleted on your NAS/storage, and every path is canonically validated (`PathGuard` with `canonicalize` + `starts_with`) to prevent any *path traversal*.
+- **Non-Destructive Access (optional `:ro` mount)**: Passerelle never creates, renames, or deletes files in your shared directories (you can optionally append `:ro` to the Docker volume mount for extra isolation), and every path is canonically validated (`PathGuard` with `canonicalize` + `starts_with`) to prevent any *path traversal*.
 - **On-the-fly ZIP64 streaming with no temporary storage**: folder shares are streamed directly over HTTP (`async_zip` in `Stored` mode) at constant memory usage, while skipping hidden NAS files and respecting the configurable `MAX_ZIP_SIZE_BYTES` limit.
 - **Download resume (`Range` / `206 Partial Content`)**: individual files support byte-range requests without double-counting quota on resumes (`bytes=N-` with `N > 0`).
 - **Full access control on links**:
@@ -70,9 +70,11 @@ Edit `deploy/.env` with your values. Example on a single domain (`partage.exempl
 ```dotenv
 API_PORT=8080
 WEB_PORT=3000
+# Host directory mounted into /data inside the container (append :ro in docker-compose.yml for read-only)
 HOST_DATA_DIR=/absolute/path/to/your/files
-# Optional: comma-separated list of multiple roots (supports Alias=/path syntax)
-# DATA_DIRS=Photos=/data,Videos=/data-videos
+# Single variable listing the exposed folder(s) inside the container (comma-separated, optional Alias=/path syntax)
+# Example for multiple subfolders: DATA_DIRS=Photos=/data/photos,Videos=/data/videos
+DATA_DIRS=/data
 
 APP_SCHEME=https
 APP_DOMAIN=partage.exemple.fr
@@ -203,7 +205,7 @@ cargo test
 # Run the server locally
 mkdir -p /tmp/passerelle-data /tmp/passerelle-state
 BIND_ADDR=127.0.0.1:8080 \
-DATA_DIR=/tmp/passerelle-data \
+DATA_DIRS=/tmp/passerelle-data \
 STATE_DIR=/tmp/passerelle-state \
 ADMIN_USERNAME=admin \
 ADMIN_PASSWORD=dev-password-123 \
