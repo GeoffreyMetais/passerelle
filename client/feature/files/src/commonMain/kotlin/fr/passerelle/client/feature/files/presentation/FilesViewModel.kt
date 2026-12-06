@@ -923,7 +923,7 @@ class FilesViewModel(
                             currentPath = content.currentPath,
                             parentPath = content.parentPath,
                             breadcrumbs = content.breadcrumbs,
-                            directories = content.entries.filter { it.isDirectory },
+                            directories = content.entries.filter { it.isDirectory && it.isWritable },
                             isCurrentDirWritable = content.isWritable,
                             isLoading = false,
                             error = null,

@@ -1096,7 +1096,7 @@ class FilesViewModelTest {
         viewModel.navigateDestinationPickerUp()
         val rootPicker = viewModel.uiState.value.destinationPicker!!
         assertEquals("", rootPicker.currentPath)
-        assertEquals(listOf("ReadOnlySub", "Dest"), rootPicker.directories.map { it.name })
+        assertEquals(listOf("Dest"), rootPicker.directories.map { it.name })
         assertFalse(rootPicker.isCurrentDirWritable)
 
         viewModel.navigateDestinationPicker("Dest")
