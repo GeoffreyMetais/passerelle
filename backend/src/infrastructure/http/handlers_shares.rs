@@ -1,8 +1,12 @@
-use crate::application::share_use_cases::{CreateShareCommand, ShareDto, UpdateShareCommand};
+use crate::application::share_use_cases::{
+    CreateShareCommand, CreateTextShareCommand, CreateUploadedFileShareCommand, ShareDto,
+    UpdateShareCommand,
+};
+use crate::domain::errors::DomainError;
 use crate::infrastructure::http::error::ApiError;
 use crate::infrastructure::http::state::{AdminAuth, AppState};
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Multipart, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
@@ -28,6 +32,82 @@ pub async fn create_share(
     Json(payload): Json<CreateShareCommand>,
 ) -> Result<(StatusCode, Json<ShareDto>), ApiError> {
     let dto = state.shares.create_share(payload).await?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+pub async fn create_text_share(
+    State(state): State<AppState>,
+    _auth: AdminAuth,
+    Json(payload): Json<CreateTextShareCommand>,
+) -> Result<(StatusCode, Json<ShareDto>), ApiError> {
+    let dto = state.shares.create_text_share(payload).await?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+pub async fn create_uploaded_file_share(
+    State(state): State<AppState>,
+    _auth: AdminAuth,
+    mut multipart: Multipart,
+) -> Result<(StatusCode, Json<ShareDto>), ApiError> {
+    let mut filename = "file".to_string();
+    let mut mime_type = None;
+    let mut custom_slug = None;
+    let mut password = None;
+    let mut expires_in_seconds = None;
+    let mut max_downloads = None;
+    let mut file_bytes = None;
+
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ApiError(DomainError::ValidationError(e.to_string())))?
+    {
+        let name = field.name().unwrap_or("").to_string();
+        if name == "file" {
+            if let Some(fname) = field.file_name() {
+                if !fname.is_empty() {
+                    filename = fname.to_string();
+                }
+            }
+            if let Some(m) = field.content_type() {
+                mime_type = Some(m.to_string());
+            }
+            let bytes = field
+                .bytes()
+                .await
+                .map_err(|e| ApiError(DomainError::ValidationError(e.to_string())))?;
+            file_bytes = Some(bytes);
+        } else {
+            let text = field.text().await.unwrap_or_default();
+            match name.as_str() {
+                "customSlug" => custom_slug = Some(text).filter(|s| !s.is_empty()),
+                "password" => password = Some(text).filter(|s| !s.is_empty()),
+                "expiresInSeconds" => expires_in_seconds = text.parse().ok(),
+                "maxDownloads" => max_downloads = text.parse().ok(),
+                _ => {}
+            }
+        }
+    }
+
+    let Some(bytes) = file_bytes else {
+        return Err(ApiError(DomainError::ValidationError(
+            "Missing file part in multipart upload".to_string(),
+        )));
+    };
+
+    let mut cursor = std::io::Cursor::new(bytes);
+
+    let cmd = CreateUploadedFileShareCommand {
+        custom_slug,
+        password,
+        expires_in_seconds,
+        max_downloads,
+    };
+
+    let dto = state
+        .shares
+        .create_uploaded_file_share(cmd, &filename, mime_type, &mut cursor)
+        .await?;
     Ok((StatusCode::CREATED, Json(dto)))
 }
 

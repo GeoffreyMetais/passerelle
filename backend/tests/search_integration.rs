@@ -43,6 +43,7 @@ async fn search_supports_accents_multi_tokens_path_categories_sorting_and_trunca
         allowed_origins: vec!["http://localhost:3000".to_string()],
         max_zip_size_bytes: DEFAULT_MAX_ZIP_SIZE_BYTES,
         search_index_refresh_secs: 0,
+        ..Config::default()
     };
 
     let app = build_app(&config).await.unwrap();

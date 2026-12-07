@@ -1,6 +1,9 @@
 use super::ShareUseCases;
-use super::commands::{CreateShareCommand, ShareDto, UpdateShareCommand};
-use crate::domain::entities::ShareLink;
+use super::commands::{
+    CreateShareCommand, CreateTextShareCommand, CreateUploadedFileShareCommand, ShareDto,
+    UpdateShareCommand,
+};
+use crate::domain::entities::{ShareKind, ShareLink};
 use crate::domain::errors::DomainError;
 use crate::domain::ports::SharePatch;
 use crate::domain::value_objects::{RelativeFilePath, Slug};
@@ -69,6 +72,15 @@ impl ShareUseCases {
             relative_path: rel_path,
             target_name: meta.name,
             is_directory: meta.is_directory,
+            kind: ShareKind::File,
+            file_size_bytes: Some(meta.total_size_bytes),
+            mime_type: meta.mime_type,
+            text_content: None,
+            is_markdown: false,
+            is_encrypted: false,
+            encryption_mode: None,
+            encryption_iv: None,
+            encryption_salt: None,
             password_hash,
             expires_at,
             max_downloads,
@@ -79,6 +91,193 @@ impl ShareUseCases {
         };
 
         self.shares.create(&share).await?;
+        Ok(self.to_dto(&share, now))
+    }
+
+    pub async fn create_text_share(
+        &self,
+        cmd: CreateTextShareCommand,
+    ) -> Result<ShareDto, DomainError> {
+        if cmd.content.len() as u64 > self.max_text_size_bytes {
+            return Err(DomainError::PayloadTooLarge);
+        }
+
+        let now = Utc::now();
+        let expires_at = match cmd.expires_in_seconds {
+            Some(secs) if secs <= 0 => {
+                return Err(DomainError::ValidationError(
+                    "expiresInSeconds must be strictly positive.".to_string(),
+                ));
+            }
+            Some(secs) => Some(now + Duration::seconds(secs)),
+            None => None,
+        };
+
+        let max_downloads = match cmd.max_downloads {
+            Some(max) if max <= 0 => {
+                return Err(DomainError::ValidationError(
+                    "maxDownloads must be strictly positive.".to_string(),
+                ));
+            }
+            Some(max) => Some(max as u64),
+            None => None,
+        };
+
+        let password_hash = match cmd.password {
+            Some(ref p) if p.is_empty() => {
+                return Err(DomainError::ValidationError(
+                    "The password cannot be empty.".to_string(),
+                ));
+            }
+            Some(ref p) => Some(self.hasher.hash_password(p)?),
+            None => None,
+        };
+
+        let slug = match cmd.custom_slug {
+            Some(ref raw) => {
+                let s = Slug::parse(raw)?;
+                if self.shares.find_by_slug(&s).await?.is_some() {
+                    return Err(DomainError::SlugAlreadyExists);
+                }
+                s
+            }
+            None => self.generate_unique_slug().await?,
+        };
+
+        let target_name = cmd.title.unwrap_or_else(|| "Notes".to_string());
+        let share = ShareLink {
+            id: Uuid::now_v7(),
+            slug,
+            relative_path: RelativeFilePath::from_trusted(""),
+            target_name,
+            is_directory: false,
+            kind: ShareKind::Text,
+            file_size_bytes: Some(cmd.content.len() as u64),
+            mime_type: Some("text/plain; charset=utf-8".to_string()),
+            text_content: Some(cmd.content),
+            is_markdown: cmd.is_markdown,
+            is_encrypted: cmd.is_encrypted,
+            encryption_mode: cmd.encryption_mode,
+            encryption_iv: cmd.encryption_iv,
+            encryption_salt: cmd.encryption_salt,
+            password_hash,
+            expires_at,
+            max_downloads,
+            download_count: 0,
+            is_revoked: false,
+            created_at: now,
+            last_accessed_at: None,
+        };
+
+        self.shares.create(&share).await?;
+        Ok(self.to_dto(&share, now))
+    }
+
+    pub async fn create_uploaded_file_share(
+        &self,
+        cmd: CreateUploadedFileShareCommand,
+        filename: &str,
+        mime_type: Option<String>,
+        stream: &mut (dyn tokio::io::AsyncRead + Unpin + Send),
+    ) -> Result<ShareDto, DomainError> {
+        let share_id = Uuid::now_v7();
+        let (_, size_bytes) = self
+            .upload_storage
+            .store_upload(share_id, filename, stream, self.max_upload_size_bytes)
+            .await?;
+
+        let now = Utc::now();
+        let expires_at = match cmd.expires_in_seconds {
+            Some(secs) if secs <= 0 => {
+                let _ = self.upload_storage.delete_upload(share_id).await;
+                return Err(DomainError::ValidationError(
+                    "expiresInSeconds must be strictly positive.".to_string(),
+                ));
+            }
+            Some(secs) => Some(now + Duration::seconds(secs)),
+            None => None,
+        };
+
+        let max_downloads = match cmd.max_downloads {
+            Some(max) if max <= 0 => {
+                let _ = self.upload_storage.delete_upload(share_id).await;
+                return Err(DomainError::ValidationError(
+                    "maxDownloads must be strictly positive.".to_string(),
+                ));
+            }
+            Some(max) => Some(max as u64),
+            None => None,
+        };
+
+        let password_hash = match cmd.password {
+            Some(ref p) if p.is_empty() => {
+                let _ = self.upload_storage.delete_upload(share_id).await;
+                return Err(DomainError::ValidationError(
+                    "The password cannot be empty.".to_string(),
+                ));
+            }
+            Some(ref p) => Some(self.hasher.hash_password(p)?),
+            None => None,
+        };
+
+        let slug = match cmd.custom_slug {
+            Some(ref raw) => match Slug::parse(raw) {
+                Ok(s) => {
+                    if self.shares.find_by_slug(&s).await?.is_some() {
+                        let _ = self.upload_storage.delete_upload(share_id).await;
+                        return Err(DomainError::SlugAlreadyExists);
+                    }
+                    s
+                }
+                Err(e) => {
+                    let _ = self.upload_storage.delete_upload(share_id).await;
+                    return Err(e);
+                }
+            },
+            None => match self.generate_unique_slug().await {
+                Ok(s) => s,
+                Err(e) => {
+                    let _ = self.upload_storage.delete_upload(share_id).await;
+                    return Err(e);
+                }
+            },
+        };
+
+        let resolved_mime = mime_type.or_else(|| {
+            mime_guess::from_path(filename)
+                .first_raw()
+                .map(ToString::to_string)
+        });
+
+        let share = ShareLink {
+            id: share_id,
+            slug,
+            relative_path: RelativeFilePath::from_trusted(""),
+            target_name: filename.to_string(),
+            is_directory: false,
+            kind: ShareKind::UploadedFile,
+            file_size_bytes: Some(size_bytes),
+            mime_type: resolved_mime,
+            text_content: None,
+            is_markdown: false,
+            is_encrypted: false,
+            encryption_mode: None,
+            encryption_iv: None,
+            encryption_salt: None,
+            password_hash,
+            expires_at,
+            max_downloads,
+            download_count: 0,
+            is_revoked: false,
+            created_at: now,
+            last_accessed_at: None,
+        };
+
+        if let Err(e) = self.shares.create(&share).await {
+            let _ = self.upload_storage.delete_upload(share_id).await;
+            return Err(e);
+        }
+
         Ok(self.to_dto(&share, now))
     }
 
@@ -151,7 +350,14 @@ impl ShareUseCases {
     }
 
     pub async fn delete_share(&self, id: Uuid) -> Result<(), DomainError> {
-        self.shares.delete(id).await
+        let share = self.shares.find_by_id(id).await?;
+        self.shares.delete(id).await?;
+        if let Some(s) = share {
+            if s.kind == ShareKind::UploadedFile {
+                let _ = self.upload_storage.delete_upload(id).await;
+            }
+        }
+        Ok(())
     }
 
     pub async fn generate_qr_svg(&self, id: Uuid) -> Result<String, DomainError> {

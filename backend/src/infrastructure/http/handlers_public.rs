@@ -1,4 +1,5 @@
 use crate::application::share_use_cases::PublicShareStatus;
+use crate::domain::entities::{EncryptionMode, ShareKind};
 use crate::domain::errors::DomainError;
 use crate::infrastructure::fs::{collect_zip_entries, stream_directory_zip};
 use crate::infrastructure::http::error::ApiError;
@@ -6,13 +7,14 @@ use crate::infrastructure::http::handlers_files::sanitize_filename;
 use crate::infrastructure::http::state::{AppState, extract_client_ip};
 use askama::Template;
 use axum::Form;
+use axum::Json;
 use axum::body::Body;
 use axum::extract::{Path, Query, Request, State};
 use axum::http::{Extensions, HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
@@ -49,11 +51,32 @@ enum PublicViewState {
         size_label: String,
         expires_label: Option<String>,
     },
+    ReadyText {
+        slug: String,
+        target_name: String,
+        size_label: String,
+        expires_label: Option<String>,
+        is_markdown: bool,
+        is_encrypted: bool,
+        encryption_mode_str: String,
+        is_burn_after_reading: bool,
+    },
 }
 
 #[derive(Debug, Deserialize)]
 pub struct PublicPageQuery {
     pub error: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevealTextResponse {
+    pub content: String,
+    pub is_markdown: bool,
+    pub is_encrypted: bool,
+    pub encryption_mode: Option<EncryptionMode>,
+    pub encryption_iv: Option<String>,
+    pub encryption_salt: Option<String>,
 }
 
 pub async fn get_public_share(
@@ -104,26 +127,59 @@ pub async fn get_public_share(
             let expires_label = share
                 .expires_at
                 .map(|dt| dt.format("%d/%m/%Y à %H:%M UTC").to_string());
-            let kind = if share.is_directory {
-                "Archive ZIP"
+            if share.kind == ShareKind::Text {
+                let encryption_mode_str = match share.encryption_mode {
+                    Some(EncryptionMode::FragmentKey) => "fragmentKey".to_string(),
+                    Some(EncryptionMode::Passphrase) => "passphrase".to_string(),
+                    None => "".to_string(),
+                };
+                let is_burn_after_reading = share.max_downloads.is_some();
+                let tpl = SharePageTemplate {
+                    title: format!("{} — Passerelle", share.target_name),
+                    og_title: share.target_name.clone(),
+                    og_description: format!("Note textuelle · {size_label}"),
+                    og_url,
+                    public_path_prefix: prefix,
+                    state: PublicViewState::ReadyText {
+                        slug: share.slug.as_str().to_string(),
+                        target_name: share.target_name,
+                        size_label,
+                        expires_label,
+                        is_markdown: share.is_markdown,
+                        is_encrypted: share.is_encrypted,
+                        encryption_mode_str,
+                        is_burn_after_reading,
+                    },
+                };
+                render_html(StatusCode::OK, tpl)
             } else {
-                "Fichier"
-            };
-            let tpl = SharePageTemplate {
-                title: format!("{} — Passerelle", share.target_name),
-                og_title: share.target_name.clone(),
-                og_description: format!("{kind} · {size_label}"),
-                og_url,
-                public_path_prefix: prefix,
-                state: PublicViewState::Ready {
-                    slug: share.slug.as_str().to_string(),
-                    target_name: share.target_name,
-                    is_directory: share.is_directory,
-                    size_label,
-                    expires_label,
-                },
-            };
-            render_html(StatusCode::OK, tpl)
+                let kind = match share.kind {
+                    ShareKind::File => {
+                        if share.is_directory {
+                            "Archive ZIP"
+                        } else {
+                            "Fichier"
+                        }
+                    }
+                    ShareKind::UploadedFile => "Fichier téléversé",
+                    ShareKind::Text => "Note textuelle",
+                };
+                let tpl = SharePageTemplate {
+                    title: format!("{} — Passerelle", share.target_name),
+                    og_title: share.target_name.clone(),
+                    og_description: format!("{kind} · {size_label}"),
+                    og_url,
+                    public_path_prefix: prefix,
+                    state: PublicViewState::Ready {
+                        slug: share.slug.as_str().to_string(),
+                        target_name: share.target_name,
+                        is_directory: share.is_directory,
+                        size_label,
+                        expires_label,
+                    },
+                };
+                render_html(StatusCode::OK, tpl)
+            }
         }
         Err(DomainError::ShareExpired) => render_gone(
             "Lien expiré",
@@ -223,6 +279,30 @@ pub async fn unlock_public_share(
     }
 }
 
+pub async fn reveal_public_share(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    headers: HeaderMap,
+    req: Request,
+) -> Result<Json<RevealTextResponse>, ApiError> {
+    let cookie_val = extract_unlock_cookie(&headers, &slug);
+    let provided_password = extract_basic_auth_password(req.headers());
+
+    let share = state
+        .shares
+        .reveal_text_share(&slug, cookie_val.as_deref(), provided_password.as_deref())
+        .await?;
+
+    Ok(Json(RevealTextResponse {
+        content: share.text_content.unwrap_or_default(),
+        is_markdown: share.is_markdown,
+        is_encrypted: share.is_encrypted,
+        encryption_mode: share.encryption_mode,
+        encryption_iv: share.encryption_iv,
+        encryption_salt: share.encryption_salt,
+    }))
+}
+
 pub async fn download_public_share(
     State(state): State<AppState>,
     Path(slug): Path<String>,
@@ -243,47 +323,95 @@ pub async fn download_public_share(
         )
         .await?;
 
-    let abs_path = state.path_guard.resolve(&share.relative_path)?;
+    match share.kind {
+        ShareKind::File => {
+            let abs_path = state.path_guard.resolve(&share.relative_path)?;
+            if share.is_directory {
+                let zip_entries =
+                    collect_zip_entries(&state.path_guard, &abs_path, &share.target_name).await?;
+                let stream = stream_directory_zip(zip_entries);
+                let zip_name = format!("{}.zip", share.target_name);
+                let disp = format!(
+                    "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+                    sanitize_filename(&zip_name),
+                    urlencoding::encode(&zip_name)
+                );
+                let mut resp = Response::new(Body::from_stream(stream));
+                *resp.status_mut() = StatusCode::OK;
+                resp.headers_mut().insert(
+                    header::CONTENT_TYPE,
+                    HeaderValue::from_static("application/zip"),
+                );
+                if let Ok(val) = HeaderValue::from_str(&disp) {
+                    resp.headers_mut().insert(header::CONTENT_DISPOSITION, val);
+                }
+                resp.headers_mut()
+                    .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+                Ok(resp)
+            } else {
+                let mut response = ServeFile::new(abs_path).oneshot(req).await.map_err(|e| {
+                    ApiError(DomainError::Internal(format!("ServeFile error: {e}")))
+                })?;
 
-    if share.is_directory {
-        let zip_entries =
-            collect_zip_entries(&state.path_guard, &abs_path, &share.target_name).await?;
-        let stream = stream_directory_zip(zip_entries);
-        let zip_name = format!("{}.zip", share.target_name);
-        let disp = format!(
-            "attachment; filename=\"{}\"; filename*=UTF-8''{}",
-            sanitize_filename(&zip_name),
-            urlencoding::encode(&zip_name)
-        );
-        let mut resp = Response::new(Body::from_stream(stream));
-        *resp.status_mut() = StatusCode::OK;
-        resp.headers_mut().insert(
-            header::CONTENT_TYPE,
-            HeaderValue::from_static("application/zip"),
-        );
-        if let Ok(val) = HeaderValue::from_str(&disp) {
-            resp.headers_mut().insert(header::CONTENT_DISPOSITION, val);
+                let disp = format!(
+                    "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+                    sanitize_filename(&share.target_name),
+                    urlencoding::encode(&share.target_name)
+                );
+                if let Ok(val) = HeaderValue::from_str(&disp) {
+                    response
+                        .headers_mut()
+                        .insert(header::CONTENT_DISPOSITION, val);
+                }
+                Ok(response.map(Body::new))
+            }
         }
-        resp.headers_mut()
-            .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
-        Ok(resp)
-    } else {
-        let mut response = ServeFile::new(abs_path)
-            .oneshot(req)
-            .await
-            .map_err(|e| ApiError(DomainError::Internal(format!("ServeFile error: {e}"))))?;
+        ShareKind::UploadedFile => {
+            let abs_path = state
+                .upload_storage
+                .resolve_path(share.id, &share.target_name)
+                .await?;
+            let mut response = ServeFile::new(abs_path)
+                .oneshot(req)
+                .await
+                .map_err(|e| ApiError(DomainError::Internal(format!("ServeFile error: {e}"))))?;
 
-        let disp = format!(
-            "attachment; filename=\"{}\"; filename*=UTF-8''{}",
-            sanitize_filename(&share.target_name),
-            urlencoding::encode(&share.target_name)
-        );
-        if let Ok(val) = HeaderValue::from_str(&disp) {
-            response
-                .headers_mut()
-                .insert(header::CONTENT_DISPOSITION, val);
+            let disp = format!(
+                "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+                sanitize_filename(&share.target_name),
+                urlencoding::encode(&share.target_name)
+            );
+            if let Ok(val) = HeaderValue::from_str(&disp) {
+                response
+                    .headers_mut()
+                    .insert(header::CONTENT_DISPOSITION, val);
+            }
+            Ok(response.map(Body::new))
         }
-        Ok(response.map(Body::new))
+        ShareKind::Text => {
+            let content = share.text_content.unwrap_or_default();
+            let filename = format!("{}.txt", share.target_name);
+            let disp = format!(
+                "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+                sanitize_filename(&filename),
+                urlencoding::encode(&filename)
+            );
+            let mut resp = Response::new(Body::from(content));
+            *resp.status_mut() = StatusCode::OK;
+            let ctype = share
+                .mime_type
+                .as_deref()
+                .unwrap_or("text/plain; charset=utf-8");
+            if let Ok(val) = HeaderValue::from_str(ctype) {
+                resp.headers_mut().insert(header::CONTENT_TYPE, val);
+            }
+            if let Ok(val) = HeaderValue::from_str(&disp) {
+                resp.headers_mut().insert(header::CONTENT_DISPOSITION, val);
+            }
+            resp.headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            Ok(resp)
+        }
     }
 }
 

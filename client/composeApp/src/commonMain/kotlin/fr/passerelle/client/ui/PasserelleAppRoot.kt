@@ -78,6 +78,7 @@ import fr.passerelle.client.feature.files.presentation.FilesViewModel
 import fr.passerelle.client.feature.files.ui.FilesRoute
 import fr.passerelle.client.feature.settings.presentation.SettingsViewModel
 import fr.passerelle.client.feature.settings.ui.SettingsRoute
+import fr.passerelle.client.feature.shares.presentation.IncomingSharePayload
 import fr.passerelle.client.feature.shares.presentation.SharesViewModel
 import fr.passerelle.client.feature.shares.ui.SharesRoute
 import kotlinx.serialization.Serializable
@@ -123,7 +124,10 @@ internal fun navigationSuiteTypeFor(
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun PasserelleAppRoot() {
+fun PasserelleAppRoot(
+    incomingShare: IncomingSharePayload? = null,
+    onIncomingShareConsumed: () -> Unit = {},
+) {
     val systemDark = isSystemInDarkTheme()
     var darkThemeOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
     val useDarkTheme = darkThemeOverride ?: systemDark
@@ -159,6 +163,19 @@ fun PasserelleAppRoot() {
         } else {
             val navController = rememberNavController()
             val backStackEntry by navController.currentBackStackEntryAsState()
+
+            LaunchedEffect(incomingShare) {
+                if (incomingShare != null) {
+                    navController.navigate(AppDestination.Shares) {
+                        popUpTo(navController.graph.findStartDestination().id) {
+                            saveState = true
+                        }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            }
+
             val currentDestination: AppDestination? = when {
                 backStackEntry == null -> null
                 backStackEntry?.destination?.hasRoute<AppDestination.Shares>() == true -> AppDestination.Shares
@@ -361,7 +378,11 @@ fun PasserelleAppRoot() {
                                 }
                                 composable<AppDestination.Shares> {
                                     val sharesViewModel: SharesViewModel = koinViewModel()
-                                    SharesRoute(viewModel = sharesViewModel)
+                                    SharesRoute(
+                                         viewModel = sharesViewModel,
+                                         incomingShare = incomingShare,
+                                         onIncomingShareConsumed = onIncomingShareConsumed,
+                                     )
                                 }
                                 composable<AppDestination.Settings> {
                                     val settingsViewModel: SettingsViewModel = koinViewModel()

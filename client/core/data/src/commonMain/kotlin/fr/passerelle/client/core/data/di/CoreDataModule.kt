@@ -10,6 +10,8 @@ import fr.passerelle.client.core.domain.repository.ShareRepository
 import fr.passerelle.client.core.domain.usecase.BrowseDirectoryUseCase
 import fr.passerelle.client.core.domain.usecase.CopyFilesUseCase
 import fr.passerelle.client.core.domain.usecase.CreateShareUseCase
+import fr.passerelle.client.core.domain.usecase.CreateTextShareUseCase
+import fr.passerelle.client.core.domain.usecase.UploadAndShareFileUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteFilesUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteShareUseCase
 import fr.passerelle.client.core.domain.usecase.GetCachedDirectoryUseCase
@@ -65,6 +67,8 @@ val coreDataModule = module {
     factory { CopyFilesUseCase(get()) }
     factory { MoveFilesUseCase(get()) }
     factory { CreateShareUseCase(get()) }
+    factory { CreateTextShareUseCase(get()) }
+    factory { UploadAndShareFileUseCase(get()) }
     factory { GetSharesUseCase(get()) }
     factory { ObserveSharesUseCase(get()) }
     factory { UpdateShareUseCase(get()) }

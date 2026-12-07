@@ -7,6 +7,9 @@ import fr.passerelle.client.core.domain.model.Breadcrumb
 import fr.passerelle.client.core.domain.model.CreateShareParams
 import fr.passerelle.client.core.domain.model.DirectoryContent
 import fr.passerelle.client.core.domain.model.FileItem
+import fr.passerelle.client.core.domain.model.EncryptionMode
+import fr.passerelle.client.core.domain.model.Share
+import fr.passerelle.client.core.domain.model.ShareKind
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.SortDirection
 import fr.passerelle.client.core.domain.model.SortOption
@@ -253,6 +256,7 @@ class FakeShareRepository : ShareRepository {
     val shares = mutableListOf<ShareLink>()
     private val sharesFlow = MutableStateFlow<List<ShareLink>>(emptyList())
     var nextCreateError: AppError? = null
+    var nextUploadError: AppError? = null
     var lastCreateParams: CreateShareParams? = null
     var lastUpdateParams: UpdateShareParams? = null
     var lastDeletedId: String? = null
@@ -274,6 +278,93 @@ class FakeShareRepository : ShareRepository {
             hasPassword = !params.password.isNullOrEmpty(),
             expiresAt = null,
             maxDownloads = params.maxDownloads,
+            downloadCount = 0,
+            isRevoked = false,
+            isActive = true,
+            createdAt = Instant.parse("2026-11-27T09:30:00Z"),
+            lastAccessedAt = null,
+        )
+        shares.add(0, created)
+        sharesFlow.value = shares.toList()
+        return Resource.Success(created)
+    }
+
+    override suspend fun createTextShare(
+        content: String,
+        title: String?,
+        isMarkdown: Boolean,
+        isEncrypted: Boolean,
+        encryptionMode: EncryptionMode?,
+        encryptionIv: String?,
+        encryptionSalt: String?,
+        customSlug: String?,
+        password: String?,
+        expiresInSeconds: Long?,
+        maxDownloads: Long?,
+    ): Resource<Share> {
+        nextCreateError?.let { return Resource.Error(it) }
+        val slug = customSlug ?: "txt12345"
+        val created = ShareLink(
+            id = "share-${shares.size + 1}",
+            slug = slug,
+            publicUrl = "https://s.domaine.fr/$slug",
+            directDownloadUrl = "https://s.domaine.fr/d/$slug",
+            targetName = title ?: "Text",
+            relativePath = "",
+            isDirectory = false,
+            kind = ShareKind.TEXT,
+            fileSizeBytes = content.encodeToByteArray().size.toLong(),
+            mimeType = "text/plain",
+            isMarkdown = isMarkdown,
+            isEncrypted = isEncrypted,
+            encryptionMode = encryptionMode,
+            encryptionIv = encryptionIv,
+            encryptionSalt = encryptionSalt,
+            hasPassword = !password.isNullOrEmpty(),
+            expiresAt = null,
+            maxDownloads = maxDownloads?.toInt(),
+            downloadCount = 0,
+            isRevoked = false,
+            isActive = true,
+            createdAt = Instant.parse("2026-11-27T09:30:00Z"),
+            lastAccessedAt = null,
+        )
+        shares.add(0, created)
+        sharesFlow.value = shares.toList()
+        return Resource.Success(created)
+    }
+
+    override suspend fun uploadAndShareFile(
+        fileName: String,
+        mimeType: String?,
+        fileBytes: ByteArray,
+        customSlug: String?,
+        password: String?,
+        expiresInSeconds: Long?,
+        maxDownloads: Long?,
+    ): Resource<Share> {
+        nextUploadError?.let { return Resource.Error(it) }
+        nextCreateError?.let { return Resource.Error(it) }
+        val slug = customSlug ?: "up12345"
+        val created = ShareLink(
+            id = "share-${shares.size + 1}",
+            slug = slug,
+            publicUrl = "https://s.domaine.fr/$slug",
+            directDownloadUrl = "https://s.domaine.fr/d/$slug",
+            targetName = fileName,
+            relativePath = fileName,
+            isDirectory = false,
+            kind = ShareKind.UPLOADED_FILE,
+            fileSizeBytes = fileBytes.size.toLong(),
+            mimeType = mimeType ?: "application/octet-stream",
+            isMarkdown = false,
+            isEncrypted = false,
+            encryptionMode = null,
+            encryptionIv = null,
+            encryptionSalt = null,
+            hasPassword = !password.isNullOrEmpty(),
+            expiresAt = null,
+            maxDownloads = maxDownloads?.toInt(),
             downloadCount = 0,
             isRevoked = false,
             isActive = true,

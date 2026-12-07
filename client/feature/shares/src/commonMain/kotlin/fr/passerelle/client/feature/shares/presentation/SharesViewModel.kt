@@ -4,14 +4,19 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fr.passerelle.client.core.domain.error.onError
 import fr.passerelle.client.core.domain.error.onSuccess
+import fr.passerelle.client.core.domain.model.EncryptionMode
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.UpdateShareParams
+import fr.passerelle.client.core.domain.usecase.CreateTextShareUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteShareUseCase
 import fr.passerelle.client.core.domain.usecase.GetShareQrSvgUseCase
 import fr.passerelle.client.core.domain.usecase.GetSharesUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveSharesUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateShareUseCase
+import fr.passerelle.client.core.domain.usecase.UploadAndShareFileUseCase
+import fr.passerelle.client.core.platform.PickedFile
 import fr.passerelle.client.core.platform.PlatformActions
+import fr.passerelle.client.core.platform.TextCryptoProvider
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +33,9 @@ class SharesViewModel(
     private val updateShareUseCase: UpdateShareUseCase,
     private val deleteShareUseCase: DeleteShareUseCase,
     private val getShareQrSvgUseCase: GetShareQrSvgUseCase,
+    private val createTextShareUseCase: CreateTextShareUseCase,
+    private val uploadAndShareFileUseCase: UploadAndShareFileUseCase,
+    private val textCryptoProvider: TextCryptoProvider,
     private val platformActions: PlatformActions,
 ) : ViewModel() {
 
@@ -114,6 +122,280 @@ class SharesViewModel(
         _uiState.update { it.copy(qrSvgForModal = null, qrShareTitle = null) }
     }
 
+    // Incoming Share handling
+    fun onIncomingShare(payload: IncomingSharePayload) {
+        when (payload) {
+            is IncomingSharePayload.Text -> {
+                _uiState.update {
+                    it.copy(
+                        showCreateTextDialog = true,
+                        textContentInput = payload.content,
+                        textTitleInput = payload.title.orEmpty(),
+                        isEncryptedInput = false,
+                        burnAfterReadingInput = false,
+                        textShareError = null,
+                    )
+                }
+            }
+            is IncomingSharePayload.File -> {
+                _uiState.update {
+                    it.copy(
+                        showUploadFileDialog = true,
+                        uploadFile = payload.pickedFile,
+                        uploadFileError = null,
+                    )
+                }
+            }
+        }
+    }
+
+    // Text Share Dialog methods
+    fun openCreateTextDialog() {
+        _uiState.update {
+            it.copy(
+                showCreateTextDialog = true,
+                textContentInput = "",
+                textTitleInput = "",
+                isMarkdownInput = false,
+                isEncryptedInput = false,
+                encryptionModeInput = EncryptionMode.FRAGMENT_KEY,
+                textPassphraseInput = "",
+                burnAfterReadingInput = false,
+                textCustomSlugInput = "",
+                textPasswordInput = "",
+                textExpiresInSecondsInput = null,
+                textMaxDownloadsInput = null,
+                textShareError = null,
+            )
+        }
+    }
+
+    fun dismissCreateTextDialog() {
+        _uiState.update { it.copy(showCreateTextDialog = false, textShareError = null) }
+    }
+
+    fun updateTextContent(content: String) {
+        _uiState.update { it.copy(textContentInput = content, textShareError = null) }
+    }
+
+    fun updateTextTitle(title: String) {
+        _uiState.update { it.copy(textTitleInput = title, textShareError = null) }
+    }
+
+    fun updateTextMarkdown(isMarkdown: Boolean) {
+        _uiState.update { it.copy(isMarkdownInput = isMarkdown) }
+    }
+
+    fun updateTextEncrypted(isEncrypted: Boolean) {
+        _uiState.update { it.copy(isEncryptedInput = isEncrypted) }
+    }
+
+    fun updateTextEncryptionMode(mode: EncryptionMode) {
+        _uiState.update { it.copy(encryptionModeInput = mode) }
+    }
+
+    fun updateTextPassphrase(passphrase: String) {
+        _uiState.update { it.copy(textPassphraseInput = passphrase, textShareError = null) }
+    }
+
+    fun updateTextBurnAfterReading(burn: Boolean) {
+        _uiState.update { it.copy(burnAfterReadingInput = burn) }
+    }
+
+    fun updateTextCustomSlug(slug: String) {
+        _uiState.update { it.copy(textCustomSlugInput = slug, textShareError = null) }
+    }
+
+    fun updateTextPassword(password: String) {
+        _uiState.update { it.copy(textPasswordInput = password, textShareError = null) }
+    }
+
+    fun updateTextExpires(expires: Long?) {
+        _uiState.update { it.copy(textExpiresInSecondsInput = expires) }
+    }
+
+    fun updateTextMaxDownloads(maxDownloads: Long?) {
+        _uiState.update { it.copy(textMaxDownloadsInput = maxDownloads) }
+    }
+
+    fun createTextShare() {
+        val state = _uiState.value
+        if (state.isCreatingTextShare) return
+        if (state.textContentInput.isBlank()) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCreatingTextShare = true, textShareError = null) }
+
+            val content = state.textContentInput
+            val isEncrypted = state.isEncryptedInput
+            val encryptionMode = state.encryptionModeInput
+            val maxDownloads = if (state.burnAfterReadingInput) 1L else state.textMaxDownloadsInput
+
+            if (isEncrypted) {
+                when (encryptionMode) {
+                    EncryptionMode.FRAGMENT_KEY -> {
+                        val encrypted = textCryptoProvider.encryptWithRandomKey(content)
+                        createTextShareUseCase(
+                            content = encrypted.ciphertextBase64Url,
+                            title = state.textTitleInput.takeIf { it.isNotBlank() },
+                            isMarkdown = state.isMarkdownInput,
+                            isEncrypted = true,
+                            encryptionMode = EncryptionMode.FRAGMENT_KEY,
+                            encryptionIv = encrypted.ivBase64Url,
+                            encryptionSalt = encrypted.saltBase64Url,
+                            customSlug = state.textCustomSlugInput.takeIf { it.isNotBlank() },
+                            password = state.textPasswordInput.takeIf { it.isNotBlank() },
+                            expiresInSeconds = state.textExpiresInSecondsInput,
+                            maxDownloads = maxDownloads,
+                        ).onSuccess { share ->
+                            val fullSecretUrl = "${share.publicUrl}#key=${encrypted.keyBase64Url}"
+                            platformActions.copyToClipboard(fullSecretUrl)
+                            _uiState.update {
+                                it.copy(
+                                    showCreateTextDialog = false,
+                                    isCreatingTextShare = false,
+                                    createdSecretUrl = fullSecretUrl,
+                                )
+                            }
+                            _events.emit(SharesEvent.ShowMessage(SharesEvent.ShowMessage.MessageType.LINK_COPIED))
+                        }.onError { err ->
+                            _uiState.update { it.copy(isCreatingTextShare = false, textShareError = err.toSharesUiError()) }
+                        }
+                    }
+                    EncryptionMode.PASSPHRASE -> {
+                        val passphrase = state.textPassphraseInput
+                        val encrypted = textCryptoProvider.encryptWithPassphrase(content, passphrase)
+                        createTextShareUseCase(
+                            content = encrypted.ciphertextBase64Url,
+                            title = state.textTitleInput.takeIf { it.isNotBlank() },
+                            isMarkdown = state.isMarkdownInput,
+                            isEncrypted = true,
+                            encryptionMode = EncryptionMode.PASSPHRASE,
+                            encryptionIv = encrypted.ivBase64Url,
+                            encryptionSalt = encrypted.saltBase64Url,
+                            customSlug = state.textCustomSlugInput.takeIf { it.isNotBlank() },
+                            password = state.textPasswordInput.takeIf { it.isNotBlank() },
+                            expiresInSeconds = state.textExpiresInSecondsInput,
+                            maxDownloads = maxDownloads,
+                        ).onSuccess {
+                            _uiState.update {
+                                it.copy(
+                                    showCreateTextDialog = false,
+                                    isCreatingTextShare = false,
+                                )
+                            }
+                            _events.emit(SharesEvent.ShowMessage(SharesEvent.ShowMessage.MessageType.SHARE_CREATED))
+                        }.onError { err ->
+                            _uiState.update { it.copy(isCreatingTextShare = false, textShareError = err.toSharesUiError()) }
+                        }
+                    }
+                }
+            } else {
+                createTextShareUseCase(
+                    content = content,
+                    title = state.textTitleInput.takeIf { it.isNotBlank() },
+                    isMarkdown = state.isMarkdownInput,
+                    isEncrypted = false,
+                    customSlug = state.textCustomSlugInput.takeIf { it.isNotBlank() },
+                    password = state.textPasswordInput.takeIf { it.isNotBlank() },
+                    expiresInSeconds = state.textExpiresInSecondsInput,
+                    maxDownloads = maxDownloads,
+                ).onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            showCreateTextDialog = false,
+                            isCreatingTextShare = false,
+                        )
+                    }
+                    _events.emit(SharesEvent.ShowMessage(SharesEvent.ShowMessage.MessageType.SHARE_CREATED))
+                }.onError { err ->
+                    _uiState.update { it.copy(isCreatingTextShare = false, textShareError = err.toSharesUiError()) }
+                }
+            }
+        }
+    }
+
+    // Upload File Dialog methods
+    fun openUploadFileDialog(file: PickedFile? = null) {
+        _uiState.update {
+            it.copy(
+                showUploadFileDialog = true,
+                uploadFile = file,
+                uploadCustomSlugInput = "",
+                uploadPasswordInput = "",
+                uploadExpiresInSecondsInput = null,
+                uploadMaxDownloadsInput = null,
+                uploadFileError = null,
+            )
+        }
+    }
+
+    fun dismissUploadFileDialog() {
+        _uiState.update { it.copy(showUploadFileDialog = false, uploadFileError = null) }
+    }
+
+    fun updateUploadFile(file: PickedFile?) {
+        _uiState.update { it.copy(uploadFile = file, uploadFileError = null) }
+    }
+
+    fun updateUploadCustomSlug(slug: String) {
+        _uiState.update { it.copy(uploadCustomSlugInput = slug) }
+    }
+
+    fun updateUploadPassword(password: String) {
+        _uiState.update { it.copy(uploadPasswordInput = password) }
+    }
+
+    fun updateUploadExpires(expires: Long?) {
+        _uiState.update { it.copy(uploadExpiresInSecondsInput = expires) }
+    }
+
+    fun updateUploadMaxDownloads(maxDownloads: Long?) {
+        _uiState.update { it.copy(uploadMaxDownloadsInput = maxDownloads) }
+    }
+
+    fun uploadAndShareFile(file: PickedFile? = _uiState.value.uploadFile) {
+        if (file == null) return
+        val state = _uiState.value
+        if (state.isUploadingFile) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(isUploadingFile = true, uploadFileError = null) }
+            uploadAndShareFileUseCase(
+                fileName = file.name,
+                mimeType = file.mimeType,
+                fileBytes = file.bytes,
+                customSlug = state.uploadCustomSlugInput.takeIf { it.isNotBlank() },
+                password = state.uploadPasswordInput.takeIf { it.isNotBlank() },
+                expiresInSeconds = state.uploadExpiresInSecondsInput,
+                maxDownloads = state.uploadMaxDownloadsInput,
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        showUploadFileDialog = false,
+                        isUploadingFile = false,
+                        uploadFile = null,
+                    )
+                }
+                _events.emit(SharesEvent.ShowMessage(SharesEvent.ShowMessage.MessageType.SHARE_CREATED))
+            }.onError { err ->
+                _uiState.update { it.copy(isUploadingFile = false, uploadFileError = err.toSharesUiError()) }
+            }
+        }
+    }
+
+    fun dismissCreatedSecretDialog() {
+        _uiState.update { it.copy(createdSecretUrl = null) }
+    }
+
+    fun copyCreatedSecretUrl(url: String) {
+        platformActions.copyToClipboard(url)
+        viewModelScope.launch {
+            _events.emit(SharesEvent.ShowMessage(SharesEvent.ShowMessage.MessageType.LINK_COPIED))
+        }
+    }
+
+    // Existing edit/delete/qr methods...
     fun openEditDialog(share: ShareLink) {
         _uiState.update {
             it.copy(

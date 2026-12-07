@@ -88,6 +88,7 @@ impl TestEnv {
             allowed_origins: vec!["http://localhost:3000".to_string()],
             max_zip_size_bytes: DEFAULT_MAX_ZIP_SIZE_BYTES,
             search_index_refresh_secs: 0,
+            ..Config::default()
         };
 
         let app = build_app_with_limits(&config, login_max, unlock_max, Duration::from_secs(60))

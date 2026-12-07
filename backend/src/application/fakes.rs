@@ -5,6 +5,7 @@ use crate::domain::errors::DomainError;
 use crate::domain::ports::{
     DirectoryContents, FileMetadata, FileMutationPort, FileSystemPort, PasswordHasher,
     SessionRepository, SharePatch, ShareRepository, ThumbnailPayload, ThumbnailPort, TokenService,
+    UploadStoragePort,
 };
 use crate::domain::value_objects::{EntryName, RelativeFilePath, Slug};
 use async_trait::async_trait;
@@ -673,4 +674,42 @@ fn _keep_types_used(
     _: SortOrder,
     _: Duration,
 ) {
+}
+
+#[derive(Default, Clone)]
+pub struct FakeUploadStorage;
+
+#[async_trait]
+impl UploadStoragePort for FakeUploadStorage {
+    async fn store_upload(
+        &self,
+        share_id: Uuid,
+        filename: &str,
+        stream: &mut (dyn tokio::io::AsyncRead + Unpin + Send),
+        _max_size_bytes: u64,
+    ) -> Result<(std::path::PathBuf, u64), DomainError> {
+        let mut buf = Vec::new();
+        tokio::io::AsyncReadExt::read_to_end(stream, &mut buf)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let size = buf.len() as u64;
+        let path = std::env::temp_dir().join(format!("fake_upload_{share_id}_{filename}"));
+        tokio::fs::write(&path, &buf)
+            .await
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok((path, size))
+    }
+
+    async fn resolve_path(
+        &self,
+        share_id: Uuid,
+        filename: &str,
+    ) -> Result<std::path::PathBuf, DomainError> {
+        Ok(std::env::temp_dir().join(format!("fake_upload_{share_id}_{filename}")))
+    }
+
+    async fn delete_upload(&self, share_id: Uuid) -> Result<(), DomainError> {
+        let _ = share_id;
+        Ok(())
+    }
 }

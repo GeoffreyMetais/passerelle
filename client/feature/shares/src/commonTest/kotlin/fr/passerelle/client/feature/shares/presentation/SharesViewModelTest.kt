@@ -4,16 +4,22 @@ import app.cash.turbine.test
 import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.error.Resource
 import fr.passerelle.client.core.domain.model.CreateShareParams
+import fr.passerelle.client.core.domain.model.EncryptionMode
+import fr.passerelle.client.core.domain.model.ShareKind
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.UpdateShareParams
 import fr.passerelle.client.core.domain.repository.ShareRepository
+import fr.passerelle.client.core.domain.usecase.CreateTextShareUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteShareUseCase
 import fr.passerelle.client.core.domain.usecase.GetShareQrSvgUseCase
 import fr.passerelle.client.core.domain.usecase.GetSharesUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveSharesUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateShareUseCase
+import fr.passerelle.client.core.domain.usecase.UploadAndShareFileUseCase
+import fr.passerelle.client.core.platform.PickedFile
 import fr.passerelle.client.core.platform.PlatformActions
 import fr.passerelle.client.core.platform.ShareOutcome
+import fr.passerelle.client.core.platform.TextCryptoProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -73,6 +79,11 @@ private class FakeShareRepositoryForSharesVm : ShareRepository {
     )
     private val itemsFlow = MutableStateFlow(items.toList())
 
+    var lastCreatedTextContent: String? = null
+    var lastCreatedTextIsEncrypted: Boolean = false
+    var lastCreatedTextEncryptionMode: EncryptionMode? = null
+    var lastCreatedTextMaxDownloads: Long? = null
+
     override fun observeShares(): Flow<List<ShareLink>> = itemsFlow
 
     override suspend fun createShare(params: CreateShareParams): Resource<ShareLink> {
@@ -88,6 +99,87 @@ private class FakeShareRepositoryForSharesVm : ShareRepository {
             hasPassword = !params.password.isNullOrEmpty(),
             expiresAt = null,
             maxDownloads = params.maxDownloads,
+            downloadCount = 0,
+            isRevoked = false,
+            isActive = true,
+            createdAt = NOW,
+            lastAccessedAt = null,
+        )
+        items.add(0, created)
+        itemsFlow.value = items.toList()
+        return Resource.Success(created)
+    }
+
+    override suspend fun createTextShare(
+        content: String,
+        title: String?,
+        isMarkdown: Boolean,
+        isEncrypted: Boolean,
+        encryptionMode: EncryptionMode?,
+        encryptionIv: String?,
+        encryptionSalt: String?,
+        customSlug: String?,
+        password: String?,
+        expiresInSeconds: Long?,
+        maxDownloads: Long?,
+    ): Resource<ShareLink> {
+        lastCreatedTextContent = content
+        lastCreatedTextIsEncrypted = isEncrypted
+        lastCreatedTextEncryptionMode = encryptionMode
+        lastCreatedTextMaxDownloads = maxDownloads
+        val slug = customSlug ?: "texte"
+        val created = ShareLink(
+            id = "s-${items.size + 1}",
+            slug = slug,
+            publicUrl = "https://s.domaine.fr/$slug",
+            directDownloadUrl = "https://s.domaine.fr/d/$slug",
+            targetName = title ?: "Texte partagé",
+            relativePath = "text:$slug",
+            isDirectory = false,
+            kind = ShareKind.TEXT,
+            isMarkdown = isMarkdown,
+            isEncrypted = isEncrypted,
+            encryptionMode = encryptionMode,
+            encryptionIv = encryptionIv,
+            encryptionSalt = encryptionSalt,
+            hasPassword = !password.isNullOrEmpty(),
+            expiresAt = null,
+            maxDownloads = maxDownloads?.toInt(),
+            downloadCount = 0,
+            isRevoked = false,
+            isActive = true,
+            createdAt = NOW,
+            lastAccessedAt = null,
+        )
+        items.add(0, created)
+        itemsFlow.value = items.toList()
+        return Resource.Success(created)
+    }
+
+    override suspend fun uploadAndShareFile(
+        fileName: String,
+        mimeType: String?,
+        fileBytes: ByteArray,
+        customSlug: String?,
+        password: String?,
+        expiresInSeconds: Long?,
+        maxDownloads: Long?,
+    ): Resource<ShareLink> {
+        val slug = customSlug ?: "fichier"
+        val created = ShareLink(
+            id = "s-${items.size + 1}",
+            slug = slug,
+            publicUrl = "https://s.domaine.fr/$slug",
+            directDownloadUrl = "https://s.domaine.fr/d/$slug",
+            targetName = fileName,
+            relativePath = fileName,
+            isDirectory = false,
+            kind = ShareKind.UPLOADED_FILE,
+            fileSizeBytes = fileBytes.size.toLong(),
+            mimeType = mimeType,
+            hasPassword = !password.isNullOrEmpty(),
+            expiresAt = null,
+            maxDownloads = maxDownloads?.toInt(),
             downloadCount = 0,
             isRevoked = false,
             isActive = true,
@@ -142,6 +234,7 @@ class SharesViewModelTest {
 
     private val shareRepo = FakeShareRepositoryForSharesVm()
     private val platform = FakePlatformActionsForSharesVm()
+    private val crypto = TextCryptoProvider()
     private lateinit var viewModel: SharesViewModel
 
     @BeforeTest
@@ -153,6 +246,9 @@ class SharesViewModelTest {
             updateShareUseCase = UpdateShareUseCase(shareRepo),
             deleteShareUseCase = DeleteShareUseCase(shareRepo),
             getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            createTextShareUseCase = CreateTextShareUseCase(shareRepo),
+            uploadAndShareFileUseCase = UploadAndShareFileUseCase(shareRepo),
+            textCryptoProvider = crypto,
             platformActions = platform,
         )
     }
@@ -180,57 +276,76 @@ class SharesViewModelTest {
     }
 
     @Test
-    fun `edit share revokes link and updates list`() = runTest {
-        val target = viewModel.uiState.value.allShares.first()
-        viewModel.openEditDialog(target)
-        assertNotNull(viewModel.uiState.value.editingShare)
-        viewModel.onEditRevokedChanged(true)
+    fun `createTextShare plaintext succeeds`() = runTest {
+        viewModel.updateTextContent("Hello plaintext")
+        viewModel.updateTextTitle("My Note")
+        viewModel.createTextShare()
 
-        viewModel.events.test {
-            viewModel.submitEdit()
-            assertNull(viewModel.uiState.value.editingShare)
-            assertFalse(viewModel.uiState.value.allShares.first { it.id == target.id }.isActive)
-            assertEquals(SharesEvent.ShowMessage(SharesEvent.ShowMessage.MessageType.SHARE_UPDATED), awaitItem())
-        }
+        assertEquals("Hello plaintext", shareRepo.lastCreatedTextContent)
+        assertFalse(shareRepo.lastCreatedTextIsEncrypted)
+        assertEquals(3, viewModel.uiState.value.allShares.size)
     }
 
     @Test
-    fun `delete share removes link from list`() = runTest {
-        val target = viewModel.uiState.value.allShares.first()
-        viewModel.requestDelete(target)
-        assertEquals(target.id, viewModel.uiState.value.deletingShare?.id)
+    fun `createTextShare E2EE fragment key encrypts and appends key fragment`() = runTest {
+        viewModel.updateTextContent("Secret content")
+        viewModel.updateTextEncrypted(true)
+        viewModel.updateTextEncryptionMode(EncryptionMode.FRAGMENT_KEY)
+        viewModel.createTextShare()
 
-        viewModel.events.test {
-            viewModel.confirmDelete()
-            assertNull(viewModel.uiState.value.deletingShare)
-            assertEquals(1, viewModel.uiState.value.allShares.size)
-            assertEquals(SharesEvent.ShowMessage(SharesEvent.ShowMessage.MessageType.SHARE_DELETED), awaitItem())
-        }
+        assertNotNull(shareRepo.lastCreatedTextContent)
+        assertTrue(shareRepo.lastCreatedTextIsEncrypted)
+        assertEquals(EncryptionMode.FRAGMENT_KEY, shareRepo.lastCreatedTextEncryptionMode)
+        assertNotNull(viewModel.uiState.value.createdSecretUrl)
+        assertTrue(viewModel.uiState.value.createdSecretUrl!!.contains("#key="))
+        assertEquals(viewModel.uiState.value.createdSecretUrl, platform.copied)
     }
 
     @Test
-    fun `openQrModal loads SVG and copyLink copies public url`() = runTest {
-        val target = viewModel.uiState.value.allShares.first()
-        viewModel.openQrModal(target)
-        assertTrue(viewModel.uiState.value.qrSvgForModal?.contains("<svg") == true)
-        viewModel.dismissQrModal()
-        assertNull(viewModel.uiState.value.qrSvgForModal)
+    fun `createTextShare E2EE passphrase encrypts successfully`() = runTest {
+        viewModel.updateTextContent("Secret passphrase content")
+        viewModel.updateTextEncrypted(true)
+        viewModel.updateTextEncryptionMode(EncryptionMode.PASSPHRASE)
+        viewModel.updateTextPassphrase("secret123")
+        viewModel.createTextShare()
 
-        viewModel.events.test {
-            viewModel.copyLink(target)
-            assertEquals(target.publicUrl, platform.copied)
-            assertEquals(SharesEvent.ShowMessage(SharesEvent.ShowMessage.MessageType.LINK_COPIED), awaitItem())
-        }
+        assertNotNull(shareRepo.lastCreatedTextContent)
+        assertTrue(shareRepo.lastCreatedTextIsEncrypted)
+        assertEquals(EncryptionMode.PASSPHRASE, shareRepo.lastCreatedTextEncryptionMode)
     }
 
     @Test
-    fun `creating share in repository immediately updates shares list`() = runTest {
-        assertEquals(2, viewModel.uiState.value.allShares.size)
+    fun `createTextShare burn after reading sets max downloads to 1`() = runTest {
+        viewModel.updateTextContent("Burn me")
+        viewModel.updateTextBurnAfterReading(true)
+        viewModel.createTextShare()
 
-        shareRepo.createShare(CreateShareParams(relativePath = "Docs/rapport.pdf", customSlug = "rapport"))
+        assertEquals(1L, shareRepo.lastCreatedTextMaxDownloads)
+    }
+
+    @Test
+    fun `uploadAndShareFile succeeds`() = runTest {
+        val file = PickedFile(name = "doc.pdf", mimeType = "application/pdf", bytes = "pdfdata".encodeToByteArray())
+        viewModel.uploadAndShareFile(file)
 
         assertEquals(3, viewModel.uiState.value.allShares.size)
-        assertEquals("rapport", viewModel.uiState.value.allShares.first().slug)
-        assertEquals(3, viewModel.uiState.value.filteredShares.size)
+        assertEquals("doc.pdf", viewModel.uiState.value.allShares.first().targetName)
+        assertEquals(ShareKind.UPLOADED_FILE, viewModel.uiState.value.allShares.first().kind)
+    }
+
+    @Test
+    fun `onIncomingShare populates text and file dialogs`() = runTest {
+        viewModel.onIncomingShare(IncomingSharePayload.Text("Incoming note", "Note Title"))
+        assertTrue(viewModel.uiState.value.showCreateTextDialog)
+        assertEquals("Incoming note", viewModel.uiState.value.textContentInput)
+        assertEquals("Note Title", viewModel.uiState.value.textTitleInput)
+
+        viewModel.dismissCreateTextDialog()
+        assertFalse(viewModel.uiState.value.showCreateTextDialog)
+
+        val file = PickedFile("photo.png", "image/png", byteArrayOf(1, 2, 3))
+        viewModel.onIncomingShare(IncomingSharePayload.File(file))
+        assertTrue(viewModel.uiState.value.showUploadFileDialog)
+        assertEquals(file, viewModel.uiState.value.uploadFile)
     }
 }

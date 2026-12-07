@@ -186,3 +186,20 @@ pub trait RootRegistryPort: Send + Sync {
         roots: Vec<crate::domain::entities::RootFolder>,
     ) -> Result<(), DomainError>;
 }
+
+#[async_trait]
+pub trait UploadStoragePort: Send + Sync {
+    async fn store_upload(
+        &self,
+        share_id: Uuid,
+        filename: &str,
+        stream: &mut (dyn tokio::io::AsyncRead + Unpin + Send),
+        max_size_bytes: u64,
+    ) -> Result<(std::path::PathBuf, u64), DomainError>;
+    async fn resolve_path(
+        &self,
+        share_id: Uuid,
+        filename: &str,
+    ) -> Result<std::path::PathBuf, DomainError>;
+    async fn delete_upload(&self, share_id: Uuid) -> Result<(), DomainError>;
+}

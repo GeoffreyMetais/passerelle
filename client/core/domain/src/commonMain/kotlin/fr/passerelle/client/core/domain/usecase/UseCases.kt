@@ -6,6 +6,8 @@ import fr.passerelle.client.core.domain.model.AuthSession
 import fr.passerelle.client.core.domain.model.CreateShareParams
 import fr.passerelle.client.core.domain.model.DirectoryContent
 import fr.passerelle.client.core.domain.model.FileItem
+import fr.passerelle.client.core.domain.model.EncryptionMode
+import fr.passerelle.client.core.domain.model.Share
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.SortDirection
 import fr.passerelle.client.core.domain.model.SortOption
@@ -184,6 +186,113 @@ class CreateShareUseCase(
         val RESERVED_SLUGS = setOf("api", "d", "health", "assets", "robots.txt", "favicon.ico")
     }
 }
+
+class CreateTextShareUseCase(
+    private val shareRepository: ShareRepository,
+) {
+    suspend operator fun invoke(
+        content: String,
+        title: String? = null,
+        isMarkdown: Boolean = false,
+        isEncrypted: Boolean = false,
+        encryptionMode: EncryptionMode? = null,
+        encryptionIv: String? = null,
+        encryptionSalt: String? = null,
+        customSlug: String? = null,
+        password: String? = null,
+        expiresInSeconds: Long? = null,
+        maxDownloads: Long? = null,
+    ): Resource<Share> {
+        if (content.encodeToByteArray().size > 1024 * 1024) {
+            return Resource.Error(AppError.PayloadTooLarge)
+        }
+        val normalizedSlug = customSlug?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalizedSlug != null) {
+            if (normalizedSlug.lowercase() in CreateShareUseCase.RESERVED_SLUGS) {
+                return Resource.Error(AppError.ReservedSlug)
+            }
+            if (!SLUG_REGEX.matches(normalizedSlug)) {
+                return Resource.Error(AppError.InvalidSlugFormat)
+            }
+        }
+        if (expiresInSeconds != null && expiresInSeconds <= 0L) {
+            return Resource.Error(AppError.ValidationError("expiresInSeconds", "Must be positive"))
+        }
+        if (maxDownloads != null && maxDownloads <= 0L) {
+            return Resource.Error(AppError.ValidationError("maxDownloads", "Must be positive"))
+        }
+        val normalizedPassword = password?.takeIf { it.isNotEmpty() }
+        return shareRepository.createTextShare(
+            content = content,
+            title = title?.trim()?.takeIf { it.isNotEmpty() },
+            isMarkdown = isMarkdown,
+            isEncrypted = isEncrypted,
+            encryptionMode = encryptionMode,
+            encryptionIv = encryptionIv,
+            encryptionSalt = encryptionSalt,
+            customSlug = normalizedSlug,
+            password = normalizedPassword,
+            expiresInSeconds = expiresInSeconds,
+            maxDownloads = maxDownloads,
+        )
+    }
+
+    companion object {
+        private val SLUG_REGEX = Regex("^[a-zA-Z0-9_-]{3,64}$")
+    }
+}
+
+class UploadAndShareFileUseCase(
+    private val shareRepository: ShareRepository,
+) {
+    suspend operator fun invoke(
+        fileName: String,
+        mimeType: String? = null,
+        fileBytes: ByteArray,
+        customSlug: String? = null,
+        password: String? = null,
+        expiresInSeconds: Long? = null,
+        maxDownloads: Long? = null,
+    ): Resource<Share> {
+        val trimmedFileName = fileName.trim()
+        if (trimmedFileName.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("fileName", "File name is required"))
+        }
+        if (fileBytes.size > 1024L * 1024L * 1024L) {
+            return Resource.Error(AppError.PayloadTooLarge)
+        }
+        val normalizedSlug = customSlug?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalizedSlug != null) {
+            if (normalizedSlug.lowercase() in CreateShareUseCase.RESERVED_SLUGS) {
+                return Resource.Error(AppError.ReservedSlug)
+            }
+            if (!SLUG_REGEX.matches(normalizedSlug)) {
+                return Resource.Error(AppError.InvalidSlugFormat)
+            }
+        }
+        if (expiresInSeconds != null && expiresInSeconds <= 0L) {
+            return Resource.Error(AppError.ValidationError("expiresInSeconds", "Must be positive"))
+        }
+        if (maxDownloads != null && maxDownloads <= 0L) {
+            return Resource.Error(AppError.ValidationError("maxDownloads", "Must be positive"))
+        }
+        val normalizedPassword = password?.takeIf { it.isNotEmpty() }
+        return shareRepository.uploadAndShareFile(
+            fileName = trimmedFileName,
+            mimeType = mimeType?.trim()?.takeIf { it.isNotEmpty() },
+            fileBytes = fileBytes,
+            customSlug = normalizedSlug,
+            password = normalizedPassword,
+            expiresInSeconds = expiresInSeconds,
+            maxDownloads = maxDownloads,
+        )
+    }
+
+    companion object {
+        private val SLUG_REGEX = Regex("^[a-zA-Z0-9_-]{3,64}$")
+    }
+}
+
 
 class GetSharesUseCase(
     private val shareRepository: ShareRepository,

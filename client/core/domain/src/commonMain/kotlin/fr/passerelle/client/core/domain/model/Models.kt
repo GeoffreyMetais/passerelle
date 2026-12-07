@@ -80,6 +80,17 @@ data class SearchResult(
     val truncated: Boolean,
 )
 
+enum class ShareKind(val apiValue: String) {
+    FILE("file"),
+    UPLOADED_FILE("uploadedFile"),
+    TEXT("text"),
+}
+
+enum class EncryptionMode(val apiValue: String) {
+    FRAGMENT_KEY("fragmentKey"),
+    PASSPHRASE("passphrase"),
+}
+
 data class ShareLink(
     val id: String,
     val slug: String,
@@ -88,6 +99,14 @@ data class ShareLink(
     val targetName: String,
     val relativePath: String,
     val isDirectory: Boolean,
+    val kind: ShareKind = ShareKind.FILE,
+    val fileSizeBytes: Long? = null,
+    val mimeType: String? = null,
+    val isMarkdown: Boolean = false,
+    val isEncrypted: Boolean = false,
+    val encryptionMode: EncryptionMode? = null,
+    val encryptionIv: String? = null,
+    val encryptionSalt: String? = null,
     val hasPassword: Boolean,
     val expiresAt: Instant?,
     val maxDownloads: Int?,
@@ -97,6 +116,9 @@ data class ShareLink(
     val createdAt: Instant,
     val lastAccessedAt: Instant?,
 )
+
+typealias Share = ShareLink
+
 
 data class CreateShareParams(
     val relativePath: String,

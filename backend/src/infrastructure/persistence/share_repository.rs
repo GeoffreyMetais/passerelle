@@ -1,5 +1,5 @@
 use super::db::{fmt_dt, parse_dt};
-use crate::domain::entities::ShareLink;
+use crate::domain::entities::{EncryptionMode, ShareKind, ShareLink};
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{SharePatch, ShareRepository};
 use crate::domain::value_objects::{RelativeFilePath, Slug};
@@ -16,6 +16,15 @@ struct ShareRow {
     relative_path: String,
     target_name: String,
     is_directory: i64,
+    kind: String,
+    file_size_bytes: Option<i64>,
+    mime_type: Option<String>,
+    text_content: Option<String>,
+    is_markdown: i64,
+    is_encrypted: i64,
+    encryption_mode: Option<String>,
+    encryption_iv: Option<String>,
+    encryption_salt: Option<String>,
     password_hash: Option<String>,
     expires_at: Option<String>,
     max_downloads: Option<i64>,
@@ -35,12 +44,33 @@ impl TryFrom<ShareRow> for ShareLink {
         let expires_at = r.expires_at.as_deref().map(parse_dt).transpose()?;
         let last_accessed_at = r.last_accessed_at.as_deref().map(parse_dt).transpose()?;
 
+        let kind = match r.kind.as_str() {
+            "uploadedFile" => ShareKind::UploadedFile,
+            "text" => ShareKind::Text,
+            _ => ShareKind::File,
+        };
+
+        let encryption_mode = match r.encryption_mode.as_deref() {
+            Some("fragmentKey") => Some(EncryptionMode::FragmentKey),
+            Some("passphrase") => Some(EncryptionMode::Passphrase),
+            _ => None,
+        };
+
         Ok(ShareLink {
             id,
             slug: Slug::from_trusted(r.slug),
             relative_path: RelativeFilePath::from_trusted(r.relative_path),
             target_name: r.target_name,
             is_directory: r.is_directory != 0,
+            kind,
+            file_size_bytes: r.file_size_bytes.and_then(|v| u64::try_from(v).ok()),
+            mime_type: r.mime_type,
+            text_content: r.text_content,
+            is_markdown: r.is_markdown != 0,
+            is_encrypted: r.is_encrypted != 0,
+            encryption_mode,
+            encryption_iv: r.encryption_iv,
+            encryption_salt: r.encryption_salt,
             password_hash: r.password_hash,
             expires_at,
             max_downloads: r.max_downloads.and_then(|v| u64::try_from(v).ok()),
@@ -66,13 +96,25 @@ impl SqliteShareRepository {
 #[async_trait]
 impl ShareRepository for SqliteShareRepository {
     async fn create(&self, share: &ShareLink) -> Result<(), DomainError> {
+        let kind_str = match share.kind {
+            ShareKind::File => "file",
+            ShareKind::UploadedFile => "uploadedFile",
+            ShareKind::Text => "text",
+        };
+        let mode_str = share.encryption_mode.map(|m| match m {
+            EncryptionMode::FragmentKey => "fragmentKey",
+            EncryptionMode::Passphrase => "passphrase",
+        });
+
         let res = sqlx::query(
             r#"
             INSERT INTO share_links (
-                id, slug, relative_path, target_name, is_directory,
+                id, slug, relative_path, target_name, is_directory, kind,
+                file_size_bytes, mime_type, text_content, is_markdown, is_encrypted,
+                encryption_mode, encryption_iv, encryption_salt,
                 password_hash, expires_at, max_downloads, download_count,
                 is_revoked, created_at, last_accessed_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(share.id.to_string())
@@ -80,6 +122,15 @@ impl ShareRepository for SqliteShareRepository {
         .bind(share.relative_path.as_str())
         .bind(&share.target_name)
         .bind(i64::from(share.is_directory))
+        .bind(kind_str)
+        .bind(share.file_size_bytes.and_then(|v| i64::try_from(v).ok()))
+        .bind(share.mime_type.as_deref())
+        .bind(share.text_content.as_deref())
+        .bind(i64::from(share.is_markdown))
+        .bind(i64::from(share.is_encrypted))
+        .bind(mode_str)
+        .bind(share.encryption_iv.as_deref())
+        .bind(share.encryption_salt.as_deref())
         .bind(&share.password_hash)
         .bind(share.expires_at.map(fmt_dt))
         .bind(share.max_downloads.and_then(|v| i64::try_from(v).ok()))
@@ -102,7 +153,9 @@ impl ShareRepository for SqliteShareRepository {
     async fn find_by_id(&self, id: Uuid) -> Result<Option<ShareLink>, DomainError> {
         let row = sqlx::query_as::<_, ShareRow>(
             r#"
-            SELECT id, slug, relative_path, target_name, is_directory,
+            SELECT id, slug, relative_path, target_name, is_directory, kind,
+                   file_size_bytes, mime_type, text_content, is_markdown, is_encrypted,
+                   encryption_mode, encryption_iv, encryption_salt,
                    password_hash, expires_at, max_downloads, download_count,
                    is_revoked, created_at, last_accessed_at
             FROM share_links
@@ -120,7 +173,9 @@ impl ShareRepository for SqliteShareRepository {
     async fn find_by_slug(&self, slug: &Slug) -> Result<Option<ShareLink>, DomainError> {
         let row = sqlx::query_as::<_, ShareRow>(
             r#"
-            SELECT id, slug, relative_path, target_name, is_directory,
+            SELECT id, slug, relative_path, target_name, is_directory, kind,
+                   file_size_bytes, mime_type, text_content, is_markdown, is_encrypted,
+                   encryption_mode, encryption_iv, encryption_salt,
                    password_hash, expires_at, max_downloads, download_count,
                    is_revoked, created_at, last_accessed_at
             FROM share_links
@@ -144,7 +199,9 @@ impl ShareRepository for SqliteShareRepository {
         let rows = match path_filter {
             Some(path) => sqlx::query_as::<_, ShareRow>(
                 r#"
-                SELECT id, slug, relative_path, target_name, is_directory,
+                SELECT id, slug, relative_path, target_name, is_directory, kind,
+                       file_size_bytes, mime_type, text_content, is_markdown, is_encrypted,
+                       encryption_mode, encryption_iv, encryption_salt,
                        password_hash, expires_at, max_downloads, download_count,
                        is_revoked, created_at, last_accessed_at
                 FROM share_links
@@ -158,7 +215,9 @@ impl ShareRepository for SqliteShareRepository {
             .map_err(|e| DomainError::Internal(format!("DB list shares error: {e}")))?,
             None => sqlx::query_as::<_, ShareRow>(
                 r#"
-                SELECT id, slug, relative_path, target_name, is_directory,
+                SELECT id, slug, relative_path, target_name, is_directory, kind,
+                       file_size_bytes, mime_type, text_content, is_markdown, is_encrypted,
+                       encryption_mode, encryption_iv, encryption_salt,
                        password_hash, expires_at, max_downloads, download_count,
                        is_revoked, created_at, last_accessed_at
                 FROM share_links
@@ -191,7 +250,9 @@ impl ShareRepository for SqliteShareRepository {
         let target_set: HashSet<&str> = paths.iter().map(String::as_str).collect();
         let rows = sqlx::query_as::<_, ShareRow>(
             r#"
-            SELECT id, slug, relative_path, target_name, is_directory,
+            SELECT id, slug, relative_path, target_name, is_directory, kind,
+                   file_size_bytes, mime_type, text_content, is_markdown, is_encrypted,
+                   encryption_mode, encryption_iv, encryption_salt,
                    password_hash, expires_at, max_downloads, download_count,
                    is_revoked, created_at, last_accessed_at
             FROM share_links
@@ -226,7 +287,9 @@ impl ShareRepository for SqliteShareRepository {
         }
         let rows = sqlx::query_as::<_, ShareRow>(
             r#"
-            SELECT id, slug, relative_path, target_name, is_directory,
+            SELECT id, slug, relative_path, target_name, is_directory, kind,
+                   file_size_bytes, mime_type, text_content, is_markdown, is_encrypted,
+                   encryption_mode, encryption_iv, encryption_salt,
                    password_hash, expires_at, max_downloads, download_count,
                    is_revoked, created_at, last_accessed_at
             FROM share_links
@@ -314,37 +377,41 @@ impl ShareRepository for SqliteShareRepository {
 
         let mut updated = 0u64;
         for (id_str, rel_str) in rows {
-            let current = RelativeFilePath::from_trusted(rel_str);
+            let mut rel = RelativeFilePath::from_trusted(rel_str);
+            let mut matched = false;
             for (old_prefix, new_prefix) in mappings {
-                if let Some(new_rel) = current.replace_prefix(old_prefix, new_prefix) {
-                    if current == *old_prefix {
-                        let new_target_name = new_rel.file_name().unwrap_or_default();
-                        sqlx::query(
-                            "UPDATE share_links SET relative_path = ?, target_name = ? WHERE id = ?",
-                        )
-                        .bind(new_rel.as_str())
-                        .bind(new_target_name)
-                        .bind(&id_str)
-                        .execute(&mut *tx)
-                        .await
-                        .map_err(|e| {
-                            DomainError::Internal(format!("DB remap exact share error: {e}"))
-                        })?;
+                if let Some(new_rel) = rel.replace_prefix(old_prefix, new_prefix) {
+                    let new_target_name = if rel == *old_prefix {
+                        new_rel.file_name().map(ToString::to_string)
+                    } else {
+                        None
+                    };
+                    rel = new_rel;
+                    matched = true;
+                    if let Some(tn) = new_target_name {
+                        sqlx::query("UPDATE share_links SET relative_path = ?, target_name = ? WHERE id = ?")
+                            .bind(rel.as_str())
+                            .bind(tn)
+                            .bind(&id_str)
+                            .execute(&mut *tx)
+                            .await
+                            .map_err(|e| DomainError::Internal(format!("DB remap share error: {e}")))?;
                     } else {
                         sqlx::query("UPDATE share_links SET relative_path = ? WHERE id = ?")
-                            .bind(new_rel.as_str())
+                            .bind(rel.as_str())
                             .bind(&id_str)
                             .execute(&mut *tx)
                             .await
                             .map_err(|e| {
-                                DomainError::Internal(format!(
-                                    "DB remap descendant share error: {e}"
-                                ))
+                                DomainError::Internal(format!("DB remap share error: {e}"))
                             })?;
                     }
                     updated += 1;
                     break;
                 }
+            }
+            if !matched {
+                let _ = &matched;
             }
         }
 
@@ -356,47 +423,71 @@ impl ShareRepository for SqliteShareRepository {
     }
 
     async fn update(&self, id: Uuid, patch: SharePatch) -> Result<ShareLink, DomainError> {
-        let mut current = self.find_by_id(id).await?.ok_or(DomainError::NotFound)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB begin tx error: {e}")))?;
+
+        let row = sqlx::query_as::<_, ShareRow>(
+            r#"
+            SELECT id, slug, relative_path, target_name, is_directory, kind,
+                   file_size_bytes, mime_type, text_content, is_markdown, is_encrypted,
+                   encryption_mode, encryption_iv, encryption_salt,
+                   password_hash, expires_at, max_downloads, download_count,
+                   is_revoked, created_at, last_accessed_at
+            FROM share_links
+            WHERE id = ?
+            "#,
+        )
+        .bind(id.to_string())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Internal(format!("DB find for update error: {e}")))?
+        .ok_or(DomainError::NotFound)?;
+
+        let mut share = ShareLink::try_from(row)?;
 
         if let Some(revoked) = patch.is_revoked {
-            current.is_revoked = revoked;
+            share.is_revoked = revoked;
         }
         if patch.clear_expiration {
-            current.expires_at = None;
+            share.expires_at = None;
         } else if let Some(exp) = patch.expires_at {
-            current.expires_at = Some(exp);
+            share.expires_at = Some(exp);
         }
         if patch.clear_max_downloads {
-            current.max_downloads = None;
+            share.max_downloads = None;
         } else if let Some(max) = patch.max_downloads {
-            current.max_downloads = Some(max);
+            share.max_downloads = Some(max);
         }
         if patch.clear_password {
-            current.password_hash = None;
+            share.password_hash = None;
         } else if let Some(hash) = patch.new_password_hash {
-            current.password_hash = Some(hash);
+            share.password_hash = Some(hash);
         }
 
         sqlx::query(
             r#"
             UPDATE share_links
-            SET is_revoked = ?,
-                expires_at = ?,
-                max_downloads = ?,
-                password_hash = ?
+            SET is_revoked = ?, expires_at = ?, max_downloads = ?, password_hash = ?
             WHERE id = ?
             "#,
         )
-        .bind(i64::from(current.is_revoked))
-        .bind(current.expires_at.map(fmt_dt))
-        .bind(current.max_downloads.and_then(|v| i64::try_from(v).ok()))
-        .bind(&current.password_hash)
+        .bind(i64::from(share.is_revoked))
+        .bind(share.expires_at.map(fmt_dt))
+        .bind(share.max_downloads.and_then(|v| i64::try_from(v).ok()))
+        .bind(&share.password_hash)
         .bind(id.to_string())
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(|e| DomainError::Internal(format!("DB update share error: {e}")))?;
 
-        Ok(current)
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB commit update tx error: {e}")))?;
+
+        Ok(share)
     }
 
     async fn delete(&self, id: Uuid) -> Result<(), DomainError> {
@@ -417,27 +508,54 @@ impl ShareRepository for SqliteShareRepository {
         id: Uuid,
         now: DateTime<Utc>,
     ) -> Result<bool, DomainError> {
-        let now_str = fmt_dt(now);
-        // Use julianday() / datetime() or RFC3339 UTC comparison because fmt_dt produces RFC3339 Z
-        // To avoid any ISO format drift with offsets, compare via unixepoch() / julianday() in SQLite.
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB begin tx error: {e}")))?;
+
+        let row = sqlx::query_as::<_, ShareRow>(
+            r#"
+            SELECT id, slug, relative_path, target_name, is_directory, kind,
+                   file_size_bytes, mime_type, text_content, is_markdown, is_encrypted,
+                   encryption_mode, encryption_iv, encryption_salt,
+                   password_hash, expires_at, max_downloads, download_count,
+                   is_revoked, created_at, last_accessed_at
+            FROM share_links
+            WHERE id = ?
+            "#,
+        )
+        .bind(id.to_string())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| DomainError::Internal(format!("DB find for increment error: {e}")))?;
+
+        let Some(row) = row else {
+            return Ok(false);
+        };
+        let share = ShareLink::try_from(row)?;
+        if !share.is_active(now) {
+            return Ok(false);
+        }
+
         let res = sqlx::query(
             r#"
             UPDATE share_links
-            SET download_count = download_count + 1,
-                last_accessed_at = ?
-            WHERE id = ?
-              AND is_revoked = 0
-              AND (expires_at IS NULL OR julianday(expires_at) > julianday(?))
-              AND (max_downloads IS NULL OR download_count < max_downloads)
+            SET download_count = download_count + 1, last_accessed_at = ?
+            WHERE id = ? AND is_revoked = 0 AND (max_downloads IS NULL OR download_count < max_downloads)
             "#,
         )
-        .bind(&now_str)
+        .bind(fmt_dt(now))
         .bind(id.to_string())
-        .bind(&now_str)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
-        .map_err(|e| DomainError::Internal(format!("DB increment_download error: {e}")))?;
+        .map_err(|e| DomainError::Internal(format!("DB increment download error: {e}")))?;
 
-        Ok(res.rows_affected() == 1)
+        let success = res.rows_affected() > 0;
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB commit increment tx error: {e}")))?;
+
+        Ok(success)
     }
 }

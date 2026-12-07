@@ -3,6 +3,7 @@ use crate::application::file_use_cases::FileUseCases;
 use crate::application::root_use_cases::RootUseCases;
 use crate::application::share_use_cases::ShareUseCases;
 use crate::domain::errors::DomainError;
+use crate::domain::ports::UploadStoragePort;
 use crate::infrastructure::fs::PathGuard;
 use crate::infrastructure::http::error::ApiError;
 use crate::infrastructure::http::rate_limit::RateLimiter;
@@ -20,6 +21,7 @@ pub struct AppState {
     pub shares: ShareUseCases,
     pub roots: RootUseCases,
     pub path_guard: PathGuard,
+    pub upload_storage: Arc<dyn UploadStoragePort>,
     pub public_base_url: String,
     pub public_path_prefix: String,
     pub login_limiter: Arc<RateLimiter>,

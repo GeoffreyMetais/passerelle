@@ -3,8 +3,15 @@ package fr.passerelle.client.feature.shares.presentation
 import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
 import fr.passerelle.client.core.designsystem.error.UiError
 import fr.passerelle.client.core.domain.error.AppError
+import fr.passerelle.client.core.domain.model.EncryptionMode
 import fr.passerelle.client.core.domain.model.ShareLink
+import fr.passerelle.client.core.platform.PickedFile
 import fr.passerelle.client.core.platform.ShareOutcome
+
+sealed interface IncomingSharePayload {
+    data class Text(val content: String, val title: String? = null) : IncomingSharePayload
+    data class File(val pickedFile: PickedFile) : IncomingSharePayload
+}
 
 enum class ShareFilter {
     ALL,
@@ -35,6 +42,32 @@ data class SharesUiState(
     val deletingShare: ShareLink? = null,
     val qrSvgForModal: String? = null,
     val qrShareTitle: String? = null,
+    // Text Share Dialog State
+    val showCreateTextDialog: Boolean = false,
+    val textContentInput: String = "",
+    val textTitleInput: String = "",
+    val isMarkdownInput: Boolean = false,
+    val isEncryptedInput: Boolean = false,
+    val encryptionModeInput: EncryptionMode = EncryptionMode.FRAGMENT_KEY,
+    val textPassphraseInput: String = "",
+    val burnAfterReadingInput: Boolean = false,
+    val textCustomSlugInput: String = "",
+    val textPasswordInput: String = "",
+    val textExpiresInSecondsInput: Long? = null,
+    val textMaxDownloadsInput: Long? = null,
+    val isCreatingTextShare: Boolean = false,
+    val textShareError: UiError? = null,
+    // Upload File Dialog State
+    val showUploadFileDialog: Boolean = false,
+    val uploadFile: PickedFile? = null,
+    val uploadCustomSlugInput: String = "",
+    val uploadPasswordInput: String = "",
+    val uploadExpiresInSecondsInput: Long? = null,
+    val uploadMaxDownloadsInput: Long? = null,
+    val isUploadingFile: Boolean = false,
+    val uploadFileError: UiError? = null,
+    // Created Secret URL Result Dialog State
+    val createdSecretUrl: String? = null,
 )
 
 sealed interface SharesEvent {
@@ -43,6 +76,7 @@ sealed interface SharesEvent {
             LINK_COPIED,
             SHARE_UPDATED,
             SHARE_DELETED,
+            SHARE_CREATED,
         }
     }
 }

@@ -4,6 +4,24 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+pub enum ShareKind {
+    #[default]
+    File,
+    #[serde(rename = "uploadedFile")]
+    UploadedFile,
+    Text,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum EncryptionMode {
+    #[serde(rename = "fragmentKey")]
+    FragmentKey,
+    Passphrase,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ShareLink {
     pub id: Uuid,
@@ -11,6 +29,15 @@ pub struct ShareLink {
     pub relative_path: RelativeFilePath,
     pub target_name: String,
     pub is_directory: bool,
+    pub kind: ShareKind,
+    pub file_size_bytes: Option<u64>,
+    pub mime_type: Option<String>,
+    pub text_content: Option<String>,
+    pub is_markdown: bool,
+    pub is_encrypted: bool,
+    pub encryption_mode: Option<EncryptionMode>,
+    pub encryption_iv: Option<String>,
+    pub encryption_salt: Option<String>,
     pub password_hash: Option<String>,
     pub expires_at: Option<DateTime<Utc>>,
     pub max_downloads: Option<u64>,
@@ -18,6 +45,34 @@ pub struct ShareLink {
     pub is_revoked: bool,
     pub created_at: DateTime<Utc>,
     pub last_accessed_at: Option<DateTime<Utc>>,
+}
+
+impl Default for ShareLink {
+    fn default() -> Self {
+        Self {
+            id: Uuid::now_v7(),
+            slug: Slug::from_trusted("testslug"),
+            relative_path: RelativeFilePath::from_trusted("test.txt"),
+            target_name: "test.txt".to_string(),
+            is_directory: false,
+            kind: ShareKind::File,
+            file_size_bytes: Some(100),
+            mime_type: None,
+            text_content: None,
+            is_markdown: false,
+            is_encrypted: false,
+            encryption_mode: None,
+            encryption_iv: None,
+            encryption_salt: None,
+            password_hash: None,
+            expires_at: None,
+            max_downloads: None,
+            download_count: 0,
+            is_revoked: false,
+            created_at: Utc::now(),
+            last_accessed_at: None,
+        }
+    }
 }
 
 impl ShareLink {

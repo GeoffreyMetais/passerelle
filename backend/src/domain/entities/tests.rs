@@ -16,6 +16,7 @@ fn sample_share() -> ShareLink {
         is_revoked: false,
         created_at: now,
         last_accessed_at: None,
+        ..ShareLink::default()
     }
 }
 
