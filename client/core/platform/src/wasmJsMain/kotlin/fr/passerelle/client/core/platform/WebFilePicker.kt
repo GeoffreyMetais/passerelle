@@ -15,17 +15,17 @@ import kotlin.io.encoding.Base64
 import kotlin.js.Promise
 
 @JsFun("""
-    async function readFileAsBase64Url(file) {
-        const buffer = await file.arrayBuffer();
-        const u8arr = new Uint8Array(buffer);
-        let binary = '';
-        let len = u8arr.byteLength;
-        for (let i = 0; i < len; i++) {
-            binary += String.fromCharCode(u8arr[i]);
-        }
-        let base64 = btoa(binary);
-        return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+async (file) => {
+    const buffer = await file.arrayBuffer();
+    const u8arr = new Uint8Array(buffer);
+    let binary = '';
+    const len = u8arr.byteLength;
+    for (let i = 0; i < len; i++) {
+        binary += String.fromCharCode(u8arr[i]);
     }
+    const base64 = btoa(binary);
+    return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
 """)
 private external fun jsReadFileAsBase64Url(file: File): Promise<JsAny?>
 
@@ -42,7 +42,9 @@ actual fun rememberFilePickerLauncher(
             val input = (document.createElement("input") as HTMLInputElement).apply {
                 type = "file"
                 multiple = false
+                style.display = "none"
             }
+            document.body?.appendChild(input)
 
             input.onchange = { _ ->
                 val files = input.files
@@ -56,14 +58,20 @@ actual fun rememberFilePickerLauncher(
                                 val picked = PickedFile(
                                     name = file.name,
                                     mimeType = file.type.takeIf { it.isNotEmpty() },
-                                    bytes = bytes
+                                    bytes = bytes,
                                 )
                                 onFilePicked(picked)
                             } catch (e: Exception) {
                                 onError(e.message ?: "Failed to read web file")
+                            } finally {
+                                input.remove()
                             }
                         }
+                    } else {
+                        input.remove()
                     }
+                } else {
+                    input.remove()
                 }
             }
 
