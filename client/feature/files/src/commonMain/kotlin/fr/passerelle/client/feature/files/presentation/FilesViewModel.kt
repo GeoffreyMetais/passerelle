@@ -885,7 +885,7 @@ class FilesViewModel(
 
     private fun openDestinationPicker(mode: TransferMode, paths: List<String>) {
         val state = _uiState.value
-        val initialPath = if (state.isSearchActive) "" else state.currentPath
+        val initialPath = if (state.isSearchActive || !state.isCurrentDirectoryWritable) "" else state.currentPath
         _uiState.update {
             it.copy(
                 destinationPicker = DestinationPickerState(
@@ -923,7 +923,7 @@ class FilesViewModel(
                             currentPath = content.currentPath,
                             parentPath = content.parentPath,
                             breadcrumbs = content.breadcrumbs,
-                            directories = content.entries.filter { it.isDirectory },
+                            directories = content.entries.filter { it.isDirectory && it.isWritable },
                             isCurrentDirWritable = content.isWritable,
                             isLoading = false,
                             error = null,
