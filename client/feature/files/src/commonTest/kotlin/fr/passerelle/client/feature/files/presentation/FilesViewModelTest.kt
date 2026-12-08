@@ -1113,18 +1113,19 @@ class FilesViewModelTest {
         assertFalse(viewModel.uiState.value.isCurrentDirectoryWritable)
 
         viewModel.openCopyPicker(listOf(fileRepo.readOnlyFile))
-        val initialPicker = viewModel.uiState.value.destinationPicker
-        assertNotNull(initialPicker)
-        assertFalse(initialPicker.isCurrentDirWritable)
-
-        viewModel.navigateDestinationPickerUp()
-        val rootPicker = viewModel.uiState.value.destinationPicker!!
+        val rootPicker = viewModel.uiState.value.destinationPicker
+        assertNotNull(rootPicker)
         assertEquals("", rootPicker.currentPath)
-        assertEquals(listOf("ReadOnlySub", "Dest"), rootPicker.directories.map { it.name })
+        assertEquals(listOf("Dest"), rootPicker.directories.map { it.name })
         assertFalse(rootPicker.isCurrentDirWritable)
 
         viewModel.navigateDestinationPicker("Dest")
         assertTrue(viewModel.uiState.value.destinationPicker!!.isCurrentDirWritable)
+
+        viewModel.navigateDestinationPickerUp()
+        assertEquals("", viewModel.uiState.value.destinationPicker!!.currentPath)
+
+        viewModel.navigateDestinationPicker("Dest")
 
         viewModel.confirmDestinationPicker()
         assertNotNull(viewModel.uiState.value.overwriteConfirm)

@@ -46,7 +46,6 @@ import fr.passerelle.client.core.designsystem.resources.copy_to_title
 import fr.passerelle.client.core.designsystem.resources.destination_read_only_hint
 import fr.passerelle.client.core.designsystem.resources.files_empty_folder
 import fr.passerelle.client.core.designsystem.resources.move_to_title
-import fr.passerelle.client.core.designsystem.resources.settings_root_readonly_label
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.Breadcrumb
 import fr.passerelle.client.core.domain.model.FileItem
@@ -284,11 +283,7 @@ private fun DestinationDirectoryRow(
             Icon(
                 imageVector = PasserelleIcons.Folder,
                 contentDescription = null,
-                tint = if (directory.isWritable) {
-                    MaterialTheme.colorScheme.primary
-                } else {
-                    MaterialTheme.colorScheme.onSurfaceVariant
-                },
+                tint = MaterialTheme.colorScheme.primary,
                 modifier = Modifier.size(20.dp),
             )
             Text(
@@ -299,14 +294,6 @@ private fun DestinationDirectoryRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            if (!directory.isWritable) {
-                Icon(
-                    imageVector = PasserelleIcons.Lock,
-                    contentDescription = stringResource(Res.string.settings_root_readonly_label),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(15.dp),
-                )
-            }
             Icon(
                 imageVector = PasserelleIcons.ChevronRight,
                 contentDescription = null,
