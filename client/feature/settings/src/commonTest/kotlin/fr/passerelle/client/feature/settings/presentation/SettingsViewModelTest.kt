@@ -119,10 +119,22 @@ private class FakeRootFolderRepositoryForSettingsVm : RootFolderRepository {
 
 private class FakeAuthRepositoryForSettingsVm : AuthRepository {
     private val authenticated = MutableStateFlow(true)
+    private val currentUser = MutableStateFlow<fr.passerelle.client.core.domain.model.CurrentUser?>(
+        fr.passerelle.client.core.domain.model.CurrentUser(
+            id = "admin-1",
+            username = "admin",
+            role = fr.passerelle.client.core.domain.model.UserRole.ADMIN,
+            rootPermissions = emptyList(),
+            createdAt = NOW,
+        )
+    )
     var logoutCalled = false
     var nextLogoutResult: Resource<Unit> = Resource.Success(Unit)
 
     override fun observeIsAuthenticated(): StateFlow<Boolean> = authenticated
+    override fun observeCurrentUser(): StateFlow<fr.passerelle.client.core.domain.model.CurrentUser?> = currentUser
+    override suspend fun refreshCurrentUser(): Resource<fr.passerelle.client.core.domain.model.CurrentUser> =
+        Resource.Success(currentUser.value!!)
 
     override suspend fun login(
         serverUrl: String,
@@ -140,11 +152,50 @@ private class FakeAuthRepositoryForSettingsVm : AuthRepository {
     }
 }
 
+private class FakeUserManagementRepositoryForSettingsVm :
+    fr.passerelle.client.core.domain.repository.UserManagementRepository {
+    private val users = MutableStateFlow<List<fr.passerelle.client.core.domain.model.UserAccount>>(emptyList())
+    private val invites = MutableStateFlow<List<fr.passerelle.client.core.domain.model.UserInvite>>(emptyList())
+    override fun observeUsers() = users
+    override fun observeInvites() = invites
+    override suspend fun getUsers() = Resource.Success(users.value)
+    override suspend fun createUser(
+        username: String,
+        password: String,
+        role: fr.passerelle.client.core.domain.model.UserRole,
+        rootPermissions: List<fr.passerelle.client.core.domain.model.UserRootPermission>,
+    ) = Resource.Error(AppError.UnexpectedError())
+    override suspend fun updateUser(
+        id: String,
+        role: fr.passerelle.client.core.domain.model.UserRole?,
+        isActive: Boolean?,
+        rootPermissions: List<fr.passerelle.client.core.domain.model.UserRootPermission>?,
+    ) = Resource.Error(AppError.UnexpectedError())
+    override suspend fun resetUserPassword(id: String, newPassword: String) = Resource.Success(Unit)
+    override suspend fun deleteUser(id: String) = Resource.Success(Unit)
+    override suspend fun getInvites() = Resource.Success(invites.value)
+    override suspend fun createInvite(
+        role: fr.passerelle.client.core.domain.model.UserRole,
+        rootPermissions: List<fr.passerelle.client.core.domain.model.UserRootPermission>,
+        expiresInSeconds: Long?,
+    ) = Resource.Error(AppError.UnexpectedError())
+    override suspend fun deleteInvite(id: String) = Resource.Success(Unit)
+}
+
+private class FakePlatformActionsForSettingsVm : fr.passerelle.client.core.platform.PlatformActions {
+    override val deviceName: String = "Test"
+    override fun copyToClipboard(text: String) {}
+    override suspend fun shareLink(url: String, title: String) =
+        fr.passerelle.client.core.platform.ShareOutcome.COPIED_TO_CLIPBOARD
+    override fun openExternalUrl(url: String) {}
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
 
     private lateinit var rootRepo: FakeRootFolderRepositoryForSettingsVm
     private lateinit var authRepo: FakeAuthRepositoryForSettingsVm
+    private lateinit var userRepo: FakeUserManagementRepositoryForSettingsVm
     private lateinit var viewModel: SettingsViewModel
 
     @BeforeTest
@@ -152,6 +203,7 @@ class SettingsViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         rootRepo = FakeRootFolderRepositoryForSettingsVm()
         authRepo = FakeAuthRepositoryForSettingsVm()
+        userRepo = FakeUserManagementRepositoryForSettingsVm()
         viewModel = SettingsViewModel(
             observeRootFoldersUseCase = ObserveRootFoldersUseCase(rootRepo),
             getRootFoldersUseCase = GetRootFoldersUseCase(rootRepo),
@@ -159,6 +211,22 @@ class SettingsViewModelTest {
             updateRootFolderUseCase = UpdateRootFolderUseCase(rootRepo),
             deleteRootFolderUseCase = DeleteRootFolderUseCase(rootRepo),
             logoutUseCase = LogoutUseCase(authRepo),
+            observeCurrentUserUseCase = fr.passerelle.client.core.domain.usecase.ObserveCurrentUserUseCase(authRepo),
+            refreshCurrentUserUseCase = fr.passerelle.client.core.domain.usecase.RefreshCurrentUserUseCase(authRepo),
+            changePasswordUseCase = fr.passerelle.client.core.domain.usecase.ChangePasswordUseCase(authRepo),
+            getSessionsUseCase = fr.passerelle.client.core.domain.usecase.GetSessionsUseCase(authRepo),
+            revokeSessionUseCase = fr.passerelle.client.core.domain.usecase.RevokeSessionUseCase(authRepo),
+            observeUsersUseCase = fr.passerelle.client.core.domain.usecase.ObserveUsersUseCase(userRepo),
+            getUsersUseCase = fr.passerelle.client.core.domain.usecase.GetUsersUseCase(userRepo),
+            createUserUseCase = fr.passerelle.client.core.domain.usecase.CreateUserUseCase(userRepo),
+            updateUserUseCase = fr.passerelle.client.core.domain.usecase.UpdateUserUseCase(userRepo),
+            resetUserPasswordUseCase = fr.passerelle.client.core.domain.usecase.ResetUserPasswordUseCase(userRepo),
+            deleteUserUseCase = fr.passerelle.client.core.domain.usecase.DeleteUserUseCase(userRepo),
+            observeInvitesUseCase = fr.passerelle.client.core.domain.usecase.ObserveInvitesUseCase(userRepo),
+            getInvitesUseCase = fr.passerelle.client.core.domain.usecase.GetInvitesUseCase(userRepo),
+            createInviteUseCase = fr.passerelle.client.core.domain.usecase.CreateInviteUseCase(userRepo),
+            deleteInviteUseCase = fr.passerelle.client.core.domain.usecase.DeleteInviteUseCase(userRepo),
+            platformActions = FakePlatformActionsForSettingsVm(),
         )
     }
 

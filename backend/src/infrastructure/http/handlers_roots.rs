@@ -1,6 +1,6 @@
 use crate::domain::entities::RootFolder;
 use crate::infrastructure::http::error::ApiError;
-use crate::infrastructure::http::state::{AdminAuth, AppState};
+use crate::infrastructure::http::state::{AdminOnly, AppState};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -29,7 +29,7 @@ pub struct UpdateRootRequest {
 }
 
 pub async fn list_roots(
-    _auth: AdminAuth,
+    _auth: AdminOnly,
     State(state): State<AppState>,
 ) -> Result<Json<RootsResponse>, ApiError> {
     let roots = state.roots.list_roots();
@@ -37,7 +37,7 @@ pub async fn list_roots(
 }
 
 pub async fn add_root(
-    _auth: AdminAuth,
+    _auth: AdminOnly,
     State(state): State<AppState>,
     Json(body): Json<CreateRootRequest>,
 ) -> Result<(StatusCode, Json<RootFolder>), ApiError> {
@@ -49,7 +49,7 @@ pub async fn add_root(
 }
 
 pub async fn patch_root(
-    _auth: AdminAuth,
+    _auth: AdminOnly,
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
     Json(body): Json<UpdateRootRequest>,
@@ -62,7 +62,7 @@ pub async fn patch_root(
 }
 
 pub async fn delete_root(
-    _auth: AdminAuth,
+    _auth: AdminOnly,
     State(state): State<AppState>,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {

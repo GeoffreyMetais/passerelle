@@ -248,5 +248,58 @@ impl fmt::Display for RootName {
     }
 }
 
+/// Value Object representing a validated username (3..=32 ASCII alphanumeric, '.', '_', '-').
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Username(String);
+
+impl Username {
+    pub fn parse(raw: &str) -> Result<Self, DomainError> {
+        let trimmed = raw.trim();
+        if trimmed.len() < 3 || trimmed.len() > 32 {
+            return Err(DomainError::ValidationError(
+                "Username must be between 3 and 32 characters.".to_string(),
+            ));
+        }
+        if !trimmed
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'_' || b == b'-')
+        {
+            return Err(DomainError::ValidationError(
+                "Username may only contain letters, digits, '.', '_' or '-'.".to_string(),
+            ));
+        }
+        Ok(Self(trimmed.to_string()))
+    }
+
+    pub fn from_trusted(raw: impl Into<String>) -> Self {
+        Self(raw.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for Username {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+pub const MIN_PASSWORD_LENGTH: usize = 8;
+pub const MAX_PASSWORD_LENGTH: usize = 128;
+
+/// Validates password length requirements for account creation, setup, and password updates.
+pub fn validate_password(password: &str) -> Result<(), DomainError> {
+    let char_count = password.chars().count();
+    if !(MIN_PASSWORD_LENGTH..=MAX_PASSWORD_LENGTH).contains(&char_count) {
+        return Err(DomainError::ValidationError(format!(
+            "Password must be between {MIN_PASSWORD_LENGTH} and {MAX_PASSWORD_LENGTH} characters."
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests;

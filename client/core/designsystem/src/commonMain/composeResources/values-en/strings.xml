@@ -208,5 +208,78 @@
     <string name="error_server">Server error (%1$d).</string>
     <string name="error_invalid_server_url">Please enter a valid http:// or https:// URL.</string>
     <string name="error_required_fields">Please fill in all required fields.</string>
+    <string name="error_forbidden">You do not have permission for this action.</string>
+    <string name="error_user_already_exists">A user with this username already exists.</string>
+    <string name="error_setup_already_completed">Initial administrator setup is already completed.</string>
+    <string name="error_invalid_invite">Invalid invite link or code.</string>
+    <string name="error_invite_expired">This invitation has expired.</string>
+    <string name="error_invite_already_used">This invitation has already been used.</string>
+    <string name="error_account_disabled">This user account has been disabled.</string>
+    <string name="error_last_admin_protected">Cannot modify or remove the last active administrator.</string>
+    <string name="error_invalid_password">Current password is incorrect.</string>
+    <string name="error_password_too_short">Password must be at least 8 characters.</string>
+    <string name="error_password_mismatch">Passwords do not match.</string>
+    <string name="error_invalid_username">Username must be 3-32 chars (letters, digits, ., _ or -).</string>
     <string name="error_generic">An unexpected error occurred.</string>
+
+    <!-- Multi-user Auth & Setup -->
+    <string name="auth_setup_title">Initial Setup</string>
+    <string name="auth_setup_subtitle">Create the first administrator account to secure your Passerelle server.</string>
+    <string name="auth_setup_action">Create administrator account</string>
+    <string name="auth_confirm_password_label">Confirm password</string>
+    <string name="auth_have_invite">I have an invite link</string>
+    <string name="auth_back_to_login">Back to sign in</string>
+    <string name="auth_invite_title">Accept an invitation</string>
+    <string name="auth_invite_subtitle">Paste the invite link or code you received to create your account.</string>
+    <string name="auth_invite_token_label">Invite link or code</string>
+    <string name="auth_invite_verify">Verify invitation</string>
+    <string name="auth_invite_accept">Create my account</string>
+    <string name="auth_invite_role_summary">Assigned role: %1$s</string>
+    <string name="auth_invite_folders_summary">Allowed folders: %1$s</string>
+
+    <!-- Multi-user Settings: Account & Sessions -->
+    <string name="settings_account_section">My Account</string>
+    <string name="settings_role_admin">Administrator</string>
+    <string name="settings_role_user">User</string>
+    <string name="settings_change_password">Change password</string>
+    <string name="settings_current_password">Current password</string>
+    <string name="settings_new_password">New password</string>
+    <string name="settings_password_changed">Password updated. Other sessions have been signed out.</string>
+    <string name="settings_sessions_section">Connected Devices</string>
+    <string name="settings_session_current">This device</string>
+    <string name="settings_session_revoke">Revoke</string>
+    <string name="settings_session_revoked">Session revoked.</string>
+
+    <!-- Multi-user Settings: Admin Users & Invites -->
+    <string name="settings_users_section">Users</string>
+    <string name="settings_users_subtitle">Manage accounts, roles, and allowed folders.</string>
+    <string name="settings_user_create">Create user</string>
+    <string name="settings_user_invite">Create invite</string>
+    <string name="settings_user_status_active">Active</string>
+    <string name="settings_user_status_disabled">Disabled</string>
+    <string name="settings_user_all_folders">All folders</string>
+    <string name="settings_user_no_folders">No folders</string>
+    <string name="settings_user_edit">Edit</string>
+    <string name="settings_user_reset_password">Reset password</string>
+    <string name="settings_user_delete">Delete</string>
+    <string name="settings_user_delete_confirm_title">Delete %1$s?</string>
+    <string name="settings_user_delete_confirm_body">This account, its active sessions, and all its share links will be permanently deleted.</string>
+    <string name="settings_user_created">User created.</string>
+    <string name="settings_user_updated">User updated.</string>
+    <string name="settings_user_deleted">User deleted.</string>
+    <string name="settings_user_password_reset">Password reset and sessions revoked.</string>
+    <string name="settings_user_folders_label">Accessible folders</string>
+    <string name="settings_user_can_write">Write</string>
+    <string name="settings_user_read_only">Read</string>
+    <string name="settings_invites_pending">Pending invitations</string>
+    <string name="settings_invite_created_title">Invite link ready</string>
+    <string name="settings_invite_created_body">This link is single-use and will not be shown again after closing.</string>
+    <string name="settings_invite_copy">Copy link</string>
+    <string name="settings_invite_share">Share</string>
+    <string name="settings_invite_copied">Invite link copied.</string>
+    <string name="settings_invite_revoked">Invitation revoked.</string>
+    <string name="settings_invite_expiry_24h">24 hours</string>
+    <string name="settings_invite_expiry_7d">7 days</string>
+    <string name="settings_invite_expiry_30d">30 days</string>
+    <string name="share_created_by">By %1$s</string>
 </resources>

@@ -3,6 +3,7 @@ use super::commands::{
     CreateShareCommand, CreateTextShareCommand, CreateUploadedFileShareCommand, ShareDto,
     UpdateShareCommand,
 };
+use crate::application::auth_use_cases::AuthenticatedActor;
 use crate::domain::entities::{ShareKind, ShareLink};
 use crate::domain::errors::DomainError;
 use crate::domain::ports::SharePatch;
@@ -13,11 +14,18 @@ use qrcode::render::svg;
 use uuid::Uuid;
 
 impl ShareUseCases {
-    pub async fn create_share(&self, cmd: CreateShareCommand) -> Result<ShareDto, DomainError> {
+    pub async fn create_share(
+        &self,
+        actor: &AuthenticatedActor,
+        cmd: CreateShareCommand,
+    ) -> Result<ShareDto, DomainError> {
         let rel_path = RelativeFilePath::parse(&cmd.relative_path)?;
         if rel_path.is_root() {
             return Err(DomainError::ForbiddenPath);
         }
+
+        let all_roots = self.roots.list_all_roots();
+        actor.access_scope.check_read(&rel_path, &all_roots)?;
 
         let meta = self.fs.get_metadata(&rel_path).await?;
         if meta.is_directory && meta.total_size_bytes > self.max_zip_size_bytes {
@@ -88,6 +96,8 @@ impl ShareUseCases {
             is_revoked: false,
             created_at: now,
             last_accessed_at: None,
+            created_by_user_id: Some(actor.user_id),
+            created_by_username: Some(actor.username.clone()),
         };
 
         self.shares.create(&share).await?;
@@ -96,6 +106,7 @@ impl ShareUseCases {
 
     pub async fn create_text_share(
         &self,
+        actor: &AuthenticatedActor,
         cmd: CreateTextShareCommand,
     ) -> Result<ShareDto, DomainError> {
         if cmd.content.len() as u64 > self.max_text_size_bytes {
@@ -167,6 +178,8 @@ impl ShareUseCases {
             is_revoked: false,
             created_at: now,
             last_accessed_at: None,
+            created_by_user_id: Some(actor.user_id),
+            created_by_username: Some(actor.username.clone()),
         };
 
         self.shares.create(&share).await?;
@@ -175,6 +188,7 @@ impl ShareUseCases {
 
     pub async fn create_uploaded_file_share(
         &self,
+        actor: &AuthenticatedActor,
         cmd: CreateUploadedFileShareCommand,
         filename: &str,
         mime_type: Option<String>,
@@ -271,6 +285,8 @@ impl ShareUseCases {
             is_revoked: false,
             created_at: now,
             last_accessed_at: None,
+            created_by_user_id: Some(actor.user_id),
+            created_by_username: Some(actor.username.clone()),
         };
 
         if let Err(e) = self.shares.create(&share).await {
@@ -295,6 +311,7 @@ impl ShareUseCases {
 
     pub async fn list_shares(
         &self,
+        actor: &AuthenticatedActor,
         path_filter: Option<&str>,
         active_only: bool,
     ) -> Result<Vec<ShareDto>, DomainError> {
@@ -305,16 +322,40 @@ impl ShareUseCases {
         let now = Utc::now();
         let shares = self
             .shares
-            .list(parsed_filter.as_ref(), active_only, now)
+            .list(
+                parsed_filter.as_ref(),
+                actor.owner_filter(),
+                active_only,
+                now,
+            )
             .await?;
         Ok(shares.iter().map(|s| self.to_dto(s, now)).collect())
     }
 
+    async fn verify_share_ownership(
+        &self,
+        actor: &AuthenticatedActor,
+        id: Uuid,
+    ) -> Result<ShareLink, DomainError> {
+        let share = self
+            .shares
+            .find_by_id(id)
+            .await?
+            .ok_or(DomainError::NotFound)?;
+        if !actor.role.is_admin() && share.created_by_user_id != Some(actor.user_id) {
+            return Err(DomainError::Forbidden);
+        }
+        Ok(share)
+    }
+
     pub async fn update_share(
         &self,
+        actor: &AuthenticatedActor,
         id: Uuid,
         cmd: UpdateShareCommand,
     ) -> Result<ShareDto, DomainError> {
+        self.verify_share_ownership(actor, id).await?;
+
         let max_downloads = match cmd.max_downloads {
             Some(max) if max <= 0 => {
                 return Err(DomainError::ValidationError(
@@ -349,23 +390,25 @@ impl ShareUseCases {
         Ok(self.to_dto(&updated, Utc::now()))
     }
 
-    pub async fn delete_share(&self, id: Uuid) -> Result<(), DomainError> {
-        let share = self.shares.find_by_id(id).await?;
+    pub async fn delete_share(
+        &self,
+        actor: &AuthenticatedActor,
+        id: Uuid,
+    ) -> Result<(), DomainError> {
+        let share = self.verify_share_ownership(actor, id).await?;
         self.shares.delete(id).await?;
-        if let Some(s) = share {
-            if s.kind == ShareKind::UploadedFile {
-                let _ = self.upload_storage.delete_upload(id).await;
-            }
+        if share.kind == ShareKind::UploadedFile {
+            let _ = self.upload_storage.delete_upload(id).await;
         }
         Ok(())
     }
 
-    pub async fn generate_qr_svg(&self, id: Uuid) -> Result<String, DomainError> {
-        let share = self
-            .shares
-            .find_by_id(id)
-            .await?
-            .ok_or(DomainError::NotFound)?;
+    pub async fn generate_qr_svg(
+        &self,
+        actor: &AuthenticatedActor,
+        id: Uuid,
+    ) -> Result<String, DomainError> {
+        let share = self.verify_share_ownership(actor, id).await?;
         let url = format!("{}/{}", self.public_base_url, share.slug.as_str());
         let code = QrCode::new(url.as_bytes())
             .map_err(|e| DomainError::Internal(format!("QR generation error: {e}")))?;

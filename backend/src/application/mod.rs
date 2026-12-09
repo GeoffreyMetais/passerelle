@@ -4,6 +4,7 @@ pub mod auth_use_cases;
 pub mod file_use_cases;
 pub mod root_use_cases;
 pub mod share_use_cases;
+pub mod user_use_cases;
 
 #[cfg(test)]
 pub(crate) mod fakes;

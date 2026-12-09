@@ -31,7 +31,90 @@ internal fun AuthSessionDto.toDomain(): AuthSession = AuthSession(
     refreshToken = refreshToken,
     expiresInSeconds = expiresInSeconds,
     publicBaseUrl = publicBaseUrl,
+    user = user?.toDomain(),
 )
+
+internal fun fr.passerelle.client.core.data.remote.dto.UserSummaryDto.toDomain():
+    fr.passerelle.client.core.domain.model.UserSummary =
+    fr.passerelle.client.core.domain.model.UserSummary(
+        id = id,
+        username = username,
+        role = fr.passerelle.client.core.domain.model.UserRole.fromApiValue(role),
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.UserRootPermissionDto.toDomain():
+    fr.passerelle.client.core.domain.model.UserRootPermission =
+    fr.passerelle.client.core.domain.model.UserRootPermission(
+        rootName = rootName,
+        canWrite = canWrite,
+    )
+
+internal fun fr.passerelle.client.core.domain.model.UserRootPermission.toDto():
+    fr.passerelle.client.core.data.remote.dto.UserRootPermissionDto =
+    fr.passerelle.client.core.data.remote.dto.UserRootPermissionDto(
+        rootName = rootName,
+        canWrite = canWrite,
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.CurrentUserDto.toDomain():
+    fr.passerelle.client.core.domain.model.CurrentUser =
+    fr.passerelle.client.core.domain.model.CurrentUser(
+        id = id,
+        username = username,
+        role = fr.passerelle.client.core.domain.model.UserRole.fromApiValue(role),
+        rootPermissions = rootPermissions.map { it.toDomain() },
+        createdAt = Instant.parse(createdAt),
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.SessionDto.toDomain():
+    fr.passerelle.client.core.domain.model.UserSessionInfo =
+    fr.passerelle.client.core.domain.model.UserSessionInfo(
+        id = id,
+        deviceName = deviceName,
+        createdAt = Instant.parse(createdAt),
+        expiresAt = Instant.parse(expiresAt),
+        isCurrent = isCurrent,
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.InvitePreviewDto.toDomain():
+    fr.passerelle.client.core.domain.model.InvitePreview =
+    fr.passerelle.client.core.domain.model.InvitePreview(
+        role = fr.passerelle.client.core.domain.model.UserRole.fromApiValue(role),
+        rootPermissions = rootPermissions.map { it.toDomain() },
+        expiresAt = Instant.parse(expiresAt),
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.UserAccountDto.toDomain():
+    fr.passerelle.client.core.domain.model.UserAccount =
+    fr.passerelle.client.core.domain.model.UserAccount(
+        id = id,
+        username = username,
+        role = fr.passerelle.client.core.domain.model.UserRole.fromApiValue(role),
+        isActive = isActive,
+        rootPermissions = rootPermissions.map { it.toDomain() },
+        createdAt = Instant.parse(createdAt),
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.InviteDto.toDomain():
+    fr.passerelle.client.core.domain.model.UserInvite =
+    fr.passerelle.client.core.domain.model.UserInvite(
+        id = id,
+        role = fr.passerelle.client.core.domain.model.UserRole.fromApiValue(role),
+        rootPermissions = rootPermissions.map { it.toDomain() },
+        expiresAt = Instant.parse(expiresAt),
+        createdAt = Instant.parse(createdAt),
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.CreatedInviteDto.toDomain():
+    fr.passerelle.client.core.domain.model.CreatedInvite =
+    fr.passerelle.client.core.domain.model.CreatedInvite(
+        id = id,
+        token = token,
+        role = fr.passerelle.client.core.domain.model.UserRole.fromApiValue(role),
+        rootPermissions = rootPermissions.map { it.toDomain() },
+        expiresAt = Instant.parse(expiresAt),
+        createdAt = Instant.parse(createdAt),
+    )
 
 internal fun BreadcrumbDto.toDomain(): Breadcrumb = Breadcrumb(
     name = name,
@@ -116,6 +199,7 @@ internal fun ShareDto.toDomain(): ShareLink = ShareLink(
     isActive = isActive,
     createdAt = Instant.parse(createdAt),
     lastAccessedAt = lastAccessedAt?.let(Instant::parse),
+    createdByUsername = createdByUsername,
 )
 
 internal fun CreateShareParams.toDto(): CreateShareRequestDto = CreateShareRequestDto(

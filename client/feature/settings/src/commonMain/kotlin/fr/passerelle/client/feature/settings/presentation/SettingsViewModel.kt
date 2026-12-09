@@ -2,15 +2,36 @@ package fr.passerelle.client.feature.settings.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
+import fr.passerelle.client.core.designsystem.error.UiError
 import fr.passerelle.client.core.domain.error.onError
 import fr.passerelle.client.core.domain.error.onSuccess
 import fr.passerelle.client.core.domain.model.RootFolder
+import fr.passerelle.client.core.domain.model.UserAccount
+import fr.passerelle.client.core.domain.model.UserRole
+import fr.passerelle.client.core.domain.model.UserRootPermission
 import fr.passerelle.client.core.domain.usecase.AddRootFolderUseCase
+import fr.passerelle.client.core.domain.usecase.ChangePasswordUseCase
+import fr.passerelle.client.core.domain.usecase.CreateInviteUseCase
+import fr.passerelle.client.core.domain.usecase.CreateUserUseCase
+import fr.passerelle.client.core.domain.usecase.DeleteInviteUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteRootFolderUseCase
+import fr.passerelle.client.core.domain.usecase.DeleteUserUseCase
+import fr.passerelle.client.core.domain.usecase.GetInvitesUseCase
 import fr.passerelle.client.core.domain.usecase.GetRootFoldersUseCase
+import fr.passerelle.client.core.domain.usecase.GetSessionsUseCase
+import fr.passerelle.client.core.domain.usecase.GetUsersUseCase
 import fr.passerelle.client.core.domain.usecase.LogoutUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveCurrentUserUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveInvitesUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveRootFoldersUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveUsersUseCase
+import fr.passerelle.client.core.domain.usecase.RefreshCurrentUserUseCase
+import fr.passerelle.client.core.domain.usecase.ResetUserPasswordUseCase
+import fr.passerelle.client.core.domain.usecase.RevokeSessionUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateRootFolderUseCase
+import fr.passerelle.client.core.domain.usecase.UpdateUserUseCase
+import fr.passerelle.client.core.platform.PlatformActions
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -28,6 +49,22 @@ class SettingsViewModel(
     private val updateRootFolderUseCase: UpdateRootFolderUseCase,
     private val deleteRootFolderUseCase: DeleteRootFolderUseCase,
     private val logoutUseCase: LogoutUseCase,
+    private val observeCurrentUserUseCase: ObserveCurrentUserUseCase,
+    private val refreshCurrentUserUseCase: RefreshCurrentUserUseCase,
+    private val changePasswordUseCase: ChangePasswordUseCase,
+    private val getSessionsUseCase: GetSessionsUseCase,
+    private val revokeSessionUseCase: RevokeSessionUseCase,
+    private val observeUsersUseCase: ObserveUsersUseCase,
+    private val getUsersUseCase: GetUsersUseCase,
+    private val createUserUseCase: CreateUserUseCase,
+    private val updateUserUseCase: UpdateUserUseCase,
+    private val resetUserPasswordUseCase: ResetUserPasswordUseCase,
+    private val deleteUserUseCase: DeleteUserUseCase,
+    private val observeInvitesUseCase: ObserveInvitesUseCase,
+    private val getInvitesUseCase: GetInvitesUseCase,
+    private val createInviteUseCase: CreateInviteUseCase,
+    private val deleteInviteUseCase: DeleteInviteUseCase,
+    private val platformActions: PlatformActions,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
@@ -37,6 +74,7 @@ class SettingsViewModel(
     val events: SharedFlow<SettingsUiEvent> = _events.asSharedFlow()
 
     private var refreshJob: Job? = null
+    private var loadedAdminData = false
 
     init {
         viewModelScope.launch {
@@ -44,7 +82,38 @@ class SettingsViewModel(
                 _uiState.update { it.copy(rootFolders = roots) }
             }
         }
-        refreshRoots()
+        viewModelScope.launch {
+            observeUsersUseCase().collect { users ->
+                _uiState.update { it.copy(users = users) }
+            }
+        }
+        viewModelScope.launch {
+            observeInvitesUseCase().collect { invites ->
+                _uiState.update { it.copy(invites = invites) }
+            }
+        }
+        viewModelScope.launch {
+            observeCurrentUserUseCase().collect { user ->
+                _uiState.update { it.copy(currentUser = user) }
+                if (user?.role == UserRole.ADMIN && !loadedAdminData) {
+                    loadedAdminData = true
+                    refreshRoots()
+                    refreshUsersAndInvites()
+                }
+            }
+        }
+        viewModelScope.launch {
+            refreshCurrentUserUseCase()
+        }
+        refreshSessions()
+    }
+
+    fun refreshAll() {
+        refreshSessions()
+        if (_uiState.value.isAdmin) {
+            refreshRoots()
+            refreshUsersAndInvites()
+        }
     }
 
     fun refreshRoots() {
@@ -60,6 +129,261 @@ class SettingsViewModel(
                 }
         }
     }
+
+    fun refreshSessions() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingSessions = true) }
+            getSessionsUseCase()
+                .onSuccess { sessions ->
+                    _uiState.update { it.copy(isLoadingSessions = false, sessions = sessions) }
+                }
+                .onError {
+                    _uiState.update { it.copy(isLoadingSessions = false) }
+                }
+        }
+    }
+
+    fun refreshUsersAndInvites() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingUsers = true) }
+            getUsersUseCase()
+            getInvitesUseCase()
+            _uiState.update { it.copy(isLoadingUsers = false) }
+        }
+    }
+
+    fun openChangePassword() {
+        _uiState.update { it.copy(isChangePasswordOpen = true) }
+    }
+
+    fun dismissChangePassword() {
+        if (_uiState.value.isChangingPassword) return
+        _uiState.update { it.copy(isChangePasswordOpen = false) }
+    }
+
+    fun submitChangePassword(currentPassword: String, newPassword: String, confirmPassword: String) {
+        if (_uiState.value.isChangingPassword) return
+        if (newPassword != confirmPassword) {
+            viewModelScope.launch {
+                _events.emit(SettingsUiEvent.Error(UiError(ErrorMessageKey.PASSWORD_MISMATCH)))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isChangingPassword = true) }
+            changePasswordUseCase(currentPassword, newPassword)
+                .onSuccess {
+                    _uiState.update { it.copy(isChangingPassword = false, isChangePasswordOpen = false) }
+                    _events.emit(SettingsUiEvent.PasswordChanged)
+                    refreshSessions()
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isChangingPassword = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun revokeSession(sessionId: String) {
+        if (sessionId in _uiState.value.revokingSessionIds) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(revokingSessionIds = it.revokingSessionIds + sessionId) }
+            revokeSessionUseCase(sessionId)
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            revokingSessionIds = it.revokingSessionIds - sessionId,
+                            sessions = it.sessions.filterNot { s -> s.id == sessionId },
+                        )
+                    }
+                    _events.emit(SettingsUiEvent.SessionRevoked)
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(revokingSessionIds = it.revokingSessionIds - sessionId) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    // --- Admin User Management ---
+
+    fun openCreateUser() {
+        _uiState.update { it.copy(isCreateUserOpen = true) }
+    }
+
+    fun dismissCreateUser() {
+        if (_uiState.value.isSubmittingUserAction) return
+        _uiState.update { it.copy(isCreateUserOpen = false) }
+    }
+
+    fun submitCreateUser(
+        username: String,
+        password: String,
+        role: UserRole,
+        permissions: List<UserRootPermission>,
+    ) {
+        if (_uiState.value.isSubmittingUserAction) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingUserAction = true) }
+            createUserUseCase(username, password, role, permissions)
+                .onSuccess {
+                    _uiState.update { it.copy(isSubmittingUserAction = false, isCreateUserOpen = false) }
+                    _events.emit(SettingsUiEvent.UserCreated)
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isSubmittingUserAction = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun openEditUser(user: UserAccount) {
+        _uiState.update { it.copy(editingUser = user) }
+    }
+
+    fun dismissEditUser() {
+        if (_uiState.value.isSubmittingUserAction) return
+        _uiState.update { it.copy(editingUser = null) }
+    }
+
+    fun submitEditUser(
+        userId: String,
+        role: UserRole,
+        isActive: Boolean,
+        permissions: List<UserRootPermission>,
+    ) {
+        if (_uiState.value.isSubmittingUserAction) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingUserAction = true) }
+            updateUserUseCase(userId, role = role, isActive = isActive, rootPermissions = permissions)
+                .onSuccess {
+                    _uiState.update { it.copy(isSubmittingUserAction = false, editingUser = null) }
+                    _events.emit(SettingsUiEvent.UserUpdated)
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isSubmittingUserAction = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun openResetPassword(user: UserAccount) {
+        _uiState.update { it.copy(resetPasswordUser = user) }
+    }
+
+    fun dismissResetPassword() {
+        if (_uiState.value.isSubmittingUserAction) return
+        _uiState.update { it.copy(resetPasswordUser = null) }
+    }
+
+    fun submitResetPassword(userId: String, newPassword: String) {
+        if (_uiState.value.isSubmittingUserAction) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingUserAction = true) }
+            resetUserPasswordUseCase(userId, newPassword)
+                .onSuccess {
+                    _uiState.update { it.copy(isSubmittingUserAction = false, resetPasswordUser = null) }
+                    _events.emit(SettingsUiEvent.UserPasswordReset)
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isSubmittingUserAction = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun requestDeleteUser(user: UserAccount) {
+        _uiState.update { it.copy(pendingDeleteUser = user) }
+    }
+
+    fun dismissDeleteUser() {
+        if (_uiState.value.isSubmittingUserAction) return
+        _uiState.update { it.copy(pendingDeleteUser = null) }
+    }
+
+    fun confirmDeleteUser() {
+        val target = _uiState.value.pendingDeleteUser ?: return
+        if (_uiState.value.isSubmittingUserAction) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingUserAction = true, pendingDeleteUser = null) }
+            deleteUserUseCase(target.id)
+                .onSuccess {
+                    _uiState.update { it.copy(isSubmittingUserAction = false) }
+                    _events.emit(SettingsUiEvent.UserDeleted)
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isSubmittingUserAction = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    // --- Admin Invitations ---
+
+    fun openCreateInvite() {
+        _uiState.update { it.copy(isCreateInviteOpen = true) }
+    }
+
+    fun dismissCreateInvite() {
+        if (_uiState.value.isSubmittingUserAction) return
+        _uiState.update { it.copy(isCreateInviteOpen = false) }
+    }
+
+    fun submitCreateInvite(
+        role: UserRole,
+        permissions: List<UserRootPermission>,
+        expiresInSeconds: Long,
+    ) {
+        if (_uiState.value.isSubmittingUserAction) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingUserAction = true) }
+            createInviteUseCase(role, permissions, expiresInSeconds)
+                .onSuccess { created ->
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingUserAction = false,
+                            isCreateInviteOpen = false,
+                            createdInvite = created,
+                        )
+                    }
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isSubmittingUserAction = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun dismissCreatedInvite() {
+        _uiState.update { it.copy(createdInvite = null) }
+    }
+
+    fun buildInviteLink(token: String): String = platformActions.buildInviteUrl(token)
+
+    fun copyInviteLink(token: String) {
+        platformActions.copyToClipboard(platformActions.buildInviteUrl(token))
+        viewModelScope.launch {
+            _events.emit(SettingsUiEvent.InviteCopied)
+        }
+    }
+
+    fun shareInviteLink(token: String, title: String) {
+        val url = platformActions.buildInviteUrl(token)
+        viewModelScope.launch {
+            platformActions.shareLink(url, title)
+            _events.emit(SettingsUiEvent.InviteCopied)
+        }
+    }
+
+    fun revokeInvite(id: String) {
+        viewModelScope.launch {
+            deleteInviteUseCase(id)
+                .onSuccess { _events.emit(SettingsUiEvent.InviteRevoked) }
+                .onError { err -> _events.emit(SettingsUiEvent.Error(err.toSettingsUiError())) }
+        }
+    }
+
+    // --- Root Folders ---
 
     fun onNewRootNameChange(name: String) {
         _uiState.update { it.copy(newRootName = name, rootsError = null) }

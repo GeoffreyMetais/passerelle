@@ -1,4 +1,7 @@
-use crate::domain::entities::{AdminSession, FileEntry, ShareLink};
+use crate::domain::entities::{
+    AccessTokenClaims, FileEntry, ShareLink, User, UserInvite, UserRole, UserRootPermission,
+    UserSession,
+};
 use crate::domain::errors::DomainError;
 use crate::domain::value_objects::{EntryName, RelativeFilePath, Slug};
 use async_trait::async_trait;
@@ -41,6 +44,53 @@ pub struct SharePatch {
     pub clear_password: bool,
 }
 
+#[derive(Debug, Clone)]
+pub struct UserPatch {
+    pub role: Option<UserRole>,
+    pub is_active: Option<bool>,
+    pub root_permissions: Option<Vec<UserRootPermission>>,
+}
+
+#[async_trait]
+pub trait UserRepository: Send + Sync {
+    async fn count(&self) -> Result<u64, DomainError>;
+    async fn count_active_admins(&self) -> Result<u64, DomainError>;
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<User>, DomainError>;
+    async fn find_by_username(&self, username: &str) -> Result<Option<User>, DomainError>;
+    async fn list_all(&self) -> Result<Vec<User>, DomainError>;
+    async fn create(&self, user: &User) -> Result<(), DomainError>;
+    /// Atomically creates the first administrator only when 0 users exist in the database.
+    async fn create_first_admin_atomic(&self, user: &User) -> Result<(), DomainError>;
+    async fn update(
+        &self,
+        id: Uuid,
+        patch: UserPatch,
+        now: DateTime<Utc>,
+    ) -> Result<User, DomainError>;
+    async fn update_password(
+        &self,
+        id: Uuid,
+        new_password_hash: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(), DomainError>;
+    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+}
+
+#[async_trait]
+pub trait InviteRepository: Send + Sync {
+    async fn create(&self, invite: &UserInvite) -> Result<(), DomainError>;
+    async fn find_by_token_hash(&self, token_hash: &str)
+    -> Result<Option<UserInvite>, DomainError>;
+    async fn list_pending(&self, now: DateTime<Utc>) -> Result<Vec<UserInvite>, DomainError>;
+    async fn mark_used(
+        &self,
+        id: Uuid,
+        used_by_user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<bool, DomainError>;
+    async fn delete(&self, id: Uuid) -> Result<bool, DomainError>;
+}
+
 #[async_trait]
 pub trait ShareRepository: Send + Sync {
     async fn create(&self, share: &ShareLink) -> Result<(), DomainError>;
@@ -49,12 +99,14 @@ pub trait ShareRepository: Send + Sync {
     async fn list(
         &self,
         path_filter: Option<&RelativeFilePath>,
+        owner_filter: Option<Uuid>,
         active_only: bool,
         now: DateTime<Utc>,
     ) -> Result<Vec<ShareLink>, DomainError>;
     async fn count_active_by_paths(
         &self,
         paths: &[String],
+        owner_filter: Option<Uuid>,
         now: DateTime<Utc>,
     ) -> Result<HashMap<String, u64>, DomainError>;
     async fn count_affected_active(
@@ -67,6 +119,8 @@ pub trait ShareRepository: Send + Sync {
         &self,
         mappings: &[(RelativeFilePath, RelativeFilePath)],
     ) -> Result<u64, DomainError>;
+    async fn assign_orphans_to_user(&self, user_id: Uuid) -> Result<u64, DomainError>;
+    async fn delete_by_user(&self, user_id: Uuid) -> Result<u64, DomainError>;
     async fn update(&self, id: Uuid, patch: SharePatch) -> Result<ShareLink, DomainError>;
     async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
     async fn increment_download_atomic(
@@ -78,11 +132,17 @@ pub trait ShareRepository: Send + Sync {
 
 #[async_trait]
 pub trait SessionRepository: Send + Sync {
-    async fn create(&self, session: &AdminSession) -> Result<(), DomainError>;
+    async fn create(&self, session: &UserSession) -> Result<(), DomainError>;
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<UserSession>, DomainError>;
     async fn find_by_token_hash(
         &self,
         token_hash: &str,
-    ) -> Result<Option<AdminSession>, DomainError>;
+    ) -> Result<Option<UserSession>, DomainError>;
+    async fn list_by_user(
+        &self,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<UserSession>, DomainError>;
     async fn rotate_token(
         &self,
         id: Uuid,
@@ -90,6 +150,12 @@ pub trait SessionRepository: Send + Sync {
         new_expires_at: DateTime<Utc>,
     ) -> Result<(), DomainError>;
     async fn delete_by_id(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn delete_by_user(&self, user_id: Uuid) -> Result<(), DomainError>;
+    async fn delete_by_user_except(
+        &self,
+        user_id: Uuid,
+        keep_session_id: Uuid,
+    ) -> Result<(), DomainError>;
 }
 
 #[async_trait]
@@ -142,9 +208,16 @@ pub trait PasswordHasher: Send + Sync {
 }
 
 pub trait TokenService: Send + Sync {
-    fn issue_access_token(&self, session_id: Uuid, username: &str) -> Result<String, DomainError>;
-    fn verify_access_token(&self, token: &str) -> Result<(Uuid, String), DomainError>;
+    fn issue_access_token(
+        &self,
+        session_id: Uuid,
+        user_id: Uuid,
+        username: &str,
+        role: UserRole,
+    ) -> Result<String, DomainError>;
+    fn verify_access_token(&self, token: &str) -> Result<AccessTokenClaims, DomainError>;
     fn generate_refresh_token(&self) -> String;
+    fn generate_invite_token(&self) -> String;
     fn hash_refresh_token(&self, token: &str) -> String;
     fn sign_unlock_cookie(&self, slug: &str, ttl_seconds: i64) -> Result<String, DomainError>;
     fn verify_unlock_cookie(&self, cookie_value: &str, expected_slug: &str) -> bool;

@@ -60,6 +60,8 @@ enum class ShareOutcome {
 
 interface PlatformActions {
     val deviceName: String
+    val initialInviteToken: String? get() = null
+    fun buildInviteUrl(token: String): String = token
     fun copyToClipboard(text: String)
     suspend fun shareLink(url: String, title: String): ShareOutcome
     fun openExternalUrl(url: String)

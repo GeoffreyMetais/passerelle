@@ -1,7 +1,8 @@
-use crate::application::auth_use_cases::AuthUseCases;
+use crate::application::auth_use_cases::{AuthUseCases, AuthenticatedActor};
 use crate::application::file_use_cases::FileUseCases;
 use crate::application::root_use_cases::RootUseCases;
 use crate::application::share_use_cases::ShareUseCases;
+use crate::application::user_use_cases::UserUseCases;
 use crate::domain::errors::DomainError;
 use crate::domain::ports::UploadStoragePort;
 use crate::infrastructure::fs::PathGuard;
@@ -12,11 +13,11 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use uuid::Uuid;
 
 #[derive(Clone)]
 pub struct AppState {
     pub auth: AuthUseCases,
+    pub users: UserUseCases,
     pub files: FileUseCases,
     pub shares: ShareUseCases,
     pub roots: RootUseCases,
@@ -28,14 +29,11 @@ pub struct AppState {
     pub unlock_limiter: Arc<RateLimiter>,
 }
 
-/// Bearer JWT authentication extractor for `/api/v1/*` routes.
+/// Bearer JWT authentication extractor for `/api/v1/*` routes (any active user).
 #[derive(Debug, Clone)]
-pub struct AdminAuth {
-    pub session_id: Uuid,
-    pub username: String,
-}
+pub struct AuthUser(pub AuthenticatedActor);
 
-impl FromRequestParts<AppState> for AdminAuth {
+impl FromRequestParts<AppState> for AuthUser {
     type Rejection = ApiError;
 
     async fn from_request_parts(
@@ -54,12 +52,32 @@ impl FromRequestParts<AppState> for AdminAuth {
             .filter(|t| !t.is_empty())
             .ok_or(ApiError(DomainError::Unauthorized))?;
 
-        let (session_id, username) = state.auth.verify_access_token(token).map_err(ApiError)?;
+        let actor = state
+            .auth
+            .authenticate_token(token)
+            .await
+            .map_err(ApiError)?;
 
-        Ok(Self {
-            session_id,
-            username,
-        })
+        Ok(Self(actor))
+    }
+}
+
+/// Bearer JWT authentication extractor restricting access to active administrators only.
+#[derive(Debug, Clone)]
+pub struct AdminOnly(pub AuthenticatedActor);
+
+impl FromRequestParts<AppState> for AdminOnly {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let AuthUser(actor) = AuthUser::from_request_parts(parts, state).await?;
+        if !actor.role.is_admin() {
+            return Err(ApiError(DomainError::Forbidden));
+        }
+        Ok(Self(actor))
     }
 }
 

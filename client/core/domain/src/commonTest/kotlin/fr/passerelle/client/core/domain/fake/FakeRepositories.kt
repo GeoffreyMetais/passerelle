@@ -67,6 +67,38 @@ class FakeAuthRepository : AuthRepository {
         authState.value = false
         return nextLogoutResult
     }
+
+    override suspend fun setupFirstAdmin(
+        serverUrl: String,
+        username: String,
+        password: String,
+        deviceName: String,
+    ): Resource<AuthSession> {
+        lastLoginCall = LoginCall(serverUrl, username, password, deviceName)
+        if (nextLoginResult is Resource.Success) {
+            authState.value = true
+        }
+        return nextLoginResult
+    }
+
+    override suspend fun acceptInvite(
+        serverUrl: String,
+        token: String,
+        username: String,
+        password: String,
+        deviceName: String,
+    ): Resource<AuthSession> {
+        lastLoginCall = LoginCall(serverUrl, username, password, deviceName)
+        if (nextLoginResult is Resource.Success) {
+            authState.value = true
+        }
+        return nextLoginResult
+    }
+
+    override suspend fun changePassword(
+        currentPassword: String,
+        newPassword: String,
+    ): Resource<Unit> = Resource.Success(Unit)
 }
 
 class FakeFileRepository : FileRepository {

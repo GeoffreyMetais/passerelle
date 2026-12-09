@@ -106,6 +106,27 @@ import fr.passerelle.client.core.designsystem.resources.settings_session_section
 import fr.passerelle.client.core.designsystem.resources.settings_session_section_title
 import fr.passerelle.client.core.designsystem.resources.settings_subtitle
 import fr.passerelle.client.core.designsystem.resources.settings_title
+import fr.passerelle.client.core.designsystem.resources.error_account_disabled
+import fr.passerelle.client.core.designsystem.resources.error_forbidden
+import fr.passerelle.client.core.designsystem.resources.error_invalid_invite
+import fr.passerelle.client.core.designsystem.resources.error_invalid_password
+import fr.passerelle.client.core.designsystem.resources.error_invalid_username
+import fr.passerelle.client.core.designsystem.resources.error_invite_already_used
+import fr.passerelle.client.core.designsystem.resources.error_invite_expired
+import fr.passerelle.client.core.designsystem.resources.error_last_admin_protected
+import fr.passerelle.client.core.designsystem.resources.error_password_mismatch
+import fr.passerelle.client.core.designsystem.resources.error_password_too_short
+import fr.passerelle.client.core.designsystem.resources.error_setup_already_completed
+import fr.passerelle.client.core.designsystem.resources.error_user_already_exists
+import fr.passerelle.client.core.designsystem.resources.settings_invite_copied
+import fr.passerelle.client.core.designsystem.resources.settings_invite_created_title
+import fr.passerelle.client.core.designsystem.resources.settings_invite_revoked
+import fr.passerelle.client.core.designsystem.resources.settings_password_changed
+import fr.passerelle.client.core.designsystem.resources.settings_session_revoked
+import fr.passerelle.client.core.designsystem.resources.settings_user_created
+import fr.passerelle.client.core.designsystem.resources.settings_user_deleted
+import fr.passerelle.client.core.designsystem.resources.settings_user_password_reset
+import fr.passerelle.client.core.designsystem.resources.settings_user_updated
 import fr.passerelle.client.core.designsystem.resources.snackbar_root_added
 import fr.passerelle.client.core.designsystem.resources.snackbar_root_deleted
 import fr.passerelle.client.core.designsystem.resources.snackbar_root_updated
@@ -127,6 +148,15 @@ fun SettingsRoute(
     val rootAddedMsg = stringResource(Res.string.snackbar_root_added)
     val rootUpdatedMsg = stringResource(Res.string.snackbar_root_updated)
     val rootDeletedMsg = stringResource(Res.string.snackbar_root_deleted)
+    val passwordChangedMsg = stringResource(Res.string.settings_password_changed)
+    val sessionRevokedMsg = stringResource(Res.string.settings_session_revoked)
+    val userCreatedMsg = stringResource(Res.string.settings_user_created)
+    val userUpdatedMsg = stringResource(Res.string.settings_user_updated)
+    val userDeletedMsg = stringResource(Res.string.settings_user_deleted)
+    val userPasswordResetMsg = stringResource(Res.string.settings_user_password_reset)
+    val inviteRevokedMsg = stringResource(Res.string.settings_invite_revoked)
+    val inviteCopiedMsg = stringResource(Res.string.settings_invite_copied)
+    val inviteTitle = stringResource(Res.string.settings_invite_created_title)
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -134,6 +164,14 @@ fun SettingsRoute(
                 SettingsUiEvent.RootAdded -> rootAddedMsg
                 SettingsUiEvent.RootUpdated -> rootUpdatedMsg
                 SettingsUiEvent.RootDeleted -> rootDeletedMsg
+                SettingsUiEvent.PasswordChanged -> passwordChangedMsg
+                SettingsUiEvent.SessionRevoked -> sessionRevokedMsg
+                SettingsUiEvent.UserCreated -> userCreatedMsg
+                SettingsUiEvent.UserUpdated -> userUpdatedMsg
+                SettingsUiEvent.UserDeleted -> userDeletedMsg
+                SettingsUiEvent.UserPasswordReset -> userPasswordResetMsg
+                SettingsUiEvent.InviteRevoked -> inviteRevokedMsg
+                SettingsUiEvent.InviteCopied -> inviteCopiedMsg
                 is SettingsUiEvent.Error -> event.error.getResolvedMessage()
             }
             snackbarHostState.showSnackbar(msg)
@@ -143,7 +181,31 @@ fun SettingsRoute(
     SettingsScreenContent(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
-        onRefreshRoots = viewModel::refreshRoots,
+        onRefreshAll = viewModel::refreshAll,
+        onOpenChangePassword = viewModel::openChangePassword,
+        onDismissChangePassword = viewModel::dismissChangePassword,
+        onSubmitChangePassword = viewModel::submitChangePassword,
+        onRevokeSession = viewModel::revokeSession,
+        onOpenCreateUser = viewModel::openCreateUser,
+        onDismissCreateUser = viewModel::dismissCreateUser,
+        onSubmitCreateUser = viewModel::submitCreateUser,
+        onEditUser = viewModel::openEditUser,
+        onDismissEditUser = viewModel::dismissEditUser,
+        onSubmitEditUser = viewModel::submitEditUser,
+        onOpenResetPassword = viewModel::openResetPassword,
+        onDismissResetPassword = viewModel::dismissResetPassword,
+        onSubmitResetPassword = viewModel::submitResetPassword,
+        onRequestDeleteUser = viewModel::requestDeleteUser,
+        onDismissDeleteUser = viewModel::dismissDeleteUser,
+        onConfirmDeleteUser = viewModel::confirmDeleteUser,
+        onOpenCreateInvite = viewModel::openCreateInvite,
+        onDismissCreateInvite = viewModel::dismissCreateInvite,
+        onSubmitCreateInvite = viewModel::submitCreateInvite,
+        onDismissCreatedInvite = viewModel::dismissCreatedInvite,
+        buildInviteUrl = viewModel::buildInviteLink,
+        onCopyInviteLink = viewModel::copyInviteLink,
+        onShareInviteLink = { token -> viewModel.shareInviteLink(token, inviteTitle) },
+        onRevokeInvite = viewModel::revokeInvite,
         onNewRootNameChange = viewModel::onNewRootNameChange,
         onNewRootPathChange = viewModel::onNewRootPathChange,
         onNewRootReadOnlyChange = viewModel::onNewRootReadOnlyChange,
@@ -163,7 +225,31 @@ fun SettingsRoute(
 fun SettingsScreenContent(
     uiState: SettingsUiState,
     snackbarHostState: SnackbarHostState,
-    onRefreshRoots: () -> Unit,
+    onRefreshAll: () -> Unit,
+    onOpenChangePassword: () -> Unit,
+    onDismissChangePassword: () -> Unit,
+    onSubmitChangePassword: (String, String, String) -> Unit,
+    onRevokeSession: (String) -> Unit,
+    onOpenCreateUser: () -> Unit,
+    onDismissCreateUser: () -> Unit,
+    onSubmitCreateUser: (String, String, fr.passerelle.client.core.domain.model.UserRole, List<fr.passerelle.client.core.domain.model.UserRootPermission>) -> Unit,
+    onEditUser: (fr.passerelle.client.core.domain.model.UserAccount) -> Unit,
+    onDismissEditUser: () -> Unit,
+    onSubmitEditUser: (String, fr.passerelle.client.core.domain.model.UserRole, Boolean, List<fr.passerelle.client.core.domain.model.UserRootPermission>) -> Unit,
+    onOpenResetPassword: (fr.passerelle.client.core.domain.model.UserAccount) -> Unit,
+    onDismissResetPassword: () -> Unit,
+    onSubmitResetPassword: (String, String) -> Unit,
+    onRequestDeleteUser: (fr.passerelle.client.core.domain.model.UserAccount) -> Unit,
+    onDismissDeleteUser: () -> Unit,
+    onConfirmDeleteUser: () -> Unit,
+    onOpenCreateInvite: () -> Unit,
+    onDismissCreateInvite: () -> Unit,
+    onSubmitCreateInvite: (fr.passerelle.client.core.domain.model.UserRole, List<fr.passerelle.client.core.domain.model.UserRootPermission>, Long) -> Unit,
+    onDismissCreatedInvite: () -> Unit,
+    buildInviteUrl: (String) -> String,
+    onCopyInviteLink: (String) -> Unit,
+    onShareInviteLink: (String) -> Unit,
+    onRevokeInvite: (String) -> Unit,
     onNewRootNameChange: (String) -> Unit,
     onNewRootPathChange: (String) -> Unit,
     onNewRootReadOnlyChange: (Boolean) -> Unit,
@@ -211,8 +297,8 @@ fun SettingsScreenContent(
                         PasserelleToolbarButton(
                             tooltipText = stringResource(Res.string.action_refresh),
                             icon = Icons.Default.Refresh,
-                            onClick = onRefreshRoots,
-                            enabled = !uiState.isLoadingRoots,
+                            onClick = onRefreshAll,
+                            enabled = !uiState.isLoadingRoots && !uiState.isLoadingSessions,
                         )
                     }
                     Text(
@@ -222,6 +308,19 @@ fun SettingsScreenContent(
                     )
                 }
 
+                SettingsAccountCard(
+                    currentUser = uiState.currentUser,
+                    onOpenChangePassword = onOpenChangePassword,
+                )
+
+                SettingsSessionsCard(
+                    sessions = uiState.sessions,
+                    isLoading = uiState.isLoadingSessions,
+                    revokingIds = uiState.revokingSessionIds,
+                    onRevokeSession = onRevokeSession,
+                )
+
+                if (uiState.isAdmin) {
                 PasserelleSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier
@@ -357,6 +456,20 @@ fun SettingsScreenContent(
                     }
                 }
 
+                SettingsUsersCard(
+                    currentUserId = uiState.currentUser?.id,
+                    users = uiState.users,
+                    invites = uiState.invites,
+                    isLoading = uiState.isLoadingUsers,
+                    onOpenCreateUser = onOpenCreateUser,
+                    onOpenCreateInvite = onOpenCreateInvite,
+                    onEditUser = onEditUser,
+                    onResetPassword = onOpenResetPassword,
+                    onDeleteUser = onRequestDeleteUser,
+                    onRevokeInvite = onRevokeInvite,
+                )
+                }
+
                 PasserelleSurfaceCard(modifier = Modifier.fillMaxWidth()) {
                     Row(
                         modifier = Modifier
@@ -404,6 +517,71 @@ fun SettingsScreenContent(
                 }
             }
         }
+    }
+
+    if (uiState.isChangePasswordOpen) {
+        ChangePasswordDialog(
+            isSubmitting = uiState.isChangingPassword,
+            onDismiss = onDismissChangePassword,
+            onSubmit = onSubmitChangePassword,
+        )
+    }
+
+    if (uiState.isCreateUserOpen) {
+        CreateUserDialog(
+            allRoots = uiState.rootFolders,
+            isSubmitting = uiState.isSubmittingUserAction,
+            onDismiss = onDismissCreateUser,
+            onSubmit = onSubmitCreateUser,
+        )
+    }
+
+    uiState.editingUser?.let { user ->
+        EditUserDialog(
+            user = user,
+            allRoots = uiState.rootFolders,
+            isSubmitting = uiState.isSubmittingUserAction,
+            onDismiss = onDismissEditUser,
+            onSubmit = { role, isActive, perms ->
+                onSubmitEditUser(user.id, role, isActive, perms)
+            },
+        )
+    }
+
+    uiState.resetPasswordUser?.let { user ->
+        ResetUserPasswordDialog(
+            user = user,
+            isSubmitting = uiState.isSubmittingUserAction,
+            onDismiss = onDismissResetPassword,
+            onSubmit = { newPassword -> onSubmitResetPassword(user.id, newPassword) },
+        )
+    }
+
+    uiState.pendingDeleteUser?.let { user ->
+        DeleteUserConfirmDialog(
+            user = user,
+            onDismiss = onDismissDeleteUser,
+            onConfirm = onConfirmDeleteUser,
+        )
+    }
+
+    if (uiState.isCreateInviteOpen) {
+        CreateInviteDialog(
+            allRoots = uiState.rootFolders,
+            isSubmitting = uiState.isSubmittingUserAction,
+            onDismiss = onDismissCreateInvite,
+            onSubmit = onSubmitCreateInvite,
+        )
+    }
+
+    uiState.createdInvite?.let { invite ->
+        CreatedInviteDialog(
+            invite = invite,
+            inviteUrl = buildInviteUrl(invite.token),
+            onCopy = { onCopyInviteLink(invite.token) },
+            onShare = { onShareInviteLink(invite.token) },
+            onDismiss = onDismissCreatedInvite,
+        )
     }
 
     uiState.pendingDeleteRoot?.let { target ->
@@ -635,6 +813,7 @@ private fun SettingsRootRow(
 private suspend fun UiError.getResolvedMessage(): String = when (key) {
     ErrorMessageKey.INVALID_CREDENTIALS -> getString(Res.string.error_invalid_credentials)
     ErrorMessageKey.UNAUTHORIZED -> getString(Res.string.error_unauthorized)
+    ErrorMessageKey.FORBIDDEN -> getString(Res.string.error_forbidden)
     ErrorMessageKey.FORBIDDEN_PATH -> getString(Res.string.error_forbidden_path)
     ErrorMessageKey.READ_ONLY -> getString(Res.string.error_read_only)
     ErrorMessageKey.NOT_FOUND -> getString(Res.string.error_not_found)
@@ -644,6 +823,17 @@ private suspend fun UiError.getResolvedMessage(): String = when (key) {
     ErrorMessageKey.RESERVED_SLUG -> getString(Res.string.error_reserved_slug)
     ErrorMessageKey.INVALID_SLUG_FORMAT -> getString(Res.string.error_invalid_slug)
     ErrorMessageKey.ROOT_ALREADY_EXISTS -> getString(Res.string.error_root_already_exists)
+    ErrorMessageKey.USER_ALREADY_EXISTS -> getString(Res.string.error_user_already_exists)
+    ErrorMessageKey.SETUP_ALREADY_COMPLETED -> getString(Res.string.error_setup_already_completed)
+    ErrorMessageKey.INVALID_INVITE -> getString(Res.string.error_invalid_invite)
+    ErrorMessageKey.INVITE_EXPIRED -> getString(Res.string.error_invite_expired)
+    ErrorMessageKey.INVITE_ALREADY_USED -> getString(Res.string.error_invite_already_used)
+    ErrorMessageKey.ACCOUNT_DISABLED -> getString(Res.string.error_account_disabled)
+    ErrorMessageKey.LAST_ADMIN_PROTECTED -> getString(Res.string.error_last_admin_protected)
+    ErrorMessageKey.INVALID_PASSWORD -> getString(Res.string.error_invalid_password)
+    ErrorMessageKey.PASSWORD_TOO_SHORT -> getString(Res.string.error_password_too_short)
+    ErrorMessageKey.PASSWORD_MISMATCH -> getString(Res.string.error_password_mismatch)
+    ErrorMessageKey.INVALID_USERNAME -> getString(Res.string.error_invalid_username)
     ErrorMessageKey.RATE_LIMITED -> getString(Res.string.error_rate_limited)
     ErrorMessageKey.NETWORK_ERROR -> getString(Res.string.error_network)
     ErrorMessageKey.TIMEOUT_ERROR -> getString(Res.string.error_timeout)

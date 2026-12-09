@@ -4,6 +4,7 @@ pub mod handlers_files;
 pub mod handlers_public;
 pub mod handlers_roots;
 pub mod handlers_shares;
+pub mod handlers_users;
 pub mod rate_limit;
 pub mod state;
 
@@ -19,9 +20,49 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
 
     let app_routes = Router::new()
         .route("/health", get(handlers_auth::health))
+        .route("/api/v1/auth/status", get(handlers_auth::status))
+        .route("/api/v1/auth/setup", post(handlers_auth::setup))
         .route("/api/v1/auth/login", post(handlers_auth::login))
         .route("/api/v1/auth/refresh", post(handlers_auth::refresh))
         .route("/api/v1/auth/logout", delete(handlers_auth::logout))
+        .route("/api/v1/auth/me", get(handlers_auth::me))
+        .route(
+            "/api/v1/auth/password",
+            post(handlers_auth::change_password),
+        )
+        .route("/api/v1/auth/sessions", get(handlers_auth::list_sessions))
+        .route(
+            "/api/v1/auth/sessions/{id}",
+            delete(handlers_auth::revoke_session),
+        )
+        .route(
+            "/api/v1/invites/{token}",
+            get(handlers_users::preview_invite),
+        )
+        .route(
+            "/api/v1/invites/{token}/accept",
+            post(handlers_users::accept_invite),
+        )
+        .route(
+            "/api/v1/users",
+            get(handlers_users::list_users).post(handlers_users::create_user),
+        )
+        .route(
+            "/api/v1/users/invites",
+            get(handlers_users::list_invites).post(handlers_users::create_invite),
+        )
+        .route(
+            "/api/v1/users/invites/{id}",
+            delete(handlers_users::delete_invite),
+        )
+        .route(
+            "/api/v1/users/{id}",
+            patch(handlers_users::update_user).delete(handlers_users::delete_user),
+        )
+        .route(
+            "/api/v1/users/{id}/reset-password",
+            post(handlers_users::reset_user_password),
+        )
         .route("/api/v1/files", get(handlers_files::list_files))
         .route("/api/v1/files/search", get(handlers_files::search_files))
         .route(

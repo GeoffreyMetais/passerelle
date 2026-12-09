@@ -50,6 +50,9 @@ internal val PasserelleJson = Json {
 private fun isProtectedApiPath(encodedPath: String): Boolean =
     !encodedPath.endsWith("/api/v1/auth/login") &&
         !encodedPath.endsWith("/api/v1/auth/refresh") &&
+        !encodedPath.endsWith("/api/v1/auth/status") &&
+        !encodedPath.endsWith("/api/v1/auth/setup") &&
+        !encodedPath.contains("/api/v1/invites/") &&
         !encodedPath.endsWith("/health")
 
 private fun invalidateSession(
@@ -159,7 +162,8 @@ internal fun createPasserelleHttpClient(
                 if (
                     cause is ClientRequestException &&
                     cause.response.status == HttpStatusCode.Unauthorized &&
-                    isProtectedApiPath(request.url.encodedPath)
+                    isProtectedApiPath(request.url.encodedPath) &&
+                    !request.url.encodedPath.endsWith("/api/v1/auth/password")
                 ) {
                     val requestAccessToken = request.headers[HttpHeaders.Authorization]
                         ?.removePrefix("Bearer ")
@@ -244,6 +248,7 @@ internal fun mapApiError(status: HttpStatusCode, dto: ApiErrorDto?): AppError {
             "INVALID_CREDENTIALS" -> return AppError.InvalidCredentials
             "UNAUTHORIZED" -> return AppError.Unauthorized
             "TOKEN_EXPIRED" -> return AppError.TokenExpired
+            "FORBIDDEN" -> return AppError.Forbidden
             "FORBIDDEN_PATH" -> return AppError.ForbiddenPath
             "READ_ONLY" -> return AppError.ReadOnly(dto.message)
             "NOT_FOUND" -> return AppError.NotFound
@@ -252,6 +257,13 @@ internal fun mapApiError(status: HttpStatusCode, dto: ApiErrorDto?): AppError {
             "SLUG_ALREADY_EXISTS" -> return AppError.SlugAlreadyExists
             "RESERVED_SLUG" -> return AppError.ReservedSlug
             "ROOT_ALREADY_EXISTS" -> return AppError.RootAlreadyExists
+            "USER_ALREADY_EXISTS" -> return AppError.UserAlreadyExists
+            "SETUP_ALREADY_COMPLETED" -> return AppError.SetupAlreadyCompleted
+            "INVALID_INVITE" -> return AppError.InvalidInvite
+            "INVITE_EXPIRED" -> return AppError.InviteExpired
+            "INVITE_ALREADY_USED" -> return AppError.InviteAlreadyUsed
+            "ACCOUNT_DISABLED" -> return AppError.AccountDisabled
+            "LAST_ADMIN_PROTECTED" -> return AppError.LastAdminProtected
             "VALIDATION_ERROR" -> return AppError.ValidationError("server", dto.message)
             "PAYLOAD_TOO_LARGE" -> return AppError.PayloadTooLarge
             "SHARE_EXPIRED" -> return AppError.ShareExpired

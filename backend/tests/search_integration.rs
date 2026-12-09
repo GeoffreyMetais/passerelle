@@ -36,7 +36,7 @@ async fn search_supports_accents_multi_tokens_path_categories_sorting_and_trunca
         }],
         state_dir: state_dir.path().to_path_buf(),
         admin_username: "admin".to_string(),
-        admin_password: "super-admin-password".to_string(),
+        admin_password: Some("super-admin-password".to_string()),
         jwt_secret: "test-hmac-secret-at-least-32-bytes-long!".to_string(),
         public_base_url: "https://s.domaine.fr".to_string(),
         base_path: String::new(),

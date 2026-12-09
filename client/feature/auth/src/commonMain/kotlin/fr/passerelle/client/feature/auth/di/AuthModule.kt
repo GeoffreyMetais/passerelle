@@ -8,6 +8,10 @@ val authModule = module {
     viewModel {
         AuthViewModel(
             loginUseCase = get(),
+            getAuthStatusUseCase = get(),
+            setupFirstAdminUseCase = get(),
+            previewInviteUseCase = get(),
+            acceptInviteUseCase = get(),
             serverUrlProvider = get(),
             platformActions = get(),
         )

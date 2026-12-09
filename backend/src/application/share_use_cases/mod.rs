@@ -11,7 +11,8 @@ pub use commands::*;
 
 use crate::domain::entities::ShareLink;
 use crate::domain::ports::{
-    FileSystemPort, PasswordHasher, ShareRepository, TokenService, UploadStoragePort,
+    FileSystemPort, PasswordHasher, RootRegistryPort, ShareRepository, TokenService,
+    UploadStoragePort,
 };
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
@@ -21,6 +22,7 @@ pub struct ShareUseCases {
     pub(crate) shares: Arc<dyn ShareRepository>,
     pub(crate) fs: Arc<dyn FileSystemPort>,
     pub(crate) upload_storage: Arc<dyn UploadStoragePort>,
+    pub(crate) roots: Arc<dyn RootRegistryPort>,
     pub(crate) hasher: Arc<dyn PasswordHasher>,
     pub(crate) token_service: Arc<dyn TokenService>,
     pub(crate) public_base_url: String,
@@ -35,6 +37,7 @@ impl ShareUseCases {
         shares: Arc<dyn ShareRepository>,
         fs: Arc<dyn FileSystemPort>,
         upload_storage: Arc<dyn UploadStoragePort>,
+        roots: Arc<dyn RootRegistryPort>,
         hasher: Arc<dyn PasswordHasher>,
         token_service: Arc<dyn TokenService>,
         public_base_url: String,
@@ -46,6 +49,7 @@ impl ShareUseCases {
             shares,
             fs,
             upload_storage,
+            roots,
             hasher,
             token_service,
             public_base_url: public_base_url.trim_end_matches('/').to_string(),
@@ -80,6 +84,7 @@ impl ShareUseCases {
             is_active: share.is_active(now),
             created_at: share.created_at,
             last_accessed_at: share.last_accessed_at,
+            created_by_username: share.created_by_username.clone(),
         }
     }
 }

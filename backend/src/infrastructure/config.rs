@@ -19,7 +19,7 @@ pub struct Config {
     pub data_dirs: Vec<DataDirConfig>,
     pub state_dir: PathBuf,
     pub admin_username: String,
-    pub admin_password: String,
+    pub admin_password: Option<String>,
     pub jwt_secret: String,
     pub public_base_url: String,
     pub base_path: String,
@@ -157,12 +157,7 @@ impl Config {
 
         let admin_password = std::env::var("ADMIN_PASSWORD")
             .ok()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                DomainError::ValidationError(
-                    "The ADMIN_PASSWORD environment variable is mandatory.".to_string(),
-                )
-            })?;
+            .filter(|s| !s.is_empty());
 
         let jwt_secret = std::env::var("JWT_SECRET")
             .ok()
@@ -247,7 +242,7 @@ impl Default for Config {
             data_dirs: vec![],
             state_dir: PathBuf::from("./state"),
             admin_username: "admin".to_string(),
-            admin_password: "admin".to_string(),
+            admin_password: Some("admin".to_string()),
             jwt_secret: "secret-at-least-32-bytes-long-abc-xyz-123!".to_string(),
             public_base_url: "http://localhost:8080".to_string(),
             base_path: "".to_string(),

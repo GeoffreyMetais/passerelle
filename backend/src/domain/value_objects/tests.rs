@@ -169,3 +169,26 @@ fn relative_path_join_and_prefix_helpers() {
     );
     assert_eq!(other_dir.replace_prefix(&dir, &renamed_dir), None);
 }
+
+#[test]
+fn username_accepts_valid_and_rejects_invalid() {
+    assert_eq!(Username::parse("alice").unwrap().as_str(), "alice");
+    assert_eq!(
+        Username::parse("  john.doe_99-a  ").unwrap().as_str(),
+        "john.doe_99-a"
+    );
+    assert!(Username::parse("ab").is_err());
+    assert!(Username::parse(&"a".repeat(33)).is_err());
+    assert!(Username::parse("bad user").is_err());
+    assert!(Username::parse("alice@home").is_err());
+    assert!(Username::parse("   ").is_err());
+}
+
+#[test]
+fn password_policy_enforces_length_bounds() {
+    assert!(validate_password("12345678").is_ok());
+    assert!(validate_password(&"x".repeat(128)).is_ok());
+    assert!(validate_password("1234567").is_err());
+    assert!(validate_password("").is_err());
+    assert!(validate_password(&"x".repeat(129)).is_err());
+}

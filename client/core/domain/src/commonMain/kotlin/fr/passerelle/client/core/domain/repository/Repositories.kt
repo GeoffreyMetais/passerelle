@@ -21,6 +21,19 @@ import kotlinx.coroutines.flow.StateFlow
 
 interface AuthRepository {
     fun observeIsAuthenticated(): StateFlow<Boolean>
+    fun observeCurrentUser(): StateFlow<fr.passerelle.client.core.domain.model.CurrentUser?> =
+        kotlinx.coroutines.flow.MutableStateFlow(null)
+
+    suspend fun getAuthStatus(serverUrl: String): Resource<fr.passerelle.client.core.domain.model.AuthStatus> =
+        Resource.Success(fr.passerelle.client.core.domain.model.AuthStatus(needsSetup = false))
+
+    suspend fun setupFirstAdmin(
+        serverUrl: String,
+        username: String,
+        password: String,
+        deviceName: String,
+    ): Resource<AuthSession> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+
     suspend fun login(
         serverUrl: String,
         username: String,
@@ -29,6 +42,66 @@ interface AuthRepository {
     ): Resource<AuthSession>
 
     suspend fun logout(): Resource<Unit>
+
+    suspend fun refreshCurrentUser(): Resource<fr.passerelle.client.core.domain.model.CurrentUser> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun changePassword(
+        currentPassword: String,
+        newPassword: String,
+    ): Resource<Unit> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun getSessions(): Resource<List<fr.passerelle.client.core.domain.model.UserSessionInfo>> =
+        Resource.Success(emptyList())
+
+    suspend fun revokeSession(sessionId: String): Resource<Unit> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun previewInvite(
+        serverUrl: String,
+        token: String,
+    ): Resource<fr.passerelle.client.core.domain.model.InvitePreview> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun acceptInvite(
+        serverUrl: String,
+        token: String,
+        username: String,
+        password: String,
+        deviceName: String,
+    ): Resource<AuthSession> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+}
+
+interface UserManagementRepository {
+    fun observeUsers(): StateFlow<List<fr.passerelle.client.core.domain.model.UserAccount>>
+    fun observeInvites(): StateFlow<List<fr.passerelle.client.core.domain.model.UserInvite>>
+
+    suspend fun getUsers(): Resource<List<fr.passerelle.client.core.domain.model.UserAccount>>
+    suspend fun createUser(
+        username: String,
+        password: String,
+        role: fr.passerelle.client.core.domain.model.UserRole,
+        rootPermissions: List<fr.passerelle.client.core.domain.model.UserRootPermission>,
+    ): Resource<fr.passerelle.client.core.domain.model.UserAccount>
+
+    suspend fun updateUser(
+        id: String,
+        role: fr.passerelle.client.core.domain.model.UserRole? = null,
+        isActive: Boolean? = null,
+        rootPermissions: List<fr.passerelle.client.core.domain.model.UserRootPermission>? = null,
+    ): Resource<fr.passerelle.client.core.domain.model.UserAccount>
+
+    suspend fun resetUserPassword(id: String, newPassword: String): Resource<Unit>
+    suspend fun deleteUser(id: String): Resource<Unit>
+
+    suspend fun getInvites(): Resource<List<fr.passerelle.client.core.domain.model.UserInvite>>
+    suspend fun createInvite(
+        role: fr.passerelle.client.core.domain.model.UserRole,
+        rootPermissions: List<fr.passerelle.client.core.domain.model.UserRootPermission>,
+        expiresInSeconds: Long? = null,
+    ): Resource<fr.passerelle.client.core.domain.model.CreatedInvite>
+
+    suspend fun deleteInvite(id: String): Resource<Unit>
 }
 
 interface FileRepository {

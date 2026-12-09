@@ -1,6 +1,7 @@
 use super::*;
 use crate::application::fakes::{
-    FakeFileSystem, FakePasswordHasher, FakeShareRepository, FakeTokenService, FakeUploadStorage,
+    FakeFileSystem, FakePasswordHasher, FakeRootRegistry, FakeShareRepository, FakeTokenService,
+    FakeUploadStorage, test_admin_actor,
 };
 use crate::domain::errors::DomainError;
 use crate::domain::ports::FileMetadata;
@@ -12,6 +13,7 @@ fn setup(max_zip: u64) -> (ShareUseCases, Arc<FakeShareRepository>, Arc<FakeFile
     let shares = Arc::new(FakeShareRepository::default());
     let fs = Arc::new(FakeFileSystem::default());
     let upload_storage = Arc::new(FakeUploadStorage);
+    let roots = Arc::new(FakeRootRegistry::default());
     let hasher = Arc::new(FakePasswordHasher);
     let tokens = Arc::new(FakeTokenService::default());
 
@@ -51,6 +53,7 @@ fn setup(max_zip: u64) -> (ShareUseCases, Arc<FakeShareRepository>, Arc<FakeFile
         shares.clone(),
         fs.clone(),
         upload_storage,
+        roots,
         hasher,
         tokens,
         "https://s.domaine.fr".to_string(),
@@ -64,15 +67,19 @@ fn setup(max_zip: u64) -> (ShareUseCases, Arc<FakeShareRepository>, Arc<FakeFile
 #[tokio::test]
 async fn create_share_with_auto_slug_and_custom_slug() {
     let (uc, _, _) = setup(10_000_000);
+    let admin = test_admin_actor();
 
     let auto_dto = uc
-        .create_share(CreateShareCommand {
-            relative_path: "rapport.pdf".to_string(),
-            custom_slug: None,
-            password: None,
-            expires_in_seconds: Some(3600),
-            max_downloads: Some(5),
-        })
+        .create_share(
+            &admin,
+            CreateShareCommand {
+                relative_path: "rapport.pdf".to_string(),
+                custom_slug: None,
+                password: None,
+                expires_in_seconds: Some(3600),
+                max_downloads: Some(5),
+            },
+        )
         .await
         .unwrap();
     assert_eq!(auto_dto.slug.len(), 8);
@@ -80,13 +87,16 @@ async fn create_share_with_auto_slug_and_custom_slug() {
     assert_eq!(auto_dto.max_downloads, Some(5));
 
     let custom_dto = uc
-        .create_share(CreateShareCommand {
-            relative_path: "Photos/Vacances".to_string(),
-            custom_slug: Some("vacances-2026".to_string()),
-            password: Some("topsecret".to_string()),
-            expires_in_seconds: None,
-            max_downloads: None,
-        })
+        .create_share(
+            &admin,
+            CreateShareCommand {
+                relative_path: "Photos/Vacances".to_string(),
+                custom_slug: Some("vacances-2026".to_string()),
+                password: Some("topsecret".to_string()),
+                expires_in_seconds: None,
+                max_downloads: None,
+            },
+        )
         .await
         .unwrap();
     assert_eq!(custom_dto.slug, "vacances-2026");
@@ -101,51 +111,64 @@ async fn create_share_with_auto_slug_and_custom_slug() {
 #[tokio::test]
 async fn create_share_rejects_oversized_directory_reserved_slug_and_duplicate_slug() {
     let (uc, _, _) = setup(1000); // 1000 bytes max, Vacances is 5000 bytes
+    let admin = test_admin_actor();
 
     let err = uc
-        .create_share(CreateShareCommand {
-            relative_path: "Photos/Vacances".to_string(),
-            custom_slug: None,
-            password: None,
-            expires_in_seconds: None,
-            max_downloads: None,
-        })
+        .create_share(
+            &admin,
+            CreateShareCommand {
+                relative_path: "Photos/Vacances".to_string(),
+                custom_slug: None,
+                password: None,
+                expires_in_seconds: None,
+                max_downloads: None,
+            },
+        )
         .await
         .unwrap_err();
     assert_eq!(err, DomainError::PayloadTooLarge);
 
     let (uc2, _, _) = setup(10_000_000);
     assert_eq!(
-        uc2.create_share(CreateShareCommand {
-            relative_path: "rapport.pdf".to_string(),
-            custom_slug: Some("api".to_string()),
-            password: None,
-            expires_in_seconds: None,
-            max_downloads: None,
-        })
+        uc2.create_share(
+            &admin,
+            CreateShareCommand {
+                relative_path: "rapport.pdf".to_string(),
+                custom_slug: Some("api".to_string()),
+                password: None,
+                expires_in_seconds: None,
+                max_downloads: None,
+            }
+        )
         .await
         .unwrap_err(),
         DomainError::ReservedSlug
     );
 
-    uc2.create_share(CreateShareCommand {
-        relative_path: "rapport.pdf".to_string(),
-        custom_slug: Some("mon-doc".to_string()),
-        password: None,
-        expires_in_seconds: None,
-        max_downloads: None,
-    })
-    .await
-    .unwrap();
-
-    assert_eq!(
-        uc2.create_share(CreateShareCommand {
+    uc2.create_share(
+        &admin,
+        CreateShareCommand {
             relative_path: "rapport.pdf".to_string(),
             custom_slug: Some("mon-doc".to_string()),
             password: None,
             expires_in_seconds: None,
             max_downloads: None,
-        })
+        },
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(
+        uc2.create_share(
+            &admin,
+            CreateShareCommand {
+                relative_path: "rapport.pdf".to_string(),
+                custom_slug: Some("mon-doc".to_string()),
+                password: None,
+                expires_in_seconds: None,
+                max_downloads: None,
+            }
+        )
         .await
         .unwrap_err(),
         DomainError::SlugAlreadyExists
@@ -155,14 +178,18 @@ async fn create_share_rejects_oversized_directory_reserved_slug_and_duplicate_sl
 #[tokio::test]
 async fn unlock_and_quota_and_range_continuation() {
     let (uc, _, _) = setup(10_000_000);
+    let admin = test_admin_actor();
     let dto = uc
-        .create_share(CreateShareCommand {
-            relative_path: "rapport.pdf".to_string(),
-            custom_slug: Some("secret-doc".to_string()),
-            password: Some("pass123".to_string()),
-            expires_in_seconds: None,
-            max_downloads: Some(1),
-        })
+        .create_share(
+            &admin,
+            CreateShareCommand {
+                relative_path: "rapport.pdf".to_string(),
+                custom_slug: Some("secret-doc".to_string()),
+                password: Some("pass123".to_string()),
+                expires_in_seconds: None,
+                max_downloads: Some(1),
+            },
+        )
         .await
         .unwrap();
 
@@ -196,13 +223,16 @@ async fn unlock_and_quota_and_range_continuation() {
     // so test range continuation BEFORE reaching max_downloads on another link:
     let _ = dto;
     let _ = uc
-        .create_share(CreateShareCommand {
-            relative_path: "rapport.pdf".to_string(),
-            custom_slug: Some("range-doc".to_string()),
-            password: None,
-            expires_in_seconds: None,
-            max_downloads: Some(1),
-        })
+        .create_share(
+            &admin,
+            CreateShareCommand {
+                relative_path: "rapport.pdf".to_string(),
+                custom_slug: Some("range-doc".to_string()),
+                password: None,
+                expires_in_seconds: None,
+                max_downloads: Some(1),
+            },
+        )
         .await
         .unwrap();
     // Continuation chunk does not consume quota
@@ -225,19 +255,24 @@ async fn unlock_and_quota_and_range_continuation() {
 #[tokio::test]
 async fn update_share_clears_fields_and_generates_qr_svg() {
     let (uc, _, _) = setup(10_000_000);
+    let admin = test_admin_actor();
     let dto = uc
-        .create_share(CreateShareCommand {
-            relative_path: "rapport.pdf".to_string(),
-            custom_slug: Some("qr-test".to_string()),
-            password: Some("pwd".to_string()),
-            expires_in_seconds: Some(600),
-            max_downloads: Some(10),
-        })
+        .create_share(
+            &admin,
+            CreateShareCommand {
+                relative_path: "rapport.pdf".to_string(),
+                custom_slug: Some("qr-test".to_string()),
+                password: Some("pwd".to_string()),
+                expires_in_seconds: Some(600),
+                max_downloads: Some(10),
+            },
+        )
         .await
         .unwrap();
 
     let patched = uc
         .update_share(
+            &admin,
             dto.id,
             UpdateShareCommand {
                 is_revoked: Some(true),
@@ -257,7 +292,7 @@ async fn update_share_clears_fields_and_generates_qr_svg() {
     assert!(patched.max_downloads.is_none());
     assert!(!patched.has_password);
 
-    let svg = uc.generate_qr_svg(dto.id).await.unwrap();
+    let svg = uc.generate_qr_svg(&admin, dto.id).await.unwrap();
     assert!(svg.contains("<svg"));
     assert!(svg.contains("</svg>"));
 }

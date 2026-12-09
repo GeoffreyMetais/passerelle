@@ -122,8 +122,20 @@ private external fun jsNavigatorShare(title: String, url: String): Promise<JsBoo
 @JsFun("(text) => { if (navigator.clipboard && navigator.clipboard.writeText) { return navigator.clipboard.writeText(text).then(() => true).catch(() => false); } return Promise.resolve(false); }")
 private external fun jsCopyClipboard(text: String): Promise<JsBoolean>
 
+@JsFun("() => { try { const params = new URLSearchParams(window.location.search); return params.get('invite') || null; } catch (_) { return null; } }")
+private external fun jsReadInviteQueryParam(): JsString?
+
+@JsFun("(token) => { const base = window.location.origin + window.location.pathname; return base + '?invite=' + encodeURIComponent(token); }")
+private external fun jsBuildInviteUrl(token: String): JsString
+
 class WebPlatformActions : PlatformActions {
     override val deviceName: String = "PWA Web"
+
+    override val initialInviteToken: String?
+        get() = runCatching { jsReadInviteQueryParam()?.toString()?.trim()?.takeIf { it.isNotEmpty() } }.getOrNull()
+
+    override fun buildInviteUrl(token: String): String =
+        runCatching { jsBuildInviteUrl(token).toString() }.getOrDefault(token)
 
     override fun copyToClipboard(text: String) {
         jsCopyClipboard(text)

@@ -1,10 +1,12 @@
+use crate::application::auth_use_cases::AuthenticatedActor;
 use crate::domain::entities::{
-    BreadcrumbItem, DirectoryListing, FileEntry, SearchOptions, SearchResult, SortBy, SortOrder,
+    AccessScope, BreadcrumbItem, DirectoryListing, FileEntry, RootFolder, SearchOptions,
+    SearchResult, SortBy, SortOrder,
 };
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
-    FileMetadata, FileMutationPort, FileSystemPort, ShareRepository, ThumbnailPayload,
-    ThumbnailPort,
+    FileMetadata, FileMutationPort, FileSystemPort, RootRegistryPort, ShareRepository,
+    ThumbnailPayload, ThumbnailPort,
 };
 use crate::domain::value_objects::{EntryName, RelativeFilePath};
 use chrono::Utc;
@@ -12,6 +14,7 @@ use serde::Serialize;
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::sync::Arc;
+use uuid::Uuid;
 
 pub const DEFAULT_SEARCH_LIMIT: usize = 200;
 pub const MAX_SEARCH_LIMIT: usize = 500;
@@ -55,6 +58,7 @@ pub struct FileUseCases {
     mutations: Arc<dyn FileMutationPort>,
     shares: Arc<dyn ShareRepository>,
     thumbnailer: Arc<dyn ThumbnailPort>,
+    roots: Arc<dyn RootRegistryPort>,
 }
 
 impl FileUseCases {
@@ -63,27 +67,67 @@ impl FileUseCases {
         mutations: Arc<dyn FileMutationPort>,
         shares: Arc<dyn ShareRepository>,
         thumbnailer: Arc<dyn ThumbnailPort>,
+        roots: Arc<dyn RootRegistryPort>,
     ) -> Self {
         Self {
             fs,
             mutations,
             shares,
             thumbnailer,
+            roots,
         }
     }
 
     pub async fn list_directory(
         &self,
+        actor: &AuthenticatedActor,
         raw_path: &str,
         sort_by: SortBy,
         sort_order: SortOrder,
         show_hidden: bool,
     ) -> Result<DirectoryListing, DomainError> {
         let rel_path = RelativeFilePath::parse(raw_path)?;
+        let all_roots = self.roots.list_all_roots();
+
+        // Single-root mode with no permission returns an empty root listing instead of 403
+        if rel_path.is_root()
+            && all_roots.len() == 1
+            && !actor.access_scope.can_read_root(all_roots[0].name.as_str())
+        {
+            return Ok(DirectoryListing {
+                current_path: String::new(),
+                parent_path: None,
+                is_writable: false,
+                breadcrumbs: build_breadcrumbs(&rel_path),
+                entries: Vec::new(),
+            });
+        }
+
+        actor.access_scope.check_read(&rel_path, &all_roots)?;
+
         let contents = self.fs.list_directory(&rel_path, show_hidden).await?;
         let mut entries = contents.entries;
+        let mut listing_writable = contents.is_writable;
 
-        self.enrich_share_counts(&mut entries).await?;
+        if !actor.access_scope.is_admin() {
+            if rel_path.is_root() && all_roots.len() > 1 {
+                entries.retain(|e| actor.access_scope.can_read_root(&e.name));
+                for entry in &mut entries {
+                    entry.is_writable =
+                        entry.is_writable && actor.access_scope.can_write_root(&entry.name);
+                }
+                listing_writable = false;
+            } else if let Some(root_name) = AccessScope::resolve_root_name(&rel_path, &all_roots) {
+                let user_can_write = actor.access_scope.can_write_root(root_name);
+                listing_writable = listing_writable && user_can_write;
+                for entry in &mut entries {
+                    entry.is_writable = entry.is_writable && user_can_write;
+                }
+            }
+        }
+
+        self.enrich_share_counts(&mut entries, actor.owner_filter())
+            .await?;
         sort_entries(&mut entries, sort_by, sort_order);
 
         let breadcrumbs = build_breadcrumbs(&rel_path);
@@ -92,13 +136,17 @@ impl FileUseCases {
         Ok(DirectoryListing {
             current_path: rel_path.as_str().to_string(),
             parent_path,
-            is_writable: contents.is_writable,
+            is_writable: listing_writable,
             breadcrumbs,
             entries,
         })
     }
 
-    pub async fn search_files(&self, options: SearchOptions) -> Result<SearchResult, DomainError> {
+    pub async fn search_files(
+        &self,
+        actor: &AuthenticatedActor,
+        options: SearchOptions,
+    ) -> Result<SearchResult, DomainError> {
         let trimmed = options.query.trim();
         if trimmed.is_empty() {
             return Err(DomainError::ValidationError(
@@ -107,6 +155,23 @@ impl FileUseCases {
         }
 
         let base_path = RelativeFilePath::parse(&options.base_path)?;
+        let all_roots = self.roots.list_all_roots();
+
+        if !actor.access_scope.is_admin() {
+            if base_path.is_root() && all_roots.len() == 1 {
+                if !actor.access_scope.can_read_root(all_roots[0].name.as_str()) {
+                    return Ok(SearchResult {
+                        query: trimmed.to_string(),
+                        results: Vec::new(),
+                        total_count: 0,
+                        truncated: false,
+                    });
+                }
+            } else {
+                actor.access_scope.check_read(&base_path, &all_roots)?;
+            }
+        }
+
         let limit = options
             .limit
             .unwrap_or(DEFAULT_SEARCH_LIMIT)
@@ -123,11 +188,16 @@ impl FileUseCases {
             )
             .await?;
 
+        if !actor.access_scope.is_admin() {
+            filter_entries_by_scope(&mut results, &actor.access_scope, &all_roots);
+        }
+
         let total_count = results.len();
         sort_entries(&mut results, options.sort_by, options.sort_order);
         let truncated = total_count > limit;
         results.truncate(limit);
-        self.enrich_share_counts(&mut results).await?;
+        self.enrich_share_counts(&mut results, actor.owner_filter())
+            .await?;
 
         Ok(SearchResult {
             query: trimmed.to_string(),
@@ -137,11 +207,18 @@ impl FileUseCases {
         })
     }
 
-    pub async fn get_thumbnail(&self, raw_path: &str) -> Result<ThumbnailPayload, DomainError> {
+    pub async fn get_thumbnail(
+        &self,
+        actor: &AuthenticatedActor,
+        raw_path: &str,
+    ) -> Result<ThumbnailPayload, DomainError> {
         let rel_path = RelativeFilePath::parse(raw_path)?;
         if rel_path.is_root() {
             return Err(DomainError::NotFound);
         }
+        let all_roots = self.roots.list_all_roots();
+        actor.access_scope.check_read(&rel_path, &all_roots)?;
+
         let meta = self.fs.get_metadata(&rel_path).await?;
         if meta.is_directory || !meta.has_thumbnail {
             return Err(DomainError::NotFound);
@@ -149,10 +226,18 @@ impl FileUseCases {
         self.thumbnailer.get_or_generate_webp(&rel_path).await
     }
 
-    pub async fn resolve_download(&self, raw_path: &str) -> Result<FileMetadata, DomainError> {
+    pub async fn resolve_download(
+        &self,
+        actor: Option<&AuthenticatedActor>,
+        raw_path: &str,
+    ) -> Result<FileMetadata, DomainError> {
         let rel_path = RelativeFilePath::parse(raw_path)?;
         if rel_path.is_root() {
             return Err(DomainError::NotFound);
+        }
+        if let Some(a) = actor {
+            let all_roots = self.roots.list_all_roots();
+            a.access_scope.check_read(&rel_path, &all_roots)?;
         }
         let meta = self.fs.get_metadata(&rel_path).await?;
         if meta.is_directory {
@@ -165,6 +250,7 @@ impl FileUseCases {
 
     pub async fn rename_file(
         &self,
+        actor: &AuthenticatedActor,
         raw_path: &str,
         raw_new_name: &str,
         overwrite: bool,
@@ -175,6 +261,9 @@ impl FileUseCases {
                 "Cannot rename a root folder.".to_string(),
             ));
         }
+        let all_roots = self.roots.list_all_roots();
+        actor.access_scope.check_write(&rel_path, &all_roots)?;
+
         let new_name = EntryName::parse(raw_new_name)?;
         let (mut entry, new_rel) = self
             .mutations
@@ -188,7 +277,7 @@ impl FileUseCases {
         };
 
         self.thumbnailer.invalidate_all().await?;
-        self.enrich_share_counts(std::slice::from_mut(&mut entry))
+        self.enrich_share_counts(std::slice::from_mut(&mut entry), actor.owner_filter())
             .await?;
 
         Ok(RenameResult {
@@ -199,15 +288,18 @@ impl FileUseCases {
 
     pub async fn delete_preview(
         &self,
+        actor: &AuthenticatedActor,
         raw_paths: &[String],
     ) -> Result<DeletePreviewResult, DomainError> {
         let paths = parse_non_empty_paths(raw_paths)?;
+        let all_roots = self.roots.list_all_roots();
         for p in &paths {
             if p.is_root() {
                 return Err(DomainError::InvalidOperation(
                     "Cannot delete a root folder.".to_string(),
                 ));
             }
+            actor.access_scope.check_write(p, &all_roots)?;
         }
         let affected_share_count = self
             .shares
@@ -218,14 +310,20 @@ impl FileUseCases {
         })
     }
 
-    pub async fn delete_files(&self, raw_paths: &[String]) -> Result<DeleteResult, DomainError> {
+    pub async fn delete_files(
+        &self,
+        actor: &AuthenticatedActor,
+        raw_paths: &[String],
+    ) -> Result<DeleteResult, DomainError> {
         let paths = parse_non_empty_paths(raw_paths)?;
+        let all_roots = self.roots.list_all_roots();
         for p in &paths {
             if p.is_root() {
                 return Err(DomainError::InvalidOperation(
                     "Cannot delete a root folder.".to_string(),
                 ));
             }
+            actor.access_scope.check_write(p, &all_roots)?;
         }
         let deleted_count = self.mutations.delete(&paths).await?;
         let revoked_share_count = self.shares.revoke_by_paths(&paths).await?;
@@ -239,45 +337,60 @@ impl FileUseCases {
 
     pub async fn copy_files(
         &self,
+        actor: &AuthenticatedActor,
         raw_paths: &[String],
         raw_destination_dir: &str,
         overwrite: bool,
     ) -> Result<CopyResult, DomainError> {
         let paths = parse_non_empty_paths(raw_paths)?;
+        let all_roots = self.roots.list_all_roots();
         for p in &paths {
             if p.is_root() {
                 return Err(DomainError::InvalidOperation(
                     "Cannot copy the root directory.".to_string(),
                 ));
             }
+            actor.access_scope.check_read(p, &all_roots)?;
         }
         let destination_dir = RelativeFilePath::parse(raw_destination_dir)?;
+        actor
+            .access_scope
+            .check_write(&destination_dir, &all_roots)?;
+
         let mut entries = self
             .mutations
             .copy(&paths, &destination_dir, overwrite)
             .await?;
 
         self.thumbnailer.invalidate_all().await?;
-        self.enrich_share_counts(&mut entries).await?;
+        self.enrich_share_counts(&mut entries, actor.owner_filter())
+            .await?;
 
         Ok(CopyResult { entries })
     }
 
     pub async fn move_files(
         &self,
+        actor: &AuthenticatedActor,
         raw_paths: &[String],
         raw_destination_dir: &str,
         overwrite: bool,
     ) -> Result<MoveResult, DomainError> {
         let paths = parse_non_empty_paths(raw_paths)?;
+        let all_roots = self.roots.list_all_roots();
         for p in &paths {
             if p.is_root() {
                 return Err(DomainError::InvalidOperation(
                     "Cannot move a root folder.".to_string(),
                 ));
             }
+            actor.access_scope.check_write(p, &all_roots)?;
         }
         let destination_dir = RelativeFilePath::parse(raw_destination_dir)?;
+        actor
+            .access_scope
+            .check_write(&destination_dir, &all_roots)?;
+
         let moved = self
             .mutations
             .move_paths(&paths, &destination_dir, overwrite)
@@ -300,7 +413,8 @@ impl FileUseCases {
         };
 
         self.thumbnailer.invalidate_all().await?;
-        self.enrich_share_counts(&mut entries).await?;
+        self.enrich_share_counts(&mut entries, actor.owner_filter())
+            .await?;
 
         Ok(MoveResult {
             entries,
@@ -308,20 +422,42 @@ impl FileUseCases {
         })
     }
 
-    async fn enrich_share_counts(&self, entries: &mut [FileEntry]) -> Result<(), DomainError> {
+    async fn enrich_share_counts(
+        &self,
+        entries: &mut [FileEntry],
+        owner_filter: Option<Uuid>,
+    ) -> Result<(), DomainError> {
         if entries.is_empty() {
             return Ok(());
         }
         let paths: Vec<String> = entries.iter().map(|e| e.path.clone()).collect();
         let counts = self
             .shares
-            .count_active_by_paths(&paths, Utc::now())
+            .count_active_by_paths(&paths, owner_filter, Utc::now())
             .await?;
         for entry in entries.iter_mut() {
             entry.active_share_count = counts.get(&entry.path).copied().unwrap_or(0);
         }
         Ok(())
     }
+}
+
+fn filter_entries_by_scope(
+    entries: &mut Vec<FileEntry>,
+    scope: &AccessScope,
+    all_roots: &[RootFolder],
+) {
+    entries.retain_mut(|entry| {
+        let rel = RelativeFilePath::from_trusted(&entry.path);
+        let Some(root_name) = AccessScope::resolve_root_name(&rel, all_roots) else {
+            return false;
+        };
+        if !scope.can_read_root(root_name) {
+            return false;
+        }
+        entry.is_writable = entry.is_writable && scope.can_write_root(root_name);
+        true
+    });
 }
 
 fn parse_non_empty_paths(raw_paths: &[String]) -> Result<Vec<RelativeFilePath>, DomainError> {
