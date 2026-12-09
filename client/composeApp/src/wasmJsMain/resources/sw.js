@@ -1,4 +1,4 @@
-const CACHE_NAME = 'passerelle-pwa-v5';
+const CACHE_NAME = 'passerelle-pwa-v6';
 const APP_SHELL_PATHS = [
   './',
   'index.html',
@@ -48,13 +48,42 @@ function shouldBypassCache(request) {
   return false;
 }
 
+function isNetworkFirstEntrypoint(request) {
+  if (request.mode === 'navigate') return true;
+  const pathname = new URL(request.url).pathname;
+  return (
+    pathname.endsWith('/') ||
+    pathname.endsWith('/index.html') ||
+    pathname.endsWith('/composeApp.js') ||
+    pathname.endsWith('/manifest.webmanifest')
+  );
+}
+
 self.addEventListener('fetch', (event) => {
   if (shouldBypassCache(event.request)) {
     return;
   }
 
-  // Stale-While-Revalidate for App Shell assets (HTML/JS/Wasm/icons) so repeat launches
-  // start immediately from cache while refreshing updated bundles in the background.
+  // Network-First for HTML/JS entrypoints so a newly deployed composeApp.js
+  // never gets served stale referencing a deleted hashed .wasm bundle.
+  if (isNetworkFirstEntrypoint(event.request)) {
+    event.respondWith(
+      fetch(event.request)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+            const responseClone = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => {
+              cache.put(event.request, responseClone);
+            });
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(event.request))
+    );
+    return;
+  }
+
+  // Stale-While-Revalidate for immutable hashed .wasm bundles, icons, and resources.
   event.respondWith(
     caches.match(event.request).then((cachedResponse) => {
       const fetchPromise = fetch(event.request)
