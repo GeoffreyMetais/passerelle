@@ -308,6 +308,143 @@ fun SettingsScreenContent(
                     )
                 }
 
+                if (uiState.isAdmin) {
+                    PasserelleSurfaceCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+                                Text(
+                                    text = stringResource(Res.string.settings_roots_section_title),
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = stringResource(Res.string.settings_roots_section_subtitle),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            if (uiState.isLoadingRoots) {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+
+                            if (uiState.rootFolders.isEmpty() && !uiState.isLoadingRoots) {
+                                Text(
+                                    text = stringResource(Res.string.roots_empty),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                                    uiState.rootFolders.forEach { root ->
+                                        val rootId = root.id
+                                        SettingsRootRow(
+                                            root = root,
+                                            isUpdating = rootId != null && rootId in uiState.updatingRootIds,
+                                            isDeleting = rootId != null && rootId in uiState.deletingRootIds,
+                                            onToggleReadOnly = { onToggleRootReadOnly(root) },
+                                            onRequestDelete = { onRequestDeleteRoot(root) },
+                                        )
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            )
+
+                            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
+                                OutlinedTextField(
+                                    value = uiState.newRootPath,
+                                    onValueChange = onNewRootPathChange,
+                                    label = { Text(stringResource(Res.string.roots_field_path_label)) },
+                                    placeholder = { Text(stringResource(Res.string.roots_field_path_placeholder)) },
+                                    singleLine = true,
+                                    enabled = !uiState.isSubmittingRoot,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                OutlinedTextField(
+                                    value = uiState.newRootName,
+                                    onValueChange = onNewRootNameChange,
+                                    label = { Text(stringResource(Res.string.roots_field_name_label)) },
+                                    placeholder = { Text(stringResource(Res.string.roots_field_name_placeholder)) },
+                                    singleLine = true,
+                                    enabled = !uiState.isSubmittingRoot,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text(
+                                        text = stringResource(Res.string.settings_root_readonly_toggle),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Switch(
+                                        checked = uiState.newRootReadOnly,
+                                        onCheckedChange = onNewRootReadOnlyChange,
+                                        enabled = !uiState.isSubmittingRoot,
+                                        modifier = Modifier.pointerHoverIcon(
+                                            if (!uiState.isSubmittingRoot) PointerIcon.Hand else PointerIcon.Default,
+                                        ),
+                                    )
+                                }
+
+                                if (uiState.rootsError != null) {
+                                    Text(
+                                        text = uiState.rootsError.resolveMessage(),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                ) {
+                                    FilledTonalButton(
+                                        onClick = onAddRoot,
+                                        enabled = !uiState.isSubmittingRoot && uiState.newRootPath.isNotBlank(),
+                                        modifier = Modifier.pointerHoverIcon(
+                                            if (!uiState.isSubmittingRoot && uiState.newRootPath.isNotBlank()) {
+                                                PointerIcon.Hand
+                                            } else {
+                                                PointerIcon.Default
+                                            },
+                                        ),
+                                    ) {
+                                        if (uiState.isSubmittingRoot) {
+                                            CircularProgressIndicator(
+                                                modifier = Modifier
+                                                    .size(16.dp)
+                                                    .padding(end = Spacing.xs),
+                                                strokeWidth = 2.dp,
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.Default.Add,
+                                                contentDescription = null,
+                                                modifier = Modifier.size(18.dp),
+                                            )
+                                        }
+                                        Text(
+                                            text = stringResource(Res.string.roots_add_button),
+                                            modifier = Modifier.padding(start = Spacing.xs),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 SettingsAccountCard(
                     currentUser = uiState.currentUser,
                     onOpenChangePassword = onOpenChangePassword,
@@ -321,141 +458,6 @@ fun SettingsScreenContent(
                 )
 
                 if (uiState.isAdmin) {
-                PasserelleSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(Spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                            Text(
-                                text = stringResource(Res.string.settings_roots_section_title),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = stringResource(Res.string.settings_roots_section_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-
-                        if (uiState.isLoadingRoots) {
-                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                        }
-
-                        if (uiState.rootFolders.isEmpty() && !uiState.isLoadingRoots) {
-                            Text(
-                                text = stringResource(Res.string.roots_empty),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                uiState.rootFolders.forEach { root ->
-                                    val rootId = root.id
-                                    SettingsRootRow(
-                                        root = root,
-                                        isUpdating = rootId != null && rootId in uiState.updatingRootIds,
-                                        isDeleting = rootId != null && rootId in uiState.deletingRootIds,
-                                        onToggleReadOnly = { onToggleRootReadOnly(root) },
-                                        onRequestDelete = { onRequestDeleteRoot(root) },
-                                    )
-                                }
-                            }
-                        }
-
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        )
-
-                        Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                            OutlinedTextField(
-                                value = uiState.newRootPath,
-                                onValueChange = onNewRootPathChange,
-                                label = { Text(stringResource(Res.string.roots_field_path_label)) },
-                                placeholder = { Text(stringResource(Res.string.roots_field_path_placeholder)) },
-                                singleLine = true,
-                                enabled = !uiState.isSubmittingRoot,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            OutlinedTextField(
-                                value = uiState.newRootName,
-                                onValueChange = onNewRootNameChange,
-                                label = { Text(stringResource(Res.string.roots_field_name_label)) },
-                                placeholder = { Text(stringResource(Res.string.roots_field_name_placeholder)) },
-                                singleLine = true,
-                                enabled = !uiState.isSubmittingRoot,
-                                modifier = Modifier.fillMaxWidth(),
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.settings_root_readonly_toggle),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Switch(
-                                    checked = uiState.newRootReadOnly,
-                                    onCheckedChange = onNewRootReadOnlyChange,
-                                    enabled = !uiState.isSubmittingRoot,
-                                    modifier = Modifier.pointerHoverIcon(
-                                        if (!uiState.isSubmittingRoot) PointerIcon.Hand else PointerIcon.Default,
-                                    ),
-                                )
-                            }
-
-                            if (uiState.rootsError != null) {
-                                Text(
-                                    text = uiState.rootsError.resolveMessage(),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.error,
-                                )
-                            }
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                            ) {
-                                FilledTonalButton(
-                                    onClick = onAddRoot,
-                                    enabled = !uiState.isSubmittingRoot && uiState.newRootPath.isNotBlank(),
-                                    modifier = Modifier.pointerHoverIcon(
-                                        if (!uiState.isSubmittingRoot && uiState.newRootPath.isNotBlank()) {
-                                            PointerIcon.Hand
-                                        } else {
-                                            PointerIcon.Default
-                                        },
-                                    ),
-                                ) {
-                                    if (uiState.isSubmittingRoot) {
-                                        CircularProgressIndicator(
-                                            modifier = Modifier
-                                                .size(16.dp)
-                                                .padding(end = Spacing.xs),
-                                            strokeWidth = 2.dp,
-                                        )
-                                    } else {
-                                        Icon(
-                                            imageVector = Icons.Default.Add,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(18.dp),
-                                        )
-                                    }
-                                    Text(
-                                        text = stringResource(Res.string.roots_add_button),
-                                        modifier = Modifier.padding(start = Spacing.xs),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
                 SettingsUsersCard(
                     currentUserId = uiState.currentUser?.id,
                     users = uiState.users,
