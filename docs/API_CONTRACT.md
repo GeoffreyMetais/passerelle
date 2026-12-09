@@ -304,6 +304,14 @@ Response (`200 OK`):
   "targetName": "Holidays",
   "relativePath": "Photos/Holidays",
   "isDirectory": true,
+  "kind": "file",
+  "fileSizeBytes": null,
+  "mimeType": null,
+  "isMarkdown": false,
+  "isEncrypted": false,
+  "encryptionMode": null,
+  "encryptionIv": null,
+  "encryptionSalt": null,
   "hasPassword": true,
   "expiresAt": "2026-12-04T09:30:00Z",
   "maxDownloads": 10,
@@ -314,9 +322,9 @@ Response (`200 OK`):
   "lastAccessedAt": "2026-11-27T10:00:00Z"
 }
 ```
-*(Where `isActive` is `true` iff `!isRevoked && !expired && (maxDownloads == null || downloadCount < maxDownloads)`.)*
+*(Where `isActive` is `true` iff `!isRevoked && !expired && (maxDownloads == null || downloadCount < maxDownloads)`. `kind` can be `"file"`, `"uploadedFile"`, or `"text"` (default `"file"` for existing file/folder shares). `fileSizeBytes` is `number | null` for uploaded files or files. `mimeType` is `string | null`. `isMarkdown` is boolean (`false` for non-text). `isEncrypted` is boolean (`false` for non-text or plaintext). `encryptionMode` can be `"fragmentKey"`, `"passphrase"`, or `null`. `encryptionIv` is `string | null` (base64url). `encryptionSalt` is `string | null` (base64url, set when `encryptionMode == "passphrase"`).)*
 
-### `POST /api/v1/shares`
+### `POST /api/v1/shares` (File or Folder Share)
 Request:
 ```json
 {
@@ -333,6 +341,33 @@ Request:
 - `password`: `null` or a non-empty string (Argon2id-hashed).
 
 `201 Created` response: `ShareDto`.
+
+### `POST /api/v1/shares/text` (Text or Secret Share)
+Request:
+```json
+{
+  "content": "Secret note or markdown text (plaintext or base64url ciphertext)",
+  "title": "Notes",
+  "isMarkdown": true,
+  "isEncrypted": false,
+  "encryptionMode": null,
+  "encryptionIv": null,
+  "encryptionSalt": null,
+  "customSlug": "secret-notes",
+  "password": null,
+  "expiresInSeconds": 86400,
+  "maxDownloads": 1
+}
+```
+- Validates size (`content.len()`) <= `MAX_TEXT_SIZE_BYTES` (default 1 MiB). Returns `413 Payload Too Large` (`PAYLOAD_TOO_LARGE`) if exceeded.
+- `201 Created` response: `ShareDto`.
+
+### `POST /api/v1/shares/upload` (Uploaded File Share)
+Request: `multipart/form-data` containing:
+- `file`: binary file part streamed to disk (`STATE_DIR/uploads/`)
+- Optional form fields: `customSlug`, `password`, `expiresInSeconds`, `maxDownloads`.
+- Validates size <= `MAX_UPLOAD_SIZE_BYTES` (default 1 GiB). Returns `413 Payload Too Large` (`PAYLOAD_TOO_LARGE`) if exceeded.
+- `201 Created` response: `ShareDto`.
 
 ### `GET /api/v1/shares`
 Optional query params:
@@ -439,11 +474,29 @@ Removes a dynamically added root folder by its UUID.
    - Renders lightweight Material 3 HTML/CSS (`< 20 KB`, automatic light/dark theme via `@media (prefers-color-scheme: dark)`), OpenGraph tags (`og:title`, `og:description`, `og:type`).
    - If the link is expired, revoked, or its quota is reached: displays a clear status page (`410 Gone`).
    - If the link is password-protected and not unlocked: displays the password form (`POST /{slug}/unlock`).
-   - Otherwise: displays the file/folder name (with a `.zip` suffix for a folder), the size (for a file, or the computed total size of the folder), any expiration date, and the **Download** button pointing to `/d/{slug}`.
+   - **For `uploadedFile`**: renders the download page (like a single file).
+   - **For `text`**: renders the text viewer page **WITHOUT** incrementing `downloadCount` on page load (so OpenGraph bots don't burn 1-time secrets!). If `maxDownloads != null` (or burn-after-reading) or password-protected, shows a "Reveal" button or unlocks first; otherwise can fetch content via `POST /{slug}/reveal` (or `GET /d/{slug}`).
+   - **For `isEncrypted == true`**: includes lightweight Web Crypto JS (`crypto.subtle`) to decrypt AES-256-GCM from `window.location.hash` (`#key=...`) or user-entered passphrase (PBKDF2-SHA256) and render plaintext/Markdown safely (XSS-safe).
+   - **For file/folder**: displays the file/folder name (with a `.zip` suffix for a folder), size, expiration date, and **Download** button pointing to `/d/{slug}`.
 2. **`POST /{slug}/unlock`** (`application/x-www-form-urlencoded` `password=...`, Rate-limited):
    - Verifies the Argon2id hash; if valid, sets a signed `HttpOnly; SameSite=Lax` cookie valid for 1 hour for this `slug` and redirects (`303 See Other`) to `/{slug}`.
-3. **`GET /d/{slug}`**:
+3. **`POST /{slug}/reveal`** (Public, cookie/Basic auth if password-protected):
+   - Atomically increments `downloadCount` and updates `lastAccessedAt` in SQLite.
+   - Returns JSON:
+     ```json
+     {
+       "content": "...",
+       "isMarkdown": true,
+       "isEncrypted": false,
+       "encryptionMode": null,
+       "encryptionIv": null,
+       "encryptionSalt": null
+     }
+     ```
+     (Returns `410 Gone` if expired, revoked, or quota reached).
+4. **`GET /d/{slug}`**:
    - Allowed if there is no password, OR a valid unlock cookie, OR a valid `Authorization: Basic` (for `curl`/`wget`). Passing the password via the URL query string (`?password=...`) is **not supported**: it would leak into reverse proxy logs and browser history.
    - Increments `download_count` and updates `last_accessed_at` atomically in SQLite (`UPDATE share_links SET download_count = download_count + 1 ... WHERE id = ? AND is_revoked = 0 AND (max_downloads IS NULL OR download_count < max_downloads)`).
-   - **If file**: serves the file with `Range` support (`206 Partial Content`; note: do not re-increment the quota on continuation `Range` requests `bytes=N-` with `N > 0`, so as not to penalize a download manager or media player!).
+   - **If file or uploadedFile**: serves the file with `Range` support (`206 Partial Content`; note: do not re-increment the quota on continuation `Range` requests `bytes=N-` with `N > 0`, so as not to penalize a download manager or media player!).
+   - **If text**: returns `text/plain; charset=utf-8` (or raw ciphertext) and increments quota.
    - **If folder**: generates a continuous stream (`Content-Type: application/zip`, `Content-Disposition: attachment; filename="<name>.zip"`) of a **ZIP64** archive in `Stored` mode (constant memory) containing the folder's relative tree (skipping hidden NAS files).

@@ -1,6 +1,6 @@
 use super::ShareUseCases;
 use super::commands::{PublicShareStatus, UNLOCK_COOKIE_TTL_SECONDS};
-use crate::domain::entities::ShareLink;
+use crate::domain::entities::{ShareKind, ShareLink};
 use crate::domain::errors::DomainError;
 use crate::domain::value_objects::Slug;
 use chrono::Utc;
@@ -21,7 +21,14 @@ impl ShareUseCases {
         let now = Utc::now();
         share.verify_access(now)?;
 
-        let meta = self.fs.get_metadata(&share.relative_path).await?;
+        let total_size_bytes = match share.kind {
+            ShareKind::File => {
+                let meta = self.fs.get_metadata(&share.relative_path).await?;
+                meta.total_size_bytes
+            }
+            _ => share.file_size_bytes.unwrap_or(0),
+        };
+
         let unlocked = !share.has_password()
             || unlock_cookie.is_some_and(|c| {
                 self.token_service
@@ -31,12 +38,12 @@ impl ShareUseCases {
         if unlocked {
             Ok(PublicShareStatus::Ready {
                 share,
-                total_size_bytes: meta.total_size_bytes,
+                total_size_bytes,
             })
         } else {
             Ok(PublicShareStatus::Locked {
                 share,
-                total_size_bytes: meta.total_size_bytes,
+                total_size_bytes,
             })
         }
     }
@@ -96,14 +103,24 @@ impl ShareUseCases {
             }
         }
 
-        // Check that the target still exists before incrementing the counter
-        let _meta = self.fs.get_metadata(&share.relative_path).await?;
+        match share.kind {
+            ShareKind::File => {
+                let _meta = self.fs.get_metadata(&share.relative_path).await?;
+            }
+            ShareKind::UploadedFile => {
+                let _path = self
+                    .upload_storage
+                    .resolve_path(share.id, &share.target_name)
+                    .await?;
+            }
+            ShareKind::Text => {
+                // Text shares use reveal endpoint or direct text download
+            }
+        }
 
-        // If this is a Range request continuation (offset > 0), do not increment the quota again
         if !is_range_continuation {
             let incremented = self.shares.increment_download_atomic(share.id, now).await?;
             if !incremented {
-                // Re-read to return the exact error (quota vs expired vs revoked)
                 if let Some(fresh) = self.shares.find_by_id(share.id).await? {
                     fresh.verify_access(now)?;
                 }
@@ -112,5 +129,55 @@ impl ShareUseCases {
         }
 
         Ok(share)
+    }
+
+    pub async fn reveal_text_share(
+        &self,
+        raw_slug: &str,
+        unlock_cookie: Option<&str>,
+        provided_password: Option<&str>,
+    ) -> Result<ShareLink, DomainError> {
+        let slug = Slug::parse(raw_slug).map_err(|_| DomainError::NotFound)?;
+        let share = self
+            .shares
+            .find_by_slug(&slug)
+            .await?
+            .ok_or(DomainError::NotFound)?;
+
+        if share.kind != ShareKind::Text {
+            return Err(DomainError::NotFound);
+        }
+
+        let now = Utc::now();
+        share.verify_access(now)?;
+
+        if let Some(ref hash) = share.password_hash {
+            let cookie_ok = unlock_cookie.is_some_and(|c| {
+                self.token_service
+                    .verify_unlock_cookie(c, share.slug.as_str())
+            });
+            let password_ok = match provided_password {
+                Some(p) => self.hasher.verify_password(p, hash)?,
+                None => false,
+            };
+            if !cookie_ok && !password_ok {
+                return Err(DomainError::InvalidPassword);
+            }
+        }
+
+        let incremented = self.shares.increment_download_atomic(share.id, now).await?;
+        if !incremented {
+            if let Some(fresh) = self.shares.find_by_id(share.id).await? {
+                fresh.verify_access(now)?;
+            }
+            return Err(DomainError::QuotaExceeded);
+        }
+
+        let updated = self
+            .shares
+            .find_by_id(share.id)
+            .await?
+            .ok_or(DomainError::NotFound)?;
+        Ok(updated)
     }
 }

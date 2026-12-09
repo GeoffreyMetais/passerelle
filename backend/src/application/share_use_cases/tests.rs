@@ -1,6 +1,6 @@
 use super::*;
 use crate::application::fakes::{
-    FakeFileSystem, FakePasswordHasher, FakeShareRepository, FakeTokenService,
+    FakeFileSystem, FakePasswordHasher, FakeShareRepository, FakeTokenService, FakeUploadStorage,
 };
 use crate::domain::errors::DomainError;
 use crate::domain::ports::FileMetadata;
@@ -11,6 +11,7 @@ use std::sync::Arc;
 fn setup(max_zip: u64) -> (ShareUseCases, Arc<FakeShareRepository>, Arc<FakeFileSystem>) {
     let shares = Arc::new(FakeShareRepository::default());
     let fs = Arc::new(FakeFileSystem::default());
+    let upload_storage = Arc::new(FakeUploadStorage);
     let hasher = Arc::new(FakePasswordHasher);
     let tokens = Arc::new(FakeTokenService::default());
 
@@ -49,10 +50,13 @@ fn setup(max_zip: u64) -> (ShareUseCases, Arc<FakeShareRepository>, Arc<FakeFile
     let uc = ShareUseCases::new(
         shares.clone(),
         fs.clone(),
+        upload_storage,
         hasher,
         tokens,
         "https://s.domaine.fr".to_string(),
         max_zip,
+        100_000_000,
+        1_000_000,
     );
     (uc, shares, fs)
 }

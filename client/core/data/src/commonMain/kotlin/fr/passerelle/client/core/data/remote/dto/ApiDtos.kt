@@ -131,6 +131,14 @@ internal data class ShareDto(
     val targetName: String,
     val relativePath: String,
     val isDirectory: Boolean,
+    val kind: String = "file",
+    val fileSizeBytes: Long? = null,
+    val mimeType: String? = null,
+    val isMarkdown: Boolean = false,
+    val isEncrypted: Boolean = false,
+    val encryptionMode: String? = null,
+    val encryptionIv: String? = null,
+    val encryptionSalt: String? = null,
     val hasPassword: Boolean,
     val expiresAt: String? = null,
     val maxDownloads: Int? = null,
@@ -153,6 +161,21 @@ internal data class CreateShareRequestDto(
     val password: String? = null,
     val expiresInSeconds: Long? = null,
     val maxDownloads: Int? = null,
+)
+
+@Serializable
+internal data class CreateTextShareRequestDto(
+    val content: String,
+    val title: String? = null,
+    val isMarkdown: Boolean = false,
+    val isEncrypted: Boolean = false,
+    val encryptionMode: String? = null,
+    val encryptionIv: String? = null,
+    val encryptionSalt: String? = null,
+    val customSlug: String? = null,
+    val password: String? = null,
+    val expiresInSeconds: Long? = null,
+    val maxDownloads: Long? = null,
 )
 
 @Serializable

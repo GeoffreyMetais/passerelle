@@ -81,4 +81,41 @@ class ShareUseCasesTest {
         assertIs<Resource.Success<Unit>>(deleted)
         assertTrue((getSharesUseCase() as Resource.Success).data.isEmpty())
     }
+
+    @Test
+    fun `create text share rejects content exceeding 1MB`() = runTest {
+        val createTextShareUseCase = CreateTextShareUseCase(shareRepository)
+        val hugeContent = "a".repeat(1024 * 1024 + 1)
+        val result = createTextShareUseCase(
+            content = hugeContent,
+            title = "Huge",
+            isMarkdown = false,
+            isEncrypted = false,
+            encryptionMode = null,
+            encryptionIv = null,
+            encryptionSalt = null,
+            customSlug = null,
+            password = null,
+            expiresInSeconds = null,
+            maxDownloads = null,
+        )
+        assertEquals(AppError.PayloadTooLarge, assertIs<Resource.Error>(result).error)
+    }
+
+    @Test
+    fun `upload and share file handles payload too large error from repository`() = runTest {
+        shareRepository.nextUploadError = AppError.PayloadTooLarge
+        val uploadAndShareFileUseCase = UploadAndShareFileUseCase(shareRepository)
+        val result = uploadAndShareFileUseCase(
+            fileName = "huge.iso",
+            mimeType = null,
+            fileBytes = ByteArray(10),
+            customSlug = null,
+            password = null,
+            expiresInSeconds = null,
+            maxDownloads = null,
+        )
+        assertEquals(AppError.PayloadTooLarge, assertIs<Resource.Error>(result).error)
+    }
 }
+

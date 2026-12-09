@@ -11,7 +11,7 @@ use crate::application::share_use_cases::ShareUseCases;
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{PasswordHasher, RootFolderRepository, RootRegistryPort};
 use crate::infrastructure::config::{Config, extract_url_path_prefix};
-use crate::infrastructure::fs::{LocalFileSystem, PathGuard, WebpThumbnailer};
+use crate::infrastructure::fs::{LocalFileSystem, LocalUploadStorage, PathGuard, WebpThumbnailer};
 use crate::infrastructure::http::build_router;
 use crate::infrastructure::http::rate_limit::RateLimiter;
 use crate::infrastructure::http::state::AppState;
@@ -75,13 +75,17 @@ pub async fn build_app_with_limits(
         share_repo.clone(),
         thumbnailer,
     );
+    let upload_storage = Arc::new(LocalUploadStorage::new(config.state_dir.clone()));
     let shares = ShareUseCases::new(
         share_repo,
         local_fs,
+        upload_storage.clone(),
         hasher,
         token_service,
         config.public_base_url.clone(),
         config.max_zip_size_bytes,
+        config.max_upload_size_bytes,
+        config.max_text_size_bytes,
     );
     let roots = RootUseCases::new(root_repo, Arc::new(path_guard.clone()));
 
@@ -93,6 +97,7 @@ pub async fn build_app_with_limits(
         shares,
         roots,
         path_guard,
+        upload_storage,
         public_base_url: config.public_base_url.clone(),
         public_path_prefix,
         login_limiter: Arc::new(RateLimiter::new(login_max_requests, rate_window)),

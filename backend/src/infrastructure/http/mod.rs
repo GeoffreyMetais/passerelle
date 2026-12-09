@@ -57,6 +57,15 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
             post(handlers_shares::create_share).get(handlers_shares::list_shares),
         )
         .route(
+            "/api/v1/shares/text",
+            post(handlers_shares::create_text_share),
+        )
+        .route(
+            "/api/v1/shares/upload",
+            post(handlers_shares::create_uploaded_file_share)
+                .layer(axum::extract::DefaultBodyLimit::disable()),
+        )
+        .route(
             "/api/v1/shares/{id}",
             patch(handlers_shares::update_share).delete(handlers_shares::delete_share),
         )
@@ -64,6 +73,7 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
         .route("/d/{slug}", get(handlers_public::download_public_share))
         .route("/{slug}", get(handlers_public::get_public_share))
         .route("/{slug}/unlock", post(handlers_public::unlock_public_share))
+        .route("/{slug}/reveal", post(handlers_public::reveal_public_share))
         .with_state(state);
 
     let normalized_base = crate::infrastructure::config::normalize_base_path(base_path);

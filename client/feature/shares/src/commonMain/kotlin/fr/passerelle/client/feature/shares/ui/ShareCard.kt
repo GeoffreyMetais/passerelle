@@ -1,5 +1,6 @@
 package fr.passerelle.client.feature.shares.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
@@ -47,6 +49,7 @@ import fr.passerelle.client.core.designsystem.resources.shares_status_expired
 import fr.passerelle.client.core.designsystem.resources.shares_status_revoked
 import fr.passerelle.client.core.designsystem.resources.shares_zip_archive
 import fr.passerelle.client.core.designsystem.theme.Spacing
+import fr.passerelle.client.core.domain.model.ShareKind
 import fr.passerelle.client.core.domain.model.ShareLink
 import org.jetbrains.compose.resources.stringResource
 
@@ -74,9 +77,21 @@ internal fun ShareCard(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 PasserelleIconBadge(
-                    icon = if (share.isDirectory) PasserelleIcons.FolderZip else PasserelleIcons.InsertDriveFile,
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.primary,
+                    icon = when (share.kind) {
+                        ShareKind.TEXT -> PasserelleIcons.InsertDriveFile
+                        ShareKind.UPLOADED_FILE -> PasserelleIcons.Cloud
+                        ShareKind.FILE -> if (share.isDirectory) PasserelleIcons.FolderZip else PasserelleIcons.InsertDriveFile
+                    },
+                    containerColor = when (share.kind) {
+                        ShareKind.TEXT -> MaterialTheme.colorScheme.tertiaryContainer
+                        ShareKind.UPLOADED_FILE -> MaterialTheme.colorScheme.secondaryContainer
+                        ShareKind.FILE -> MaterialTheme.colorScheme.primaryContainer
+                    },
+                    contentColor = when (share.kind) {
+                        ShareKind.TEXT -> MaterialTheme.colorScheme.tertiary
+                        ShareKind.UPLOADED_FILE -> MaterialTheme.colorScheme.secondary
+                        ShareKind.FILE -> MaterialTheme.colorScheme.primary
+                    },
                     size = 40.dp,
                     iconSize = 20.dp,
                 )
@@ -89,10 +104,14 @@ internal fun ShareCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = if (share.isDirectory) {
-                            "${share.relativePath} • ${stringResource(Res.string.shares_zip_archive)}"
-                        } else {
-                            share.relativePath
+                        text = when (share.kind) {
+                            ShareKind.TEXT -> "Texte partagé • ${share.slug}"
+                            ShareKind.UPLOADED_FILE -> "Fichier uploadé • ${share.relativePath}"
+                            ShareKind.FILE -> if (share.isDirectory) {
+                                "${share.relativePath} • ${stringResource(Res.string.shares_zip_archive)}"
+                            } else {
+                                share.relativePath
+                            }
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -121,6 +140,35 @@ internal fun ShareCard(
                     },
                     leadingDot = true,
                 )
+            }
+
+            // Badges Row (Encrypted, Markdown, Burn-after-reading)
+            if (share.isEncrypted || share.isMarkdown || share.maxDownloads == 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+                ) {
+                    if (share.isEncrypted) {
+                        PasserelleStatusPill(
+                            label = "Chiffré E2EE",
+                            tone = PasserelleStatusTone.PRIMARY,
+                        )
+                    }
+                    if (share.isMarkdown) {
+                        PasserelleStatusPill(
+                            label = "Markdown",
+                            tone = PasserelleStatusTone.NEUTRAL,
+                        )
+                    }
+                    if (share.maxDownloads == 1) {
+                        PasserelleStatusPill(
+                            label = "Lecture unique",
+                            tone = PasserelleStatusTone.PRIMARY,
+                        )
+                    }
+                }
             }
 
             Surface(

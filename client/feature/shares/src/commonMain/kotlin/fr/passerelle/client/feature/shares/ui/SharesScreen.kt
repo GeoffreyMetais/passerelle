@@ -17,12 +17,17 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -33,7 +38,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -50,6 +57,7 @@ import fr.passerelle.client.core.designsystem.component.PasserelleToolbarButton
 import fr.passerelle.client.core.designsystem.component.SvgQrCodeView
 import fr.passerelle.client.core.designsystem.component.rememberCollapsibleHeaderState
 import fr.passerelle.client.core.designsystem.error.resolveMessage
+import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
 import fr.passerelle.client.core.designsystem.resources.action_close
@@ -59,7 +67,6 @@ import fr.passerelle.client.core.designsystem.resources.action_retry
 import fr.passerelle.client.core.designsystem.resources.files_clear_search
 import fr.passerelle.client.core.designsystem.resources.shares_active_count
 import fr.passerelle.client.core.designsystem.resources.shares_active_count_single
-import fr.passerelle.client.core.designsystem.resources.shares_delete_confirm_body
 import fr.passerelle.client.core.designsystem.resources.shares_delete_confirm_title
 import fr.passerelle.client.core.designsystem.resources.shares_empty
 import fr.passerelle.client.core.designsystem.resources.shares_filter_active
@@ -70,10 +77,14 @@ import fr.passerelle.client.core.designsystem.resources.shares_search_placeholde
 import fr.passerelle.client.core.designsystem.resources.shares_subtitle
 import fr.passerelle.client.core.designsystem.resources.shares_title
 import fr.passerelle.client.core.designsystem.resources.snackbar_link_copied
+import fr.passerelle.client.core.designsystem.resources.snackbar_share_created
 import fr.passerelle.client.core.designsystem.resources.snackbar_share_deleted
 import fr.passerelle.client.core.designsystem.resources.snackbar_share_updated
 import fr.passerelle.client.core.designsystem.theme.Spacing
+import fr.passerelle.client.core.domain.model.EncryptionMode
 import fr.passerelle.client.core.domain.model.ShareLink
+import fr.passerelle.client.core.platform.PickedFile
+import fr.passerelle.client.feature.shares.presentation.IncomingSharePayload
 import fr.passerelle.client.feature.shares.presentation.ShareFilter
 import fr.passerelle.client.feature.shares.presentation.SharesEvent
 import fr.passerelle.client.feature.shares.presentation.SharesUiState
@@ -83,13 +94,23 @@ import org.jetbrains.compose.resources.stringResource
 @Composable
 fun SharesRoute(
     viewModel: SharesViewModel,
+    incomingShare: IncomingSharePayload? = null,
+    onIncomingShareConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val copiedMsg = stringResource(Res.string.snackbar_link_copied)
+    val createdMsg = stringResource(Res.string.snackbar_share_created)
     val updatedMsg = stringResource(Res.string.snackbar_share_updated)
     val deletedMsg = stringResource(Res.string.snackbar_share_deleted)
+
+    LaunchedEffect(incomingShare) {
+        if (incomingShare != null) {
+            viewModel.onIncomingShare(incomingShare)
+            onIncomingShareConsumed()
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
@@ -97,6 +118,7 @@ fun SharesRoute(
                 is SharesEvent.ShowMessage -> {
                     val msg = when (event.type) {
                         SharesEvent.ShowMessage.MessageType.LINK_COPIED -> copiedMsg
+                        SharesEvent.ShowMessage.MessageType.SHARE_CREATED -> createdMsg
                         SharesEvent.ShowMessage.MessageType.SHARE_UPDATED -> updatedMsg
                         SharesEvent.ShowMessage.MessageType.SHARE_DELETED -> deletedMsg
                     }
@@ -128,6 +150,28 @@ fun SharesRoute(
         onRequestDelete = viewModel::requestDelete,
         onDismissDelete = viewModel::dismissDelete,
         onConfirmDelete = viewModel::confirmDelete,
+        onOpenCreateTextDialog = viewModel::openCreateTextDialog,
+        onDismissCreateTextDialog = viewModel::dismissCreateTextDialog,
+        onUpdateTextContent = viewModel::updateTextContent,
+        onUpdateTextTitle = viewModel::updateTextTitle,
+        onUpdateTextMarkdown = viewModel::updateTextMarkdown,
+        onUpdateTextEncrypted = viewModel::updateTextEncrypted,
+        onUpdateTextEncryptionMode = viewModel::updateTextEncryptionMode,
+        onUpdateTextPassphrase = viewModel::updateTextPassphrase,
+        onUpdateTextBurnAfterReading = viewModel::updateTextBurnAfterReading,
+        onUpdateTextCustomSlug = viewModel::updateTextCustomSlug,
+        onUpdateTextPassword = viewModel::updateTextPassword,
+        onUpdateTextMaxDownloads = viewModel::updateTextMaxDownloads,
+        onSubmitTextShare = viewModel::createTextShare,
+        onOpenUploadFileDialog = viewModel::openUploadFileDialog,
+        onDismissUploadFileDialog = viewModel::dismissUploadFileDialog,
+        onUpdateUploadFile = viewModel::updateUploadFile,
+        onUpdateUploadCustomSlug = viewModel::updateUploadCustomSlug,
+        onUpdateUploadPassword = viewModel::updateUploadPassword,
+        onUpdateUploadMaxDownloads = viewModel::updateUploadMaxDownloads,
+        onSubmitUploadFile = viewModel::uploadAndShareFile,
+        onDismissCreatedSecret = viewModel::dismissCreatedSecretDialog,
+        onCopyCreatedSecret = viewModel::copyCreatedSecretUrl,
         modifier = modifier,
     )
 }
@@ -156,6 +200,28 @@ fun SharesScreenContent(
     onRequestDelete: (ShareLink) -> Unit,
     onDismissDelete: () -> Unit,
     onConfirmDelete: () -> Unit,
+    onOpenCreateTextDialog: () -> Unit,
+    onDismissCreateTextDialog: () -> Unit,
+    onUpdateTextContent: (String) -> Unit,
+    onUpdateTextTitle: (String) -> Unit,
+    onUpdateTextMarkdown: (Boolean) -> Unit,
+    onUpdateTextEncrypted: (Boolean) -> Unit,
+    onUpdateTextEncryptionMode: (EncryptionMode) -> Unit,
+    onUpdateTextPassphrase: (String) -> Unit,
+    onUpdateTextBurnAfterReading: (Boolean) -> Unit,
+    onUpdateTextCustomSlug: (String) -> Unit,
+    onUpdateTextPassword: (String) -> Unit,
+    onUpdateTextMaxDownloads: (Long?) -> Unit,
+    onSubmitTextShare: () -> Unit,
+    onOpenUploadFileDialog: () -> Unit,
+    onDismissUploadFileDialog: () -> Unit,
+    onUpdateUploadFile: (PickedFile?) -> Unit,
+    onUpdateUploadCustomSlug: (String) -> Unit,
+    onUpdateUploadPassword: (String) -> Unit,
+    onUpdateUploadMaxDownloads: (Long?) -> Unit,
+    onSubmitUploadFile: () -> Unit,
+    onDismissCreatedSecret: () -> Unit,
+    onCopyCreatedSecret: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val totalCount = uiState.allShares.size
@@ -168,6 +234,7 @@ fun SharesScreenContent(
                 (gridState.canScrollForward || gridState.canScrollBackward)
         },
     )
+    var showFabMenu by remember { mutableStateOf(false) }
 
     LaunchedEffect(uiState.searchQuery.isNotBlank()) {
         if (uiState.searchQuery.isNotBlank()) {
@@ -180,6 +247,38 @@ fun SharesScreenContent(
         containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
+        floatingActionButton = {
+            Box {
+                FloatingActionButton(
+                    onClick = { showFabMenu = true },
+                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Icon(imageVector = Icons.Default.Add, contentDescription = "Créer un partage")
+                }
+                DropdownMenu(
+                    expanded = showFabMenu,
+                    onDismissRequest = { showFabMenu = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Partager un texte") },
+                        onClick = {
+                            showFabMenu = false
+                            onOpenCreateTextDialog()
+                        },
+                        leadingIcon = { Icon(imageVector = PasserelleIcons.InsertDriveFile, contentDescription = null) },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Uploader un fichier") },
+                        onClick = {
+                            showFabMenu = false
+                            onOpenUploadFileDialog()
+                        },
+                        leadingIcon = { Icon(imageVector = PasserelleIcons.Cloud, contentDescription = null) },
+                    )
+                }
+            }
+        },
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -341,6 +440,44 @@ fun SharesScreenContent(
         }
     }
 
+    if (uiState.showCreateTextDialog) {
+        CreateTextShareDialog(
+            state = uiState,
+            onDismiss = onDismissCreateTextDialog,
+            onContentChanged = onUpdateTextContent,
+            onTitleChanged = onUpdateTextTitle,
+            onMarkdownChanged = onUpdateTextMarkdown,
+            onEncryptedChanged = onUpdateTextEncrypted,
+            onEncryptionModeChanged = onUpdateTextEncryptionMode,
+            onPassphraseChanged = onUpdateTextPassphrase,
+            onBurnAfterReadingChanged = onUpdateTextBurnAfterReading,
+            onCustomSlugChanged = onUpdateTextCustomSlug,
+            onPasswordChanged = onUpdateTextPassword,
+            onMaxDownloadsChanged = onUpdateTextMaxDownloads,
+            onSubmit = onSubmitTextShare,
+        )
+    }
+
+    if (uiState.showUploadFileDialog) {
+        UploadFileShareDialog(
+            state = uiState,
+            onDismiss = onDismissUploadFileDialog,
+            onFilePicked = onUpdateUploadFile,
+            onCustomSlugChanged = onUpdateUploadCustomSlug,
+            onPasswordChanged = onUpdateUploadPassword,
+            onMaxDownloadsChanged = onUpdateUploadMaxDownloads,
+            onSubmit = onSubmitUploadFile,
+        )
+    }
+
+    uiState.createdSecretUrl?.let { secretUrl ->
+        CreatedSecretDialog(
+            secretUrl = secretUrl,
+            onCopy = { onCopyCreatedSecret(secretUrl) },
+            onDismiss = onDismissCreatedSecret,
+        )
+    }
+
     uiState.qrSvgForModal?.let { svg ->
         AlertDialog(
             onDismissRequest = onDismissQr,
@@ -384,7 +521,7 @@ fun SharesScreenContent(
             onDismissRequest = onDismissDelete,
             containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
             title = { Text(stringResource(Res.string.shares_delete_confirm_title)) },
-            text = { Text(stringResource(Res.string.shares_delete_confirm_body, deleting.slug)) },
+            text = { Text(stringResource(Res.string.shares_delete_confirm_title)) },
             confirmButton = {
                 Button(
                     onClick = onConfirmDelete,

@@ -7,17 +7,23 @@ import fr.passerelle.client.core.data.remote.dto.AuthSessionDto
 import fr.passerelle.client.core.data.remote.dto.DirectoryContentDto
 import fr.passerelle.client.core.data.remote.dto.LoginRequestDto
 import fr.passerelle.client.core.data.remote.dto.SearchResponseDto
+import fr.passerelle.client.core.data.remote.dto.CreateTextShareRequestDto
 import fr.passerelle.client.core.data.remote.dto.ShareDto
 import fr.passerelle.client.core.data.remote.dto.SharesResponseDto
 import fr.passerelle.client.core.data.remote.PasserelleJson
 import fr.passerelle.client.core.data.remote.safeApiCall
+import io.ktor.client.request.forms.submitFormWithBinaryData
+import io.ktor.client.request.forms.formData
+import io.ktor.http.HttpHeaders
 import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.error.Resource
 import fr.passerelle.client.core.domain.error.onSuccess
 import fr.passerelle.client.core.domain.model.AuthSession
 import fr.passerelle.client.core.domain.model.CreateShareParams
 import fr.passerelle.client.core.domain.model.DirectoryContent
+import fr.passerelle.client.core.domain.model.EncryptionMode
 import fr.passerelle.client.core.domain.model.FileItem
+import fr.passerelle.client.core.domain.model.Share
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.SortDirection
 import fr.passerelle.client.core.domain.model.SortOption
@@ -446,6 +452,77 @@ internal class ShareRepositoryImpl(
                 contentType(ContentType.Application.Json)
                 setBody(params.toDto())
             }.body<ShareDto>().toDomain()
+        }.onSuccess { created ->
+            _shares.update { current ->
+                listOf(created) + current.filterNot { it.id == created.id }
+            }
+        }
+    }
+
+    override suspend fun createTextShare(
+        content: String,
+        title: String?,
+        isMarkdown: Boolean,
+        isEncrypted: Boolean,
+        encryptionMode: EncryptionMode?,
+        encryptionIv: String?,
+        encryptionSalt: String?,
+        customSlug: String?,
+        password: String?,
+        expiresInSeconds: Long?,
+        maxDownloads: Long?,
+    ): Resource<Share> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.post("$baseUrl/api/v1/shares/text") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    CreateTextShareRequestDto(
+                        content = content,
+                        title = title,
+                        isMarkdown = isMarkdown,
+                        isEncrypted = isEncrypted,
+                        encryptionMode = encryptionMode?.apiValue,
+                        encryptionIv = encryptionIv,
+                        encryptionSalt = encryptionSalt,
+                        customSlug = customSlug,
+                        password = password,
+                        expiresInSeconds = expiresInSeconds,
+                        maxDownloads = maxDownloads,
+                    )
+                )
+            }.body<ShareDto>().toDomain()
+        }.onSuccess { created ->
+            _shares.update { current ->
+                listOf(created) + current.filterNot { it.id == created.id }
+            }
+        }
+    }
+
+    override suspend fun uploadAndShareFile(
+        fileName: String,
+        mimeType: String?,
+        fileBytes: ByteArray,
+        customSlug: String?,
+        password: String?,
+        expiresInSeconds: Long?,
+        maxDownloads: Long?,
+    ): Resource<Share> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.submitFormWithBinaryData(
+                url = "$baseUrl/api/v1/shares/upload",
+                formData = formData {
+                    append("file", fileBytes, io.ktor.http.Headers.build {
+                        append(HttpHeaders.ContentType, mimeType ?: "application/octet-stream")
+                        append(HttpHeaders.ContentDisposition, "filename=\"$fileName\"")
+                    })
+                    customSlug?.let { append("customSlug", it) }
+                    password?.let { append("password", it) }
+                    expiresInSeconds?.let { append("expiresInSeconds", it.toString()) }
+                    maxDownloads?.let { append("maxDownloads", it.toString()) }
+                }
+            ).body<ShareDto>().toDomain()
         }.onSuccess { created ->
             _shares.update { current ->
                 listOf(created) + current.filterNot { it.id == created.id }

@@ -122,6 +122,7 @@ async fn list_directory_groups_folders_first_builds_breadcrumbs_and_enriches_sha
             is_revoked: false,
             created_at: Utc::now(),
             last_accessed_at: None,
+            ..ShareLink::default()
         })
         .await
         .unwrap();
@@ -213,6 +214,7 @@ async fn mutations_sync_shares_and_invalidate_thumbnails() {
             is_revoked: false,
             created_at: Utc::now(),
             last_accessed_at: None,
+            ..ShareLink::default()
         })
         .await
         .unwrap();

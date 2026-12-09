@@ -9,7 +9,9 @@ import fr.passerelle.client.core.domain.model.FileDeletePreview
 import fr.passerelle.client.core.domain.model.FileDeleteResult
 import fr.passerelle.client.core.domain.model.FileItem
 import fr.passerelle.client.core.domain.model.FileMoveResult
+import fr.passerelle.client.core.domain.model.EncryptionMode
 import fr.passerelle.client.core.domain.model.FileRenameResult
+import fr.passerelle.client.core.domain.model.Share
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.SortDirection
 import fr.passerelle.client.core.domain.model.SortOption
@@ -99,6 +101,30 @@ interface ShareRepository {
     fun observeShares(): Flow<List<ShareLink>>
 
     suspend fun createShare(params: CreateShareParams): Resource<ShareLink>
+
+    suspend fun createTextShare(
+        content: String,
+        title: String?,
+        isMarkdown: Boolean,
+        isEncrypted: Boolean,
+        encryptionMode: EncryptionMode?,
+        encryptionIv: String?,
+        encryptionSalt: String?,
+        customSlug: String?,
+        password: String?,
+        expiresInSeconds: Long?,
+        maxDownloads: Long?,
+    ): Resource<Share>
+
+    suspend fun uploadAndShareFile(
+        fileName: String,
+        mimeType: String?,
+        fileBytes: ByteArray,
+        customSlug: String?,
+        password: String?,
+        expiresInSeconds: Long?,
+        maxDownloads: Long?,
+    ): Resource<Share>
 
     suspend fun getShares(
         path: String? = null,

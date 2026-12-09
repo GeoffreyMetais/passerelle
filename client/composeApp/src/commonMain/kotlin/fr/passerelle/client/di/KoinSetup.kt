@@ -1,6 +1,7 @@
 package fr.passerelle.client.di
 
 import fr.passerelle.client.core.data.di.coreDataModule
+import fr.passerelle.client.core.platform.di.platformModule as corePlatformModule
 import fr.passerelle.client.feature.auth.di.authModule
 import fr.passerelle.client.feature.files.di.filesModule
 import fr.passerelle.client.feature.settings.di.settingsModule
@@ -12,6 +13,7 @@ import org.koin.dsl.KoinAppDeclaration
 expect fun platformModule(): Module
 
 fun appModules(): List<Module> = listOf(
+    corePlatformModule,
     platformModule(),
     coreDataModule,
     authModule,

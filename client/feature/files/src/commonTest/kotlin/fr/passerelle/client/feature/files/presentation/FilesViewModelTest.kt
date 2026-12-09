@@ -265,6 +265,30 @@ private class FakeShareRepositoryForFilesVm : ShareRepository {
 
     override suspend fun getShareQrSvg(id: String): Resource<String> =
         Resource.Success("<svg viewBox=\"0 0 21 21\"><rect x=\"0\" y=\"0\" width=\"1\" height=\"1\"/></svg>")
+
+    override suspend fun createTextShare(
+        content: String,
+        title: String?,
+        isMarkdown: Boolean,
+        isEncrypted: Boolean,
+        encryptionMode: fr.passerelle.client.core.domain.model.EncryptionMode?,
+        encryptionIv: String?,
+        encryptionSalt: String?,
+        customSlug: String?,
+        password: String?,
+        expiresInSeconds: Long?,
+        maxDownloads: Long?,
+    ): Resource<ShareLink> = Resource.Error(AppError.UnexpectedError("Not used"))
+
+    override suspend fun uploadAndShareFile(
+        fileName: String,
+        mimeType: String?,
+        fileBytes: ByteArray,
+        customSlug: String?,
+        password: String?,
+        expiresInSeconds: Long?,
+        maxDownloads: Long?,
+    ): Resource<ShareLink> = Resource.Error(AppError.UnexpectedError("Not used"))
 }
 
 private class FakePlatformActionsForFilesVm : PlatformActions {

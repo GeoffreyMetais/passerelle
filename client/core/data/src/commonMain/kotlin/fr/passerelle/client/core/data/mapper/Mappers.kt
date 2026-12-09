@@ -20,6 +20,8 @@ import fr.passerelle.client.core.domain.model.FileDeleteResult
 import fr.passerelle.client.core.domain.model.FileItem
 import fr.passerelle.client.core.domain.model.FileMoveResult
 import fr.passerelle.client.core.domain.model.FileRenameResult
+import fr.passerelle.client.core.domain.model.EncryptionMode
+import fr.passerelle.client.core.domain.model.ShareKind
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.UpdateShareParams
 import kotlinx.datetime.Instant
@@ -92,6 +94,20 @@ internal fun ShareDto.toDomain(): ShareLink = ShareLink(
     targetName = targetName,
     relativePath = relativePath,
     isDirectory = isDirectory,
+    kind = when (kind.lowercase()) {
+        "uploadedfile", "uploaded_file" -> ShareKind.UPLOADED_FILE
+        "text" -> ShareKind.TEXT
+        else -> ShareKind.FILE
+    },
+    fileSizeBytes = fileSizeBytes,
+    mimeType = mimeType,
+    isMarkdown = isMarkdown,
+    isEncrypted = isEncrypted,
+    encryptionMode = encryptionMode?.let { mode ->
+        EncryptionMode.entries.find { it.apiValue.equals(mode, ignoreCase = true) }
+    },
+    encryptionIv = encryptionIv,
+    encryptionSalt = encryptionSalt,
     hasPassword = hasPassword,
     expiresAt = expiresAt?.let(Instant::parse),
     maxDownloads = maxDownloads,

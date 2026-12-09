@@ -12,6 +12,9 @@ val sharesModule = module {
             updateShareUseCase = get(),
             deleteShareUseCase = get(),
             getShareQrSvgUseCase = get(),
+            createTextShareUseCase = get(),
+            uploadAndShareFileUseCase = get(),
+            textCryptoProvider = get(),
             platformActions = get(),
         )
     }

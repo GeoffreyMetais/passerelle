@@ -25,6 +25,8 @@ pub struct Config {
     pub base_path: String,
     pub allowed_origins: Vec<String>,
     pub max_zip_size_bytes: u64,
+    pub max_upload_size_bytes: u64,
+    pub max_text_size_bytes: u64,
     pub search_index_refresh_secs: u64,
 }
 
@@ -197,6 +199,20 @@ impl Config {
             Err(_) => DEFAULT_MAX_ZIP_SIZE_BYTES,
         };
 
+        let max_upload_size_bytes = match std::env::var("MAX_UPLOAD_SIZE_BYTES") {
+            Ok(v) => v.parse::<u64>().map_err(|e| {
+                DomainError::ValidationError(format!("Invalid MAX_UPLOAD_SIZE_BYTES '{v}': {e}"))
+            })?,
+            Err(_) => 1_073_741_824, // 1 GiB
+        };
+
+        let max_text_size_bytes = match std::env::var("MAX_TEXT_SIZE_BYTES") {
+            Ok(v) => v.parse::<u64>().map_err(|e| {
+                DomainError::ValidationError(format!("Invalid MAX_TEXT_SIZE_BYTES '{v}': {e}"))
+            })?,
+            Err(_) => 1_048_576, // 1 MiB
+        };
+
         let search_index_refresh_secs = match std::env::var("SEARCH_INDEX_REFRESH_SECS") {
             Ok(v) => v.parse::<u64>().map_err(|e| {
                 DomainError::ValidationError(format!(
@@ -217,8 +233,30 @@ impl Config {
             base_path,
             allowed_origins,
             max_zip_size_bytes,
+            max_upload_size_bytes,
+            max_text_size_bytes,
             search_index_refresh_secs,
         })
+    }
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            bind_addr: "127.0.0.1:8080".parse().unwrap(),
+            data_dirs: vec![],
+            state_dir: PathBuf::from("./state"),
+            admin_username: "admin".to_string(),
+            admin_password: "admin".to_string(),
+            jwt_secret: "secret-at-least-32-bytes-long-abc-xyz-123!".to_string(),
+            public_base_url: "http://localhost:8080".to_string(),
+            base_path: "".to_string(),
+            allowed_origins: vec![],
+            max_zip_size_bytes: DEFAULT_MAX_ZIP_SIZE_BYTES,
+            max_upload_size_bytes: 1_073_741_824,
+            max_text_size_bytes: 1_048_576,
+            search_index_refresh_secs: DEFAULT_SEARCH_INDEX_REFRESH_SECS,
+        }
     }
 }
 

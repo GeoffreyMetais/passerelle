@@ -1,4 +1,4 @@
-use crate::domain::entities::ShareLink;
+use crate::domain::entities::{EncryptionMode, ShareKind, ShareLink};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -9,6 +9,33 @@ pub const UNLOCK_COOKIE_TTL_SECONDS: i64 = 3600;
 #[serde(rename_all = "camelCase")]
 pub struct CreateShareCommand {
     pub relative_path: String,
+    pub custom_slug: Option<String>,
+    pub password: Option<String>,
+    pub expires_in_seconds: Option<i64>,
+    pub max_downloads: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateTextShareCommand {
+    pub content: String,
+    pub title: Option<String>,
+    #[serde(default)]
+    pub is_markdown: bool,
+    #[serde(default)]
+    pub is_encrypted: bool,
+    pub encryption_mode: Option<EncryptionMode>,
+    pub encryption_iv: Option<String>,
+    pub encryption_salt: Option<String>,
+    pub custom_slug: Option<String>,
+    pub password: Option<String>,
+    pub expires_in_seconds: Option<i64>,
+    pub max_downloads: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateUploadedFileShareCommand {
     pub custom_slug: Option<String>,
     pub password: Option<String>,
     pub expires_in_seconds: Option<i64>,
@@ -40,6 +67,14 @@ pub struct ShareDto {
     pub target_name: String,
     pub relative_path: String,
     pub is_directory: bool,
+    pub kind: ShareKind,
+    pub file_size_bytes: Option<u64>,
+    pub mime_type: Option<String>,
+    pub is_markdown: bool,
+    pub is_encrypted: bool,
+    pub encryption_mode: Option<EncryptionMode>,
+    pub encryption_iv: Option<String>,
+    pub encryption_salt: Option<String>,
     pub has_password: bool,
     pub expires_at: Option<DateTime<Utc>>,
     pub max_downloads: Option<u64>,

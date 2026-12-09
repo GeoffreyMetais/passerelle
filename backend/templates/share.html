@@ -364,6 +364,264 @@
             <button class="btn" type="submit">Déverrouiller</button>
           </form>
 
+        {% when PublicViewState::ReadyText with { slug, target_name, size_label, expires_label, is_markdown, is_encrypted, encryption_mode_str, is_burn_after_reading } %}
+          <div class="file-header">
+            <div class="file-badge" aria-hidden="true">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1-2.5-2.5Z"/>
+                <path d="M6 6h10"/>
+                <path d="M6 10h10"/>
+                <path d="M6 14h6"/>
+              </svg>
+            </div>
+            <div class="file-title-wrap">
+              <div class="status-row">
+                <span class="pill pill-ready"><span class="dot"></span>Disponible</span>
+                {% if is_markdown %}
+                  <span class="pill pill-neutral">Markdown</span>
+                {% else %}
+                  <span class="pill pill-neutral">Texte</span>
+                {% endif %}
+                {% if is_encrypted %}
+                  <span class="pill pill-locked">Chiffré E2EE</span>
+                {% endif %}
+                {% if is_burn_after_reading %}
+                  <span class="pill pill-neutral">Lecture unique</span>
+                {% endif %}
+              </div>
+              <h1>{{ target_name }}</h1>
+            </div>
+          </div>
+
+          <div class="meta-grid">
+            <div class="meta-item">
+              <span class="meta-label">Taille</span>
+              <span class="meta-value">{{ size_label }}</span>
+            </div>
+            <div class="meta-item">
+              <span class="meta-label">Format</span>
+              <span class="meta-value">{% if is_markdown %}Markdown{% else %}Texte brut{% endif %}</span>
+            </div>
+            {% if let Some(exp) = expires_label %}
+              <div class="meta-item">
+                <span class="meta-label">Échéance</span>
+                <span class="meta-value">{{ exp }}</span>
+              </div>
+            {% endif %}
+          </div>
+
+          <div id="textErrorBanner" class="error-banner" style="display: none;"></div>
+
+          <div id="revealContainer" {% if is_burn_after_reading %}style=""{% else %}{% if encryption_mode_str == "passphrase" %}style=""{% else %}style="display: none;"{% endif %}{% endif %}>
+            {% if encryption_mode_str == "passphrase" %}
+              <div class="field-wrap">
+                <input id="passphraseInput" class="field" type="password" placeholder="Phrase secrète de déchiffrement" required>
+              </div>
+            {% endif %}
+            <button id="revealBtn" class="btn" type="button">
+              <span>Révéler le contenu</span>
+            </button>
+          </div>
+
+          <div id="textDisplayContainer" style="display: none; margin-top: 20px;">
+            <div id="textContentBox" style="background: var(--md-sys-color-surface-container-low); border: 1px solid var(--md-sys-color-outline-variant); border-radius: 12px; padding: 16px; max-height: 400px; overflow-y: auto; word-break: break-word; font-size: 0.95rem; line-height: 1.6;"></div>
+            <div style="display: flex; gap: 10px; margin-top: 14px;">
+              <button id="copyBtn" class="btn" type="button" style="flex: 1; background: var(--md-sys-color-surface-container); color: var(--md-sys-color-on-surface);">Copier</button>
+              <a id="downloadTxtBtn" class="btn" href="{{ public_path_prefix }}/d/{{ slug }}" style="flex: 1; text-decoration: none;">Télécharger (.txt)</a>
+            </div>
+          </div>
+
+          <script>
+            const slug = "{{ slug }}";
+            const prefix = "{{ public_path_prefix }}";
+            const isEncrypted = {% if is_encrypted %}true{% else %}false{% endif %};
+            const encryptionMode = "{{ encryption_mode_str }}";
+            const isMarkdown = {% if is_markdown %}true{% else %}false{% endif %};
+            const needsRevealButton = {% if is_burn_after_reading %}true{% else %}false{% endif %} || encryptionMode === "passphrase";
+
+            let rawPlainText = "";
+
+            function showError(msg) {
+              const b = document.getElementById("textErrorBanner");
+              b.textContent = msg;
+              b.style.display = "block";
+            }
+
+            function hideError() {
+              document.getElementById("textErrorBanner").style.display = "none";
+            }
+
+            function escapeHtml(str) {
+              return str
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#039;');
+            }
+
+            function renderMarkdown(rawText) {
+              let escaped = escapeHtml(rawText);
+              escaped = escaped.replace(/```([\s\S]*?)```/g, '<pre><code>$1</code></pre>');
+              escaped = escaped.replace(/`([^`]+)`/g, '<code>$1</code>');
+              escaped = escaped.replace(/^### (.*$)/gm, '<h3>$1</h3>');
+              escaped = escaped.replace(/^## (.*$)/gm, '<h2>$1</h2>');
+              escaped = escaped.replace(/^# (.*$)/gm, '<h1>$1</h1>');
+              escaped = escaped.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
+              escaped = escaped.replace(/\*(.*?)\*/g, '<em>$1</em>');
+              escaped = escaped.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+              escaped = escaped.replace(/^\s*[-*]\s+(.*)$/gm, '<li>$1</li>');
+              escaped = escaped.replace(/(<li>[\s\S]*?<\/li>)+/g, '<ul>$&</ul>');
+              escaped = escaped.replace(/\n\n/g, '<br><br>');
+              escaped = escaped.replace(/\n/g, '<br>');
+              return escaped;
+            }
+
+            function base64UrlToUint8Array(b64url) {
+              if (!b64url) return new Uint8Array(0);
+              let base64 = b64url.replace(/-/g, '+').replace(/_/g, '/');
+              while (base64.length % 4 !== 0) {
+                base64 += '=';
+              }
+              const bin = atob(base64);
+              const len = bin.length;
+              const bytes = new Uint8Array(len);
+              for (let i = 0; i < len; i++) {
+                bytes[i] = bin.charCodeAt(i);
+              }
+              return bytes;
+            }
+
+            async function deriveKeyFromPassphrase(passphrase, saltBytes) {
+              const enc = new TextEncoder();
+              const keyMaterial = await window.crypto.subtle.importKey(
+                "raw",
+                enc.encode(passphrase),
+                { name: "PBKDF2" },
+                false,
+                ["deriveKey"]
+              );
+              return await window.crypto.subtle.deriveKey(
+                {
+                  name: "PBKDF2",
+                  salt: saltBytes,
+                  iterations: 100000,
+                  hash: "SHA-256"
+                },
+                keyMaterial,
+                { name: "AES-GCM", length: 256 },
+                false,
+                ["decrypt"]
+              );
+            }
+
+            async function performReveal() {
+              hideError();
+              try {
+                let passwordVal = null;
+                const passInput = document.getElementById("passphraseInput");
+                if (passInput) {
+                  passwordVal = passInput.value;
+                  if (!passwordVal) {
+                    showError("Veuillez entrer la phrase secrète.");
+                    return;
+                  }
+                }
+
+                const headers = { 'Content-Type': 'application/json' };
+                const res = await fetch(prefix + "/" + slug + "/reveal", {
+                  method: "POST",
+                  credentials: "same-origin",
+                  headers: headers
+                });
+
+                if (!res.ok) {
+                  if (res.status === 410) {
+                    throw new Error("Ce lien a atteint son quota ou a expiré.");
+                  } else if (res.status === 401) {
+                    throw new Error("Mot de passe ou phrase secrète incorrect.");
+                  } else {
+                    throw new Error("Erreur lors de la récupération du contenu (" + res.status + ").");
+                  }
+                }
+
+                const data = await res.json();
+                let textResult = data.content;
+
+                if (data.isEncrypted) {
+                  const ivBytes = base64UrlToUint8Array(data.encryptionIv);
+                  const cipherBytes = base64UrlToUint8Array(data.content);
+                  let decryptedBuffer;
+
+                  if (data.encryptionMode === "fragmentKey") {
+                    const hash = window.location.hash;
+                    const match = hash.match(/(?:^|#|&)key=([A-Za-z0-9_-]+)/);
+                    if (!match) {
+                      throw new Error("Clé de chiffrement manquante dans l'URL (#key=...).");
+                    }
+                    const keyBytes = base64UrlToUint8Array(match[1]);
+                    const cryptoKey = await window.crypto.subtle.importKey(
+                      "raw",
+                      keyBytes,
+                      { name: "AES-GCM" },
+                      false,
+                      ["decrypt"]
+                    );
+                    decryptedBuffer = await window.crypto.subtle.decrypt(
+                      { name: "AES-GCM", iv: ivBytes },
+                      cryptoKey,
+                      cipherBytes
+                    );
+                  } else if (data.encryptionMode === "passphrase") {
+                    const saltBytes = base64UrlToUint8Array(data.encryptionSalt);
+                    const cryptoKey = await deriveKeyFromPassphrase(passwordVal, saltBytes);
+                    decryptedBuffer = await window.crypto.subtle.decrypt(
+                      { name: "AES-GCM", iv: ivBytes },
+                      cryptoKey,
+                      cipherBytes
+                    );
+                  } else {
+                    decryptedBuffer = cipherBytes;
+                  }
+                  const dec = new TextDecoder();
+                  textResult = dec.decode(decryptedBuffer);
+                }
+
+                rawPlainText = textResult;
+                const box = document.getElementById("textContentBox");
+                if (isMarkdown) {
+                  box.innerHTML = renderMarkdown(textResult);
+                } else {
+                  box.innerHTML = "<pre style='margin:0; white-space:pre-wrap; font-family:inherit;'><code>" + escapeHtml(textResult) + "</code></pre>";
+                }
+
+                document.getElementById("revealContainer").style.display = "none";
+                document.getElementById("textDisplayContainer").style.display = "block";
+              } catch (err) {
+                showError(err.message || "Échec du déchiffrement ou de la récupération.");
+              }
+            }
+
+            document.getElementById("revealBtn").addEventListener("click", performReveal);
+
+            document.getElementById("copyBtn").addEventListener("click", () => {
+              navigator.clipboard.writeText(rawPlainText).then(() => {
+                const btn = document.getElementById("copyBtn");
+                const old = btn.textContent;
+                btn.textContent = "Copié !";
+                setTimeout(() => btn.textContent = old, 2000);
+              }).catch(() => {
+                alert("Impossible de copier dans le presse-papier.");
+              });
+            });
+
+            if (!needsRevealButton) {
+              document.addEventListener("DOMContentLoaded", () => {
+                performReveal();
+              });
+            }
+          </script>
+
         {% when PublicViewState::Ready with { slug, target_name, is_directory, size_label, expires_label } %}
           <div class="file-header">
             <div class="file-badge" aria-hidden="true">

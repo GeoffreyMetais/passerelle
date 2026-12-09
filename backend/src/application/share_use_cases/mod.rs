@@ -10,7 +10,9 @@ mod tests;
 pub use commands::*;
 
 use crate::domain::entities::ShareLink;
-use crate::domain::ports::{FileSystemPort, PasswordHasher, ShareRepository, TokenService};
+use crate::domain::ports::{
+    FileSystemPort, PasswordHasher, ShareRepository, TokenService, UploadStoragePort,
+};
 use chrono::{DateTime, Utc};
 use std::sync::Arc;
 
@@ -18,28 +20,38 @@ use std::sync::Arc;
 pub struct ShareUseCases {
     pub(crate) shares: Arc<dyn ShareRepository>,
     pub(crate) fs: Arc<dyn FileSystemPort>,
+    pub(crate) upload_storage: Arc<dyn UploadStoragePort>,
     pub(crate) hasher: Arc<dyn PasswordHasher>,
     pub(crate) token_service: Arc<dyn TokenService>,
     pub(crate) public_base_url: String,
     pub(crate) max_zip_size_bytes: u64,
+    pub(crate) max_upload_size_bytes: u64,
+    pub(crate) max_text_size_bytes: u64,
 }
 
 impl ShareUseCases {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         shares: Arc<dyn ShareRepository>,
         fs: Arc<dyn FileSystemPort>,
+        upload_storage: Arc<dyn UploadStoragePort>,
         hasher: Arc<dyn PasswordHasher>,
         token_service: Arc<dyn TokenService>,
         public_base_url: String,
         max_zip_size_bytes: u64,
+        max_upload_size_bytes: u64,
+        max_text_size_bytes: u64,
     ) -> Self {
         Self {
             shares,
             fs,
+            upload_storage,
             hasher,
             token_service,
             public_base_url: public_base_url.trim_end_matches('/').to_string(),
             max_zip_size_bytes,
+            max_upload_size_bytes,
+            max_text_size_bytes,
         }
     }
 
@@ -52,6 +64,14 @@ impl ShareUseCases {
             target_name: share.target_name.clone(),
             relative_path: share.relative_path.as_str().to_string(),
             is_directory: share.is_directory,
+            kind: share.kind,
+            file_size_bytes: share.file_size_bytes,
+            mime_type: share.mime_type.clone(),
+            is_markdown: share.is_markdown,
+            is_encrypted: share.is_encrypted,
+            encryption_mode: share.encryption_mode,
+            encryption_iv: share.encryption_iv.clone(),
+            encryption_salt: share.encryption_salt.clone(),
             has_password: share.has_password(),
             expires_at: share.expires_at,
             max_downloads: share.max_downloads,
