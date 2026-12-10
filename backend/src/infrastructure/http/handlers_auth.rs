@@ -132,3 +132,14 @@ pub async fn revoke_session(
     state.auth.revoke_session(actor.user_id, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+pub async fn revoke_other_sessions(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+) -> Result<StatusCode, ApiError> {
+    state
+        .auth
+        .revoke_other_sessions(actor.user_id, actor.session_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}

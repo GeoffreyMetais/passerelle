@@ -16,6 +16,7 @@ data class SettingsUiState(
     val sessions: List<UserSessionInfo> = emptyList(),
     val isLoadingSessions: Boolean = false,
     val revokingSessionIds: Set<String> = emptySet(),
+    val isRevokingOtherSessions: Boolean = false,
     val isChangePasswordOpen: Boolean = false,
     val isChangingPassword: Boolean = false,
     val rootFolders: List<RootFolder> = emptyList(),
@@ -50,6 +51,7 @@ sealed interface SettingsUiEvent {
     data object RootDeleted : SettingsUiEvent
     data object PasswordChanged : SettingsUiEvent
     data object SessionRevoked : SettingsUiEvent
+    data object OtherSessionsRevoked : SettingsUiEvent
     data object UserCreated : SettingsUiEvent
     data object UserUpdated : SettingsUiEvent
     data object UserDeleted : SettingsUiEvent

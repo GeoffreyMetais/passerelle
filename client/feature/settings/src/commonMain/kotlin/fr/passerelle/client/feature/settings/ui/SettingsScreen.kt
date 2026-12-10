@@ -123,6 +123,7 @@ import fr.passerelle.client.core.designsystem.resources.settings_invite_created_
 import fr.passerelle.client.core.designsystem.resources.settings_invite_revoked
 import fr.passerelle.client.core.designsystem.resources.settings_password_changed
 import fr.passerelle.client.core.designsystem.resources.settings_session_revoked
+import fr.passerelle.client.core.designsystem.resources.settings_sessions_others_revoked
 import fr.passerelle.client.core.designsystem.resources.settings_user_created
 import fr.passerelle.client.core.designsystem.resources.settings_user_deleted
 import fr.passerelle.client.core.designsystem.resources.settings_user_password_reset
@@ -150,6 +151,9 @@ fun SettingsRoute(
     val rootDeletedMsg = stringResource(Res.string.snackbar_root_deleted)
     val passwordChangedMsg = stringResource(Res.string.settings_password_changed)
     val sessionRevokedMsg = stringResource(Res.string.settings_session_revoked)
+    val otherSessionsRevokedMsg = stringResource(
+        fr.passerelle.client.core.designsystem.resources.Res.string.settings_sessions_others_revoked,
+    )
     val userCreatedMsg = stringResource(Res.string.settings_user_created)
     val userUpdatedMsg = stringResource(Res.string.settings_user_updated)
     val userDeletedMsg = stringResource(Res.string.settings_user_deleted)
@@ -166,6 +170,7 @@ fun SettingsRoute(
                 SettingsUiEvent.RootDeleted -> rootDeletedMsg
                 SettingsUiEvent.PasswordChanged -> passwordChangedMsg
                 SettingsUiEvent.SessionRevoked -> sessionRevokedMsg
+                SettingsUiEvent.OtherSessionsRevoked -> otherSessionsRevokedMsg
                 SettingsUiEvent.UserCreated -> userCreatedMsg
                 SettingsUiEvent.UserUpdated -> userUpdatedMsg
                 SettingsUiEvent.UserDeleted -> userDeletedMsg
@@ -186,6 +191,7 @@ fun SettingsRoute(
         onDismissChangePassword = viewModel::dismissChangePassword,
         onSubmitChangePassword = viewModel::submitChangePassword,
         onRevokeSession = viewModel::revokeSession,
+        onRevokeOtherSessions = viewModel::revokeOtherSessions,
         onOpenCreateUser = viewModel::openCreateUser,
         onDismissCreateUser = viewModel::dismissCreateUser,
         onSubmitCreateUser = viewModel::submitCreateUser,
@@ -230,6 +236,7 @@ fun SettingsScreenContent(
     onDismissChangePassword: () -> Unit,
     onSubmitChangePassword: (String, String, String) -> Unit,
     onRevokeSession: (String) -> Unit,
+    onRevokeOtherSessions: () -> Unit,
     onOpenCreateUser: () -> Unit,
     onDismissCreateUser: () -> Unit,
     onSubmitCreateUser: (String, String, fr.passerelle.client.core.domain.model.UserRole, List<fr.passerelle.client.core.domain.model.UserRootPermission>) -> Unit,
@@ -454,7 +461,9 @@ fun SettingsScreenContent(
                     sessions = uiState.sessions,
                     isLoading = uiState.isLoadingSessions,
                     revokingIds = uiState.revokingSessionIds,
+                    isRevokingOtherSessions = uiState.isRevokingOtherSessions,
                     onRevokeSession = onRevokeSession,
+                    onRevokeOtherSessions = onRevokeOtherSessions,
                 )
 
                 if (uiState.isAdmin) {

@@ -30,7 +30,10 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
             "/api/v1/auth/password",
             post(handlers_auth::change_password),
         )
-        .route("/api/v1/auth/sessions", get(handlers_auth::list_sessions))
+        .route(
+            "/api/v1/auth/sessions",
+            get(handlers_auth::list_sessions).delete(handlers_auth::revoke_other_sessions),
+        )
         .route(
             "/api/v1/auth/sessions/{id}",
             delete(handlers_auth::revoke_session),

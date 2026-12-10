@@ -100,6 +100,13 @@ class RevokeSessionUseCase(
         authRepository.revokeSession(sessionId)
 }
 
+class RevokeOtherSessionsUseCase(
+    private val authRepository: AuthRepository,
+) {
+    suspend operator fun invoke(): Resource<Unit> =
+        authRepository.revokeOtherSessions()
+}
+
 class PreviewInviteUseCase(
     private val authRepository: AuthRepository,
 ) {

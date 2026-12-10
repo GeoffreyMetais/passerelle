@@ -249,6 +249,8 @@
     <string name="settings_session_current">Cet appareil</string>
     <string name="settings_session_revoke">Révoquer</string>
     <string name="settings_session_revoked">Session révoquée.</string>
+    <string name="settings_sessions_revoke_others">Déconnecter les autres appareils</string>
+    <string name="settings_sessions_others_revoked">Autres appareils déconnectés.</string>
 
     <!-- Multi-user Settings: Admin Users & Invites -->
     <string name="settings_users_section">Utilisateurs</string>

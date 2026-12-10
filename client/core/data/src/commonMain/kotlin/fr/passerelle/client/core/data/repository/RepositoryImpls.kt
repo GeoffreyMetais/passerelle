@@ -230,6 +230,14 @@ internal class AuthRepositoryImpl(
         }
     }
 
+    override suspend fun revokeOtherSessions(): Resource<Unit> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.delete("$baseUrl/api/v1/auth/sessions")
+            Unit
+        }
+    }
+
     override suspend fun previewInvite(
         serverUrl: String,
         token: String,

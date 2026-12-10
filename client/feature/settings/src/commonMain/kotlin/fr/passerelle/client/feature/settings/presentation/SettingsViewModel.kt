@@ -54,6 +54,7 @@ class SettingsViewModel(
     private val changePasswordUseCase: ChangePasswordUseCase,
     private val getSessionsUseCase: GetSessionsUseCase,
     private val revokeSessionUseCase: RevokeSessionUseCase,
+    private val revokeOtherSessionsUseCase: fr.passerelle.client.core.domain.usecase.RevokeOtherSessionsUseCase,
     private val observeUsersUseCase: ObserveUsersUseCase,
     private val getUsersUseCase: GetUsersUseCase,
     private val createUserUseCase: CreateUserUseCase,
@@ -200,6 +201,27 @@ class SettingsViewModel(
                 }
                 .onError { err ->
                     _uiState.update { it.copy(revokingSessionIds = it.revokingSessionIds - sessionId) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun revokeOtherSessions() {
+        if (_uiState.value.isRevokingOtherSessions) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isRevokingOtherSessions = true) }
+            revokeOtherSessionsUseCase()
+                .onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            isRevokingOtherSessions = false,
+                            sessions = it.sessions.filter { s -> s.isCurrent },
+                        )
+                    }
+                    _events.emit(SettingsUiEvent.OtherSessionsRevoked)
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isRevokingOtherSessions = false) }
                     _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
                 }
         }

@@ -99,6 +99,8 @@ class FakeAuthRepository : AuthRepository {
         currentPassword: String,
         newPassword: String,
     ): Resource<Unit> = Resource.Success(Unit)
+
+    override suspend fun revokeOtherSessions(): Resource<Unit> = Resource.Success(Unit)
 }
 
 class FakeFileRepository : FileRepository {

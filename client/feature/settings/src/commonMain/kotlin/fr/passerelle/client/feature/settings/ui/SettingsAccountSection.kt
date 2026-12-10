@@ -36,6 +36,7 @@ import fr.passerelle.client.core.designsystem.resources.settings_role_admin
 import fr.passerelle.client.core.designsystem.resources.settings_role_user
 import fr.passerelle.client.core.designsystem.resources.settings_session_current
 import fr.passerelle.client.core.designsystem.resources.settings_session_revoke
+import fr.passerelle.client.core.designsystem.resources.settings_sessions_revoke_others
 import fr.passerelle.client.core.designsystem.resources.settings_sessions_section
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.CurrentUser
@@ -101,9 +102,12 @@ internal fun SettingsSessionsCard(
     sessions: List<UserSessionInfo>,
     isLoading: Boolean,
     revokingIds: Set<String>,
+    isRevokingOtherSessions: Boolean,
     onRevokeSession: (String) -> Unit,
+    onRevokeOtherSessions: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val hasOtherSessions = sessions.any { !it.isCurrent }
     PasserelleSurfaceCard(modifier = modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
@@ -111,13 +115,31 @@ internal fun SettingsSessionsCard(
                 .padding(Spacing.md),
             verticalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
-            Text(
-                text = stringResource(Res.string.settings_sessions_section),
-                style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = stringResource(Res.string.settings_sessions_section),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                if (hasOtherSessions) {
+                    OutlinedButton(
+                        onClick = onRevokeOtherSessions,
+                        enabled = !isRevokingOtherSessions && !isLoading,
+                    ) {
+                        Text(
+                            text = stringResource(
+                                fr.passerelle.client.core.designsystem.resources.Res.string.settings_sessions_revoke_others,
+                            ),
+                        )
+                    }
+                }
+            }
 
-            if (isLoading) {
+            if (isLoading || isRevokingOtherSessions) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
@@ -159,7 +181,7 @@ internal fun SettingsSessionsCard(
                     if (!session.isCurrent) {
                         TextButton(
                             onClick = { onRevokeSession(session.id) },
-                            enabled = session.id !in revokingIds,
+                            enabled = session.id !in revokingIds && !isRevokingOtherSessions,
                         ) {
                             Text(text = stringResource(Res.string.settings_session_revoke))
                         }

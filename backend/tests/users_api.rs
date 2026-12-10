@@ -419,3 +419,90 @@ async fn sessions_list_revoke_and_password_change_and_reset() {
         .await;
     assert_eq!(status, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn revoke_other_sessions_signs_out_all_other_devices_but_keeps_current() {
+    let env = MultiUserTestEnv::new_empty().await;
+
+    let (status, admin_auth) = env
+        .json_req(
+            "POST",
+            "/api/v1/auth/setup",
+            None,
+            Some(json!({
+                "username": "admin",
+                "password": "AdminPassword123!",
+                "deviceName": "Desktop"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let token_desktop = admin_auth["accessToken"].as_str().unwrap().to_string();
+
+    let (status, login_mobile) = env
+        .json_req(
+            "POST",
+            "/api/v1/auth/login",
+            None,
+            Some(json!({
+                "username": "admin",
+                "password": "AdminPassword123!",
+                "deviceName": "Mobile"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let token_mobile = login_mobile["accessToken"].as_str().unwrap().to_string();
+
+    let (status, login_tablet) = env
+        .json_req(
+            "POST",
+            "/api/v1/auth/login",
+            None,
+            Some(json!({
+                "username": "admin",
+                "password": "AdminPassword123!",
+                "deviceName": "Tablet"
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let token_tablet = login_tablet["accessToken"].as_str().unwrap().to_string();
+
+    let (status, sessions_before) = env
+        .json_req("GET", "/api/v1/auth/sessions", Some(&token_desktop), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(sessions_before["sessions"].as_array().unwrap().len(), 3);
+
+    // Revoke all other devices from Desktop
+    let (status, _) = env
+        .json_req(
+            "DELETE",
+            "/api/v1/auth/sessions",
+            Some(&token_desktop),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Mobile and Tablet are immediately signed out
+    let (status, _) = env
+        .json_req("GET", "/api/v1/auth/me", Some(&token_mobile), None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (status, _) = env
+        .json_req("GET", "/api/v1/auth/me", Some(&token_tablet), None)
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Desktop remains signed in and is the only active session
+    let (status, sessions_after) = env
+        .json_req("GET", "/api/v1/auth/sessions", Some(&token_desktop), None)
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let remaining = sessions_after["sessions"].as_array().unwrap();
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(remaining[0]["isCurrent"], true);
+}

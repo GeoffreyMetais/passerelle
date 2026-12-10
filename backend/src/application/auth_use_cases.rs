@@ -419,6 +419,16 @@ impl AuthUseCases {
         self.session_repo.delete_by_id(target_session_id).await
     }
 
+    pub async fn revoke_other_sessions(
+        &self,
+        user_id: Uuid,
+        current_session_id: Uuid,
+    ) -> Result<(), DomainError> {
+        self.session_repo
+            .delete_by_user_except(user_id, current_session_id)
+            .await
+    }
+
     pub fn issue_download_ticket(&self, relative_path: &str) -> Result<(String, i64), DomainError> {
         let ticket = self
             .token_service

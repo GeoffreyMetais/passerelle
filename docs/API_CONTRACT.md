@@ -154,6 +154,10 @@ Lists active sessions (connected devices) for the current user.
 Revokes a specific session belonging to the current user.
 `204 No Content` response.
 
+### `DELETE /api/v1/auth/sessions` (Authenticated)
+Revokes all active sessions belonging to the current user except the current session.
+`204 No Content` response.
+
 ---
 
 ## 3b. User Invitations & User Management

@@ -249,6 +249,8 @@
     <string name="settings_session_current">This device</string>
     <string name="settings_session_revoke">Revoke</string>
     <string name="settings_session_revoked">Session revoked.</string>
+    <string name="settings_sessions_revoke_others">Sign out other devices</string>
+    <string name="settings_sessions_others_revoked">Other devices signed out.</string>
 
     <!-- Multi-user Settings: Admin Users & Invites -->
     <string name="settings_users_section">Users</string>

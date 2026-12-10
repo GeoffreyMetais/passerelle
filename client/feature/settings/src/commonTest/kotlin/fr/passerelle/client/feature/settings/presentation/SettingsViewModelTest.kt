@@ -143,6 +143,40 @@ private class FakeAuthRepositoryForSettingsVm : AuthRepository {
         deviceName: String,
     ): Resource<AuthSession> = error("Not used in SettingsViewModelTest")
 
+    var sessions = mutableListOf(
+        fr.passerelle.client.core.domain.model.UserSessionInfo(
+            id = "s-current",
+            deviceName = "Desktop",
+            createdAt = NOW,
+            expiresAt = NOW,
+            isCurrent = true,
+        ),
+        fr.passerelle.client.core.domain.model.UserSessionInfo(
+            id = "s-mobile",
+            deviceName = "Mobile",
+            createdAt = NOW,
+            expiresAt = NOW,
+            isCurrent = false,
+        ),
+        fr.passerelle.client.core.domain.model.UserSessionInfo(
+            id = "s-tablet",
+            deviceName = "Tablet",
+            createdAt = NOW,
+            expiresAt = NOW,
+            isCurrent = false,
+        ),
+    )
+    var revokeOtherSessionsCalled = false
+
+    override suspend fun getSessions(): Resource<List<fr.passerelle.client.core.domain.model.UserSessionInfo>> =
+        Resource.Success(sessions.toList())
+
+    override suspend fun revokeOtherSessions(): Resource<Unit> {
+        revokeOtherSessionsCalled = true
+        sessions.removeAll { !it.isCurrent }
+        return Resource.Success(Unit)
+    }
+
     override suspend fun logout(): Resource<Unit> {
         logoutCalled = true
         if (nextLogoutResult is Resource.Success) {
@@ -216,6 +250,7 @@ class SettingsViewModelTest {
             changePasswordUseCase = fr.passerelle.client.core.domain.usecase.ChangePasswordUseCase(authRepo),
             getSessionsUseCase = fr.passerelle.client.core.domain.usecase.GetSessionsUseCase(authRepo),
             revokeSessionUseCase = fr.passerelle.client.core.domain.usecase.RevokeSessionUseCase(authRepo),
+            revokeOtherSessionsUseCase = fr.passerelle.client.core.domain.usecase.RevokeOtherSessionsUseCase(authRepo),
             observeUsersUseCase = fr.passerelle.client.core.domain.usecase.ObserveUsersUseCase(userRepo),
             getUsersUseCase = fr.passerelle.client.core.domain.usecase.GetUsersUseCase(userRepo),
             createUserUseCase = fr.passerelle.client.core.domain.usecase.CreateUserUseCase(userRepo),
@@ -338,5 +373,19 @@ class SettingsViewModelTest {
         assertFalse(viewModel.uiState.value.isLogoutConfirmOpen)
         assertFalse(viewModel.uiState.value.isLoggingOut)
         assertFalse(authRepo.observeIsAuthenticated().value)
+    }
+
+    @Test
+    fun `revokeOtherSessions removes non-current sessions and emits event`() = runTest {
+        assertEquals(3, viewModel.uiState.value.sessions.size)
+
+        viewModel.events.test {
+            viewModel.revokeOtherSessions()
+            assertTrue(authRepo.revokeOtherSessionsCalled)
+            assertFalse(viewModel.uiState.value.isRevokingOtherSessions)
+            assertEquals(1, viewModel.uiState.value.sessions.size)
+            assertTrue(viewModel.uiState.value.sessions.single().isCurrent)
+            assertEquals(SettingsUiEvent.OtherSessionsRevoked, awaitItem())
+        }
     }
 }

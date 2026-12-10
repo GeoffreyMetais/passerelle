@@ -57,6 +57,9 @@ interface AuthRepository {
     suspend fun revokeSession(sessionId: String): Resource<Unit> =
         Resource.Error(AppError.UnexpectedError("Not implemented"))
 
+    suspend fun revokeOtherSessions(): Resource<Unit> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
+
     suspend fun previewInvite(
         serverUrl: String,
         token: String,

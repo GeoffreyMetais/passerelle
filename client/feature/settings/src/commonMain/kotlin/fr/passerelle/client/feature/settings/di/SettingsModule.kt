@@ -18,6 +18,7 @@ val settingsModule = module {
             changePasswordUseCase = get(),
             getSessionsUseCase = get(),
             revokeSessionUseCase = get(),
+            revokeOtherSessionsUseCase = get(),
             observeUsersUseCase = get(),
             getUsersUseCase = get(),
             createUserUseCase = get(),

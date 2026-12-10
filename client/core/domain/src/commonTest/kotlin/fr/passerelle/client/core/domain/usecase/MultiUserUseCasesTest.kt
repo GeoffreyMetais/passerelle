@@ -56,4 +56,11 @@ class MultiUserUseCasesTest {
         val ok = changePasswordUseCase("old-pass", "NewSecurePass123!")
         assertIs<Resource.Success<*>>(ok)
     }
+
+    @Test
+    fun `revoke other sessions delegates to repository`() = runTest {
+        val revokeOtherSessionsUseCase = RevokeOtherSessionsUseCase(authRepository)
+        val ok = revokeOtherSessionsUseCase()
+        assertIs<Resource.Success<*>>(ok)
+    }
 }
