@@ -36,9 +36,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -69,34 +71,43 @@ class SettingsViewModel(
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SettingsUiState())
-    val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
+    val uiState: StateFlow<SettingsUiState> = combine(
+        _uiState,
+        observeCurrentUserUseCase(),
+        observeRootFoldersUseCase(),
+        observeUsersUseCase(),
+        observeInvitesUseCase(),
+    ) { local, currentUser, roots, users, invites ->
+        local.copy(
+            currentUser = currentUser,
+            rootFolders = roots,
+            users = users,
+            invites = invites,
+        )
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.Eagerly,
+        initialValue = SettingsUiState(
+            currentUser = observeCurrentUserUseCase().value,
+            rootFolders = observeRootFoldersUseCase().value,
+            users = observeUsersUseCase().value,
+            invites = observeInvitesUseCase().value,
+        ),
+    )
 
     private val _events = MutableSharedFlow<SettingsUiEvent>(replay = 0, extraBufferCapacity = 16)
     val events: SharedFlow<SettingsUiEvent> = _events.asSharedFlow()
 
     private var refreshJob: Job? = null
+    private var refreshUsersJob: Job? = null
     private var loadedAdminData = false
 
     init {
         viewModelScope.launch {
-            observeRootFoldersUseCase().collect { roots ->
-                _uiState.update { it.copy(rootFolders = roots) }
-            }
-        }
-        viewModelScope.launch {
-            observeUsersUseCase().collect { users ->
-                _uiState.update { it.copy(users = users) }
-            }
-        }
-        viewModelScope.launch {
-            observeInvitesUseCase().collect { invites ->
-                _uiState.update { it.copy(invites = invites) }
-            }
-        }
-        viewModelScope.launch {
             observeCurrentUserUseCase().collect { user ->
-                _uiState.update { it.copy(currentUser = user) }
-                if (user?.role == UserRole.ADMIN && !loadedAdminData) {
+                if (user == null) {
+                    loadedAdminData = false
+                } else if (user.role == UserRole.ADMIN && !loadedAdminData) {
                     loadedAdminData = true
                     refreshRoots()
                     refreshUsersAndInvites()
@@ -111,7 +122,7 @@ class SettingsViewModel(
 
     fun refreshAll() {
         refreshSessions()
-        if (_uiState.value.isAdmin) {
+        if (uiState.value.isAdmin) {
             refreshRoots()
             refreshUsersAndInvites()
         }
@@ -145,7 +156,8 @@ class SettingsViewModel(
     }
 
     fun refreshUsersAndInvites() {
-        viewModelScope.launch {
+        refreshUsersJob?.cancel()
+        refreshUsersJob = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingUsers = true) }
             getUsersUseCase()
             getInvitesUseCase()

@@ -162,6 +162,10 @@ fun SettingsRoute(
     val inviteCopiedMsg = stringResource(Res.string.settings_invite_copied)
     val inviteTitle = stringResource(Res.string.settings_invite_created_title)
 
+    LaunchedEffect(Unit) {
+        viewModel.refreshAll()
+    }
+
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             val msg = when (event) {

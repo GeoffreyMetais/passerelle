@@ -403,9 +403,9 @@ internal fun EditUserDialog(
     onDismiss: () -> Unit,
     onSubmit: (role: UserRole, isActive: Boolean, perms: List<UserRootPermission>) -> Unit,
 ) {
-    var role by remember(user.id) { mutableStateOf(user.role) }
-    var isActive by remember(user.id) { mutableStateOf(user.isActive) }
-    val selectedRoots = remember(user.id) {
+    var role by remember(user) { mutableStateOf(user.role) }
+    var isActive by remember(user) { mutableStateOf(user.isActive) }
+    val selectedRoots = remember(user) {
         mutableStateMapOf<String, Boolean>().apply {
             user.rootPermissions.forEach { put(it.rootName, it.canWrite) }
         }
