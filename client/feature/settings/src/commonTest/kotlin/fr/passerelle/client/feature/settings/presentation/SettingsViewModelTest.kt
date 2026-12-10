@@ -459,4 +459,16 @@ class SettingsViewModelTest {
             "Expected getUsers() to be re-fetched after logout and re-login",
         )
     }
+
+    @Test
+    fun `silent refresh updates users and invites without toggling loading indicator`() = runTest {
+        val beforeUsers = userRepo.getUsersCalls
+        val beforeInvites = userRepo.getInvitesCalls
+
+        viewModel.refreshUsersAndInvites(silent = true)
+
+        assertFalse(viewModel.uiState.value.isLoadingUsers)
+        assertEquals(beforeUsers + 1, userRepo.getUsersCalls)
+        assertEquals(beforeInvites + 1, userRepo.getInvitesCalls)
+    }
 }

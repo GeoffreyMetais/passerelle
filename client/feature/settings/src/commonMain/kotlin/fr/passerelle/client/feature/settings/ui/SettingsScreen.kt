@@ -51,7 +51,11 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import fr.passerelle.client.core.designsystem.component.PasserelleIconBadge
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusPill
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
@@ -162,8 +166,22 @@ fun SettingsRoute(
     val inviteCopiedMsg = stringResource(Res.string.settings_invite_copied)
     val inviteTitle = stringResource(Res.string.settings_invite_created_title)
 
-    LaunchedEffect(Unit) {
-        viewModel.refreshAll()
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val hasPendingInvites = uiState.invites.isNotEmpty()
+    LaunchedEffect(lifecycleOwner, viewModel) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            viewModel.refreshAll()
+        }
+    }
+    LaunchedEffect(lifecycleOwner, viewModel, uiState.isAdmin, hasPendingInvites) {
+        if (!uiState.isAdmin) return@LaunchedEffect
+        val pollIntervalMs = if (hasPendingInvites) 5_000L else 15_000L
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            while (true) {
+                delay(pollIntervalMs)
+                viewModel.refreshUsersAndInvites(silent = true)
+            }
+        }
     }
 
     LaunchedEffect(viewModel) {

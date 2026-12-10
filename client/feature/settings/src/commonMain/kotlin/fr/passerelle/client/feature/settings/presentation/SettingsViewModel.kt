@@ -155,13 +155,17 @@ class SettingsViewModel(
         }
     }
 
-    fun refreshUsersAndInvites() {
+    fun refreshUsersAndInvites(silent: Boolean = false) {
         refreshUsersJob?.cancel()
         refreshUsersJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingUsers = true) }
+            if (!silent) {
+                _uiState.update { it.copy(isLoadingUsers = true) }
+            }
             getUsersUseCase()
             getInvitesUseCase()
-            _uiState.update { it.copy(isLoadingUsers = false) }
+            if (!silent) {
+                _uiState.update { it.copy(isLoadingUsers = false) }
+            }
         }
     }
 
