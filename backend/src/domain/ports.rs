@@ -1,6 +1,6 @@
 use crate::domain::entities::{
-    AccessTokenClaims, FileEntry, ShareLink, User, UserInvite, UserRole, UserRootPermission,
-    UserSession,
+    AccessTokenClaims, FileEntry, ShareLink, TotpConfig, User, UserInvite, UserRole,
+    UserRootPermission, UserSession,
 };
 use crate::domain::errors::DomainError;
 use crate::domain::value_objects::{EntryName, RelativeFilePath, Slug};
@@ -227,6 +227,69 @@ pub trait TokenService: Send + Sync {
         ttl_seconds: i64,
     ) -> Result<String, DomainError>;
     fn verify_download_ticket(&self, ticket: &str, expected_path: &str) -> bool;
+}
+
+/// RFC 6238 TOTP operations (HMAC-SHA1, 6 digits, 30 s step) and recovery codes.
+pub trait TotpService: Send + Sync {
+    /// Generates a new random base32-encoded shared secret (160 bits).
+    fn generate_secret(&self) -> String;
+    /// Computes the TOTP code for a given time-step counter.
+    fn totp_at_step(&self, secret_base32: &str, step: i64) -> Result<String, DomainError>;
+    /// Current time-step counter (30 s period).
+    fn current_step(&self, now: DateTime<Utc>) -> i64;
+    /// Verifies a user-provided code against the secret, accepting `window` steps on each side.
+    fn verify_totp(
+        &self,
+        secret_base32: &str,
+        code: &str,
+        step: i64,
+        window: i64,
+    ) -> Result<Option<i64>, DomainError>;
+    fn generate_recovery_codes(&self, count: usize) -> Vec<String>;
+    fn normalize_recovery_code(&self, code: &str) -> String;
+    fn hash_recovery_code(&self, normalized_code: &str) -> String;
+    /// Builds the `otpauth://` provisioning URI for authenticator apps.
+    fn otpauth_url(&self, issuer: &str, account_name: &str, secret_base32: &str) -> String;
+}
+
+#[async_trait]
+pub trait TotpRepository: Send + Sync {
+    async fn get(&self, user_id: Uuid) -> Result<Option<TotpConfig>, DomainError>;
+    /// Inserts or replaces the (pending) TOTP configuration of a user.
+    async fn upsert(&self, config: &TotpConfig) -> Result<(), DomainError>;
+    /// Marks the TOTP configuration as confirmed and records the accepted time-step.
+    async fn confirm(
+        &self,
+        user_id: Uuid,
+        accepted_step: i64,
+        now: DateTime<Utc>,
+    ) -> Result<(), DomainError>;
+    async fn set_last_used_step(
+        &self,
+        user_id: Uuid,
+        step: i64,
+        now: DateTime<Utc>,
+    ) -> Result<(), DomainError>;
+    async fn delete(&self, user_id: Uuid) -> Result<(), DomainError>;
+    /// Replaces all recovery codes of a user with freshly hashed ones.
+    async fn replace_recovery_codes(
+        &self,
+        user_id: Uuid,
+        code_hashes: &[String],
+        now: DateTime<Utc>,
+    ) -> Result<(), DomainError>;
+    /// Marks a recovery code as used; returns false when unknown or already used.
+    async fn consume_recovery_code(
+        &self,
+        user_id: Uuid,
+        code_hash: &str,
+        now: DateTime<Utc>,
+    ) -> Result<bool, DomainError>;
+    async fn count_unused_recovery_codes(
+        &self,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<u64, DomainError>;
 }
 
 #[async_trait]

@@ -81,6 +81,10 @@ import fr.passerelle.client.core.designsystem.resources.auth_invite_token_label
 import fr.passerelle.client.core.designsystem.resources.auth_invite_verify
 import fr.passerelle.client.core.designsystem.resources.auth_login_button
 import fr.passerelle.client.core.designsystem.resources.auth_password_label
+import fr.passerelle.client.core.designsystem.resources.auth_recovery_code_label
+import fr.passerelle.client.core.designsystem.resources.auth_totp_code_label
+import fr.passerelle.client.core.designsystem.resources.auth_use_recovery_code
+import fr.passerelle.client.core.designsystem.resources.auth_use_totp_code
 import fr.passerelle.client.core.designsystem.resources.auth_server_url_label
 import fr.passerelle.client.core.designsystem.resources.auth_server_url_placeholder
 import fr.passerelle.client.core.designsystem.resources.auth_setup_action
@@ -130,6 +134,8 @@ fun AuthRoute(
         onPasswordChanged = viewModel::onPasswordChanged,
         onConfirmPasswordChanged = viewModel::onConfirmPasswordChanged,
         onInviteTokenChanged = viewModel::onInviteTokenChanged,
+        onTotpCodeChanged = viewModel::onTotpCodeChanged,
+        onToggleUseRecoveryCode = viewModel::onToggleUseRecoveryCode,
         onTogglePasswordVisibility = viewModel::onTogglePasswordVisibility,
         onSwitchToInviteMode = viewModel::switchToInviteMode,
         onSwitchToLoginMode = viewModel::switchToLoginMode,
@@ -147,6 +153,8 @@ fun AuthScreenContent(
     onPasswordChanged: (String) -> Unit,
     onConfirmPasswordChanged: (String) -> Unit,
     onInviteTokenChanged: (String) -> Unit,
+    onTotpCodeChanged: (String) -> Unit,
+    onToggleUseRecoveryCode: () -> Unit,
     onTogglePasswordVisibility: () -> Unit,
     onSwitchToInviteMode: () -> Unit,
     onSwitchToLoginMode: () -> Unit,
@@ -426,6 +434,55 @@ fun AuthScreenContent(
                                 }
                                 .semantics { contentType = autofillSpec.passwordContentType },
                         )
+
+                        if (uiState.mode == AuthMode.LOGIN && uiState.requiresTotp) {
+                            OutlinedTextField(
+                                value = uiState.totpCode,
+                                onValueChange = onTotpCodeChanged,
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            if (uiState.useRecoveryCode) {
+                                                Res.string.auth_recovery_code_label
+                                            } else {
+                                                Res.string.auth_totp_code_label
+                                            }
+                                        )
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(imageVector = PasserelleIcons.LockOpen, contentDescription = null)
+                                },
+                                singleLine = true,
+                                readOnly = uiState.isLoading,
+                                shape = MaterialTheme.shapes.small,
+                                keyboardOptions = KeyboardOptions(
+                                    capitalization = KeyboardCapitalization.None,
+                                    autoCorrectEnabled = false,
+                                    keyboardType = if (uiState.useRecoveryCode) KeyboardType.Text else KeyboardType.NumberPassword,
+                                    imeAction = ImeAction.Done,
+                                ),
+                                keyboardActions = KeyboardActions(onDone = { submitForm() }),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            TextButton(
+                                onClick = onToggleUseRecoveryCode,
+                                enabled = !uiState.isLoading,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .pointerHoverIcon(PointerIcon.Hand),
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (uiState.useRecoveryCode) {
+                                            Res.string.auth_use_totp_code
+                                        } else {
+                                            Res.string.auth_use_recovery_code
+                                        }
+                                    )
+                                )
+                            }
+                        }
 
                         if (uiState.mode != AuthMode.LOGIN) {
                             OutlinedTextField(

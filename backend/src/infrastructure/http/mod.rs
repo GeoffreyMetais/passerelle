@@ -38,6 +38,23 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
             "/api/v1/auth/sessions/{id}",
             delete(handlers_auth::revoke_session),
         )
+        .route("/api/v1/auth/totp", get(handlers_auth::totp_status))
+        .route(
+            "/api/v1/auth/totp/setup",
+            post(handlers_auth::start_totp_setup),
+        )
+        .route(
+            "/api/v1/auth/totp/confirm",
+            post(handlers_auth::confirm_totp_setup),
+        )
+        .route(
+            "/api/v1/auth/totp/disable",
+            post(handlers_auth::disable_totp),
+        )
+        .route(
+            "/api/v1/auth/totp/recovery-codes",
+            post(handlers_auth::regenerate_recovery_codes),
+        )
         .route(
             "/api/v1/invites/{token}",
             get(handlers_users::preview_invite),

@@ -1,13 +1,14 @@
 use crate::application::auth_use_cases::AuthenticatedActor;
 use crate::domain::entities::{
     AccessScope, AccessTokenClaims, DirectoryListing, FileEntry, RootFolder, ShareLink, SortBy,
-    SortOrder, User, UserInvite, UserRole, UserSession,
+    SortOrder, TotpConfig, User, UserInvite, UserRole, UserSession,
 };
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
     DirectoryContents, FileMetadata, FileMutationPort, FileSystemPort, InviteRepository,
     PasswordHasher, RootRegistryPort, SessionRepository, SharePatch, ShareRepository,
-    ThumbnailPayload, ThumbnailPort, TokenService, UploadStoragePort, UserPatch, UserRepository,
+    ThumbnailPayload, ThumbnailPort, TokenService, TotpRepository, UploadStoragePort, UserPatch,
+    UserRepository,
 };
 use crate::domain::value_objects::{EntryName, RelativeFilePath, RootName, Slug};
 use async_trait::async_trait;
@@ -1083,5 +1084,116 @@ impl UploadStoragePort for FakeUploadStorage {
     async fn delete_upload(&self, share_id: Uuid) -> Result<(), DomainError> {
         let _ = share_id;
         Ok(())
+    }
+}
+
+#[derive(Default)]
+pub struct FakeTotpRepository {
+    pub configs: Mutex<HashMap<Uuid, TotpConfig>>,
+    pub recovery_codes: Mutex<HashMap<Uuid, Vec<(String, bool)>>>,
+}
+
+#[async_trait]
+impl TotpRepository for FakeTotpRepository {
+    async fn get(&self, user_id: Uuid) -> Result<Option<TotpConfig>, DomainError> {
+        Ok(self
+            .configs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&user_id)
+            .cloned())
+    }
+
+    async fn upsert(&self, config: &TotpConfig) -> Result<(), DomainError> {
+        self.configs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(config.user_id, config.clone());
+        Ok(())
+    }
+
+    async fn confirm(
+        &self,
+        user_id: Uuid,
+        accepted_step: i64,
+        now: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        let mut configs = self.configs.lock().unwrap_or_else(|e| e.into_inner());
+        match configs.get_mut(&user_id) {
+            Some(c) if c.confirmed_at.is_none() => {
+                c.confirmed_at = Some(now);
+                c.last_used_step = accepted_step;
+                c.updated_at = now;
+                Ok(())
+            }
+            _ => Err(DomainError::TotpNotEnabled),
+        }
+    }
+
+    async fn set_last_used_step(
+        &self,
+        user_id: Uuid,
+        step: i64,
+        now: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        let mut configs = self.configs.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(c) = configs.get_mut(&user_id) {
+            c.last_used_step = step;
+            c.updated_at = now;
+        }
+        Ok(())
+    }
+
+    async fn delete(&self, user_id: Uuid) -> Result<(), DomainError> {
+        self.configs
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&user_id);
+        self.recovery_codes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&user_id);
+        Ok(())
+    }
+
+    async fn replace_recovery_codes(
+        &self,
+        user_id: Uuid,
+        code_hashes: &[String],
+        _now: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        self.recovery_codes.lock().unwrap_or_else(|e| e.into_inner()).insert(
+            user_id,
+            code_hashes.iter().map(|h| (h.clone(), false)).collect(),
+        );
+        Ok(())
+    }
+
+    async fn consume_recovery_code(
+        &self,
+        user_id: Uuid,
+        code_hash: &str,
+        _now: DateTime<Utc>,
+    ) -> Result<bool, DomainError> {
+        let mut codes = self.recovery_codes.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(entries) = codes.get_mut(&user_id) {
+            if let Some(entry) = entries.iter_mut().find(|(h, used)| h == code_hash && !*used) {
+                entry.1 = true;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    async fn count_unused_recovery_codes(
+        &self,
+        user_id: Uuid,
+        _now: DateTime<Utc>,
+    ) -> Result<u64, DomainError> {
+        let codes = self.recovery_codes.lock().unwrap_or_else(|e| e.into_inner());
+        Ok(codes
+            .get(&user_id)
+            .map(|entries| entries.iter().filter(|(_, used)| !used).count() as u64)
+            .unwrap_or(0))
     }
 }

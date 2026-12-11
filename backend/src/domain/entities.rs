@@ -166,6 +166,35 @@ impl User {
     }
 }
 
+/// TOTP configuration of a user. `confirmed_at` is `None` while the setup is pending.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TotpConfig {
+    pub user_id: Uuid,
+    /// Base32-encoded shared secret.
+    pub secret: String,
+    pub confirmed_at: Option<DateTime<Utc>>,
+    /// Last TOTP time-step accepted at login, for replay protection.
+    pub last_used_step: i64,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl TotpConfig {
+    pub fn is_confirmed(&self) -> bool {
+        self.confirmed_at.is_some()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecoveryCode {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    /// Hex-encoded SHA-256 of the normalized recovery code.
+    pub code_hash: String,
+    pub used_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UserInvite {
     pub id: Uuid,

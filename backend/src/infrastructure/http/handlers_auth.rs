@@ -1,5 +1,6 @@
 use crate::application::auth_use_cases::{
-    AuthTokensResult, ChangePasswordCommand, CurrentUserDto, LoginCommand, SessionDto, SetupCommand,
+    AuthTokensResult, ChangePasswordCommand, CurrentUserDto, LoginCommand, RecoveryCodesDto,
+    SessionDto, SetupCommand, TotpConfirmCommand, TotpDisableCommand, TotpSetupDto, TotpStatusDto,
 };
 use crate::domain::errors::DomainError;
 use crate::infrastructure::http::error::ApiError;
@@ -105,6 +106,55 @@ pub async fn change_password(
         .change_password(actor.user_id, actor.session_id, payload)
         .await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn totp_status(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+) -> Result<Json<TotpStatusDto>, ApiError> {
+    let status = state.auth.totp_status(actor.user_id).await?;
+    Ok(Json(status))
+}
+
+pub async fn start_totp_setup(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+) -> Result<Json<TotpSetupDto>, ApiError> {
+    let setup = state
+        .auth
+        .start_totp_setup(actor.user_id, &actor.username)
+        .await?;
+    Ok(Json(setup))
+}
+
+pub async fn confirm_totp_setup(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Json(payload): Json<TotpConfirmCommand>,
+) -> Result<Json<RecoveryCodesDto>, ApiError> {
+    let codes = state.auth.confirm_totp_setup(actor.user_id, payload).await?;
+    Ok(Json(codes))
+}
+
+pub async fn disable_totp(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Json(payload): Json<TotpDisableCommand>,
+) -> Result<StatusCode, ApiError> {
+    state.auth.disable_totp(actor.user_id, payload).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn regenerate_recovery_codes(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Json(payload): Json<TotpDisableCommand>,
+) -> Result<Json<RecoveryCodesDto>, ApiError> {
+    let codes = state
+        .auth
+        .regenerate_recovery_codes(actor.user_id, payload)
+        .await?;
+    Ok(Json(codes))
 }
 
 #[derive(Debug, Serialize)]

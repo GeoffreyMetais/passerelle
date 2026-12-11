@@ -1,7 +1,10 @@
-use crate::domain::entities::{AccessScope, User, UserRole, UserRootPermission, UserSession};
+use crate::domain::entities::{
+    AccessScope, TotpConfig, User, UserRole, UserRootPermission, UserSession,
+};
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
-    PasswordHasher, SessionRepository, ShareRepository, TokenService, UserRepository,
+    PasswordHasher, SessionRepository, ShareRepository, TokenService, TotpRepository, TotpService,
+    UserRepository,
 };
 use crate::domain::value_objects::{Username, validate_password};
 use chrono::{DateTime, Duration, Utc};
@@ -12,6 +15,9 @@ use uuid::Uuid;
 pub const ACCESS_TOKEN_TTL_SECONDS: i64 = 900;
 pub const REFRESH_TOKEN_TTL_DAYS: i64 = 30;
 pub const DOWNLOAD_TICKET_TTL_SECONDS: i64 = 60;
+pub const RECOVERY_CODE_COUNT: usize = 10;
+const TOTP_VERIFY_WINDOW: i64 = 1;
+const TOTP_ISSUER: &str = "Passerelle";
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -19,6 +25,10 @@ pub struct LoginCommand {
     pub username: String,
     pub password: String,
     pub device_name: Option<String>,
+    #[serde(default)]
+    pub totp_code: Option<String>,
+    #[serde(default)]
+    pub recovery_code: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -34,6 +44,43 @@ pub struct SetupCommand {
 pub struct ChangePasswordCommand {
     pub current_password: String,
     pub new_password: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpConfirmCommand {
+    pub code: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpDisableCommand {
+    pub password: String,
+    #[serde(default)]
+    pub totp_code: Option<String>,
+    #[serde(default)]
+    pub recovery_code: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpStatusDto {
+    pub enabled: bool,
+    pub pending_setup: bool,
+    pub unused_recovery_codes: u64,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TotpSetupDto {
+    pub secret: String,
+    pub otpauth_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct RecoveryCodesDto {
+    pub recovery_codes: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -52,6 +99,7 @@ pub struct CurrentUserDto {
     pub role: UserRole,
     pub root_permissions: Vec<UserRootPermission>,
     pub created_at: DateTime<Utc>,
+    pub totp_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -101,6 +149,8 @@ pub struct AuthUseCases {
     share_repo: Arc<dyn ShareRepository>,
     hasher: Arc<dyn PasswordHasher>,
     token_service: Arc<dyn TokenService>,
+    totp_repo: Arc<dyn TotpRepository>,
+    totp_service: Arc<dyn TotpService>,
 }
 
 impl AuthUseCases {
@@ -111,6 +161,8 @@ impl AuthUseCases {
         share_repo: Arc<dyn ShareRepository>,
         hasher: Arc<dyn PasswordHasher>,
         token_service: Arc<dyn TokenService>,
+        totp_repo: Arc<dyn TotpRepository>,
+        totp_service: Arc<dyn TotpService>,
     ) -> Self {
         Self {
             public_base_url,
@@ -119,6 +171,8 @@ impl AuthUseCases {
             share_repo,
             hasher,
             token_service,
+            totp_repo,
+            totp_service,
         }
     }
 
@@ -202,7 +256,63 @@ impl AuthUseCases {
             return Err(DomainError::AccountDisabled);
         }
 
+        self.verify_second_factor(&user, cmd.totp_code.as_deref(), cmd.recovery_code.as_deref())
+            .await?;
+
         self.issue_session_for_user(&user, cmd.device_name).await
+    }
+
+    /// Verifies the second factor when TOTP is enabled for the user.
+    /// A valid TOTP code is single-use (anti-replay via the last accepted time-step);
+    /// a recovery code is consumed on success.
+    async fn verify_second_factor(
+        &self,
+        user: &User,
+        totp_code: Option<&str>,
+        recovery_code: Option<&str>,
+    ) -> Result<(), DomainError> {
+        let Some(config) = self.totp_repo.get(user.id).await? else {
+            return Ok(());
+        };
+        if !config.is_confirmed() {
+            return Ok(());
+        }
+
+        if let Some(code) = recovery_code.map(str::trim).filter(|c| !c.is_empty()) {
+            let hash = self
+                .totp_service
+                .hash_recovery_code(&self.totp_service.normalize_recovery_code(code));
+            if self
+                .totp_repo
+                .consume_recovery_code(user.id, &hash, Utc::now())
+                .await?
+            {
+                return Ok(());
+            }
+            return Err(DomainError::InvalidTotpCode);
+        }
+
+        let Some(code) = totp_code.map(str::trim).filter(|c| !c.is_empty()) else {
+            return Err(DomainError::TotpRequired);
+        };
+
+        let now = Utc::now();
+        let step = self.totp_service.current_step(now);
+        let accepted = self.totp_service.verify_totp(
+            &config.secret,
+            code,
+            step,
+            TOTP_VERIFY_WINDOW,
+        )?;
+        match accepted {
+            Some(accepted_step) if accepted_step > config.last_used_step => {
+                self.totp_repo
+                    .set_last_used_step(user.id, accepted_step, now)
+                    .await?;
+                Ok(())
+            }
+            _ => Err(DomainError::InvalidTotpCode),
+        }
     }
 
     pub async fn issue_session_for_user(
@@ -346,12 +456,167 @@ impl AuthUseCases {
             .find_by_id(user_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        let totp_enabled = self
+            .totp_repo
+            .get(user_id)
+            .await?
+            .is_some_and(|c| c.is_confirmed());
         Ok(CurrentUserDto {
             id: user.id,
             username: user.username.as_str().to_string(),
             role: user.role,
             root_permissions: user.root_permissions,
             created_at: user.created_at,
+            totp_enabled,
+        })
+    }
+
+    pub async fn totp_status(&self, user_id: Uuid) -> Result<TotpStatusDto, DomainError> {
+        let config = self.totp_repo.get(user_id).await?;
+        let unused = self
+            .totp_repo
+            .count_unused_recovery_codes(user_id, Utc::now())
+            .await?;
+        Ok(TotpStatusDto {
+            enabled: config.as_ref().is_some_and(TotpConfig::is_confirmed),
+            pending_setup: config.is_some_and(|c| !c.is_confirmed()),
+            unused_recovery_codes: unused,
+        })
+    }
+
+    /// Starts (or restarts) the TOTP setup: stores an unconfirmed secret and returns
+    /// the provisioning data for the authenticator app.
+    pub async fn start_totp_setup(
+        &self,
+        user_id: Uuid,
+        username: &str,
+    ) -> Result<TotpSetupDto, DomainError> {
+        let user = self
+            .user_repo
+            .find_by_id(user_id)
+            .await?
+            .ok_or(DomainError::NotFound)?;
+        let now = Utc::now();
+        let secret = self.totp_service.generate_secret();
+        let config = TotpConfig {
+            user_id: user.id,
+            secret: secret.clone(),
+            confirmed_at: None,
+            last_used_step: -1,
+            created_at: now,
+            updated_at: now,
+        };
+        self.totp_repo.upsert(&config).await?;
+        Ok(TotpSetupDto {
+            otpauth_url: self
+                .totp_service
+                .otpauth_url(TOTP_ISSUER, username, &secret),
+            secret,
+        })
+    }
+
+    /// Confirms a pending TOTP setup with a valid code, enables 2FA and issues recovery codes.
+    pub async fn confirm_totp_setup(
+        &self,
+        user_id: Uuid,
+        cmd: TotpConfirmCommand,
+    ) -> Result<RecoveryCodesDto, DomainError> {
+        let config = self
+            .totp_repo
+            .get(user_id)
+            .await?
+            .ok_or(DomainError::TotpNotEnabled)?;
+        if config.is_confirmed() {
+            return Err(DomainError::InvalidOperation(
+                "Two-factor authentication is already enabled.".to_string(),
+            ));
+        }
+        let now = Utc::now();
+        let step = self.totp_service.current_step(now);
+        let accepted = self
+            .totp_service
+            .verify_totp(&config.secret, &cmd.code, step, TOTP_VERIFY_WINDOW)?
+            .ok_or(DomainError::InvalidTotpCode)?;
+        self.totp_repo.confirm(user_id, accepted, now).await?;
+
+        let codes = self.totp_service.generate_recovery_codes(RECOVERY_CODE_COUNT);
+        let hashes: Vec<String> = codes
+            .iter()
+            .map(|c| self.totp_service.hash_recovery_code(&self.totp_service.normalize_recovery_code(c)))
+            .collect();
+        self.totp_repo.replace_recovery_codes(user_id, &hashes, now).await?;
+        Ok(RecoveryCodesDto {
+            recovery_codes: codes,
+        })
+    }
+
+    /// Disables TOTP after re-authenticating with the password and a valid second factor.
+    pub async fn disable_totp(
+        &self,
+        user_id: Uuid,
+        cmd: TotpDisableCommand,
+    ) -> Result<(), DomainError> {
+        let user = self
+            .user_repo
+            .find_by_id(user_id)
+            .await?
+            .ok_or(DomainError::NotFound)?;
+        let valid = self
+            .hasher
+            .verify_password(&cmd.password, &user.password_hash)?;
+        if !valid {
+            return Err(DomainError::InvalidPassword);
+        }
+        let config = self
+            .totp_repo
+            .get(user_id)
+            .await?
+            .ok_or(DomainError::TotpNotEnabled)?;
+        if !config.is_confirmed() {
+            return Err(DomainError::TotpNotEnabled);
+        }
+        self.verify_second_factor(&user, cmd.totp_code.as_deref(), cmd.recovery_code.as_deref())
+            .await?;
+        self.totp_repo.delete(user_id).await
+    }
+
+    /// Regenerates the recovery codes after re-authenticating with password + second factor.
+    pub async fn regenerate_recovery_codes(
+        &self,
+        user_id: Uuid,
+        cmd: TotpDisableCommand,
+    ) -> Result<RecoveryCodesDto, DomainError> {
+        let user = self
+            .user_repo
+            .find_by_id(user_id)
+            .await?
+            .ok_or(DomainError::NotFound)?;
+        let valid = self
+            .hasher
+            .verify_password(&cmd.password, &user.password_hash)?;
+        if !valid {
+            return Err(DomainError::InvalidPassword);
+        }
+        let config = self
+            .totp_repo
+            .get(user_id)
+            .await?
+            .ok_or(DomainError::TotpNotEnabled)?;
+        if !config.is_confirmed() {
+            return Err(DomainError::TotpNotEnabled);
+        }
+        self.verify_second_factor(&user, cmd.totp_code.as_deref(), cmd.recovery_code.as_deref())
+            .await?;
+
+        let now = Utc::now();
+        let codes = self.totp_service.generate_recovery_codes(RECOVERY_CODE_COUNT);
+        let hashes: Vec<String> = codes
+            .iter()
+            .map(|c| self.totp_service.hash_recovery_code(&self.totp_service.normalize_recovery_code(c)))
+            .collect();
+        self.totp_repo.replace_recovery_codes(user_id, &hashes, now).await?;
+        Ok(RecoveryCodesDto {
+            recovery_codes: codes,
         })
     }
 

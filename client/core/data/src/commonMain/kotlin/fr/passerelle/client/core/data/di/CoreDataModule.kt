@@ -70,6 +70,11 @@ val coreDataModule = module {
     factory { fr.passerelle.client.core.domain.usecase.RevokeOtherSessionsUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.PreviewInviteUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.AcceptInviteUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.GetTotpStatusUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.StartTotpSetupUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.ConfirmTotpSetupUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.DisableTotpUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.RegenerateRecoveryCodesUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.ObserveUsersUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.GetUsersUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.CreateUserUseCase(get()) }

@@ -29,6 +29,11 @@ val settingsModule = module {
             getInvitesUseCase = get(),
             createInviteUseCase = get(),
             deleteInviteUseCase = get(),
+            getTotpStatusUseCase = get(),
+            startTotpSetupUseCase = get(),
+            confirmTotpSetupUseCase = get(),
+            disableTotpUseCase = get(),
+            regenerateRecoveryCodesUseCase = get(),
             platformActions = get(),
         )
     }

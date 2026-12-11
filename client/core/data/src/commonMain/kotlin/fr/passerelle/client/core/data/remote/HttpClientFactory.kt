@@ -270,6 +270,9 @@ internal fun mapApiError(status: HttpStatusCode, dto: ApiErrorDto?): AppError {
             "SHARE_REVOKED" -> return AppError.ShareRevoked
             "QUOTA_EXCEEDED" -> return AppError.QuotaExceeded
             "INVALID_PASSWORD" -> return AppError.InvalidPassword
+            "TOTP_REQUIRED" -> return AppError.TotpRequired
+            "INVALID_TOTP_CODE" -> return AppError.InvalidTotpCode
+            "TOTP_NOT_ENABLED" -> return AppError.InvalidOperation(dto.message)
             "RATE_LIMITED" -> return AppError.RateLimited
             "INTERNAL_ERROR" -> return AppError.ServerError(status.value, dto.message)
         }

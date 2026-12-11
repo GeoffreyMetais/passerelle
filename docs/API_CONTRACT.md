@@ -76,9 +76,12 @@ Request:
 {
   "username": "admin",
   "password": "secret-password",
-  "deviceName": "PWA Web"
+  "deviceName": "PWA Web",
+  "totpCode": "123456",
+  "recoveryCode": "XXXXX-XXXXX"
 }
 ```
+`totpCode` and `recoveryCode` are optional. When the account has TOTP 2FA enabled, one of them is required: without it the API answers `401 Unauthorized` (`TOTP_REQUIRED`), with a wrong value `401 Unauthorized` (`INVALID_TOTP_CODE`). A TOTP code is single-use (anti-replay on the 30 s time-step); a recovery code is consumed on first use.
 `200 OK` response:
 ```json
 {
@@ -118,7 +121,8 @@ Request:
     { "rootName": "Photos", "canWrite": false },
     { "rootName": "Shared", "canWrite": true }
   ],
-  "createdAt": "2026-11-27T09:30:00Z"
+  "createdAt": "2026-11-27T09:30:00Z",
+  "totpEnabled": true
 }
 ```
 
@@ -132,6 +136,44 @@ Request:
 }
 ```
 `204 No Content` response. Returns `401 Unauthorized` (`INVALID_PASSWORD`) if `currentPassword` does not match.
+
+### `GET /api/v1/auth/totp` (Authenticated)
+`200 OK` response:
+```json
+{
+  "enabled": true,
+  "pendingSetup": false,
+  "unusedRecoveryCodes": 9
+}
+```
+
+### `POST /api/v1/auth/totp/setup` (Authenticated)
+Starts (or restarts) the TOTP setup: stores an unconfirmed secret and returns the provisioning data.
+`200 OK` response:
+```json
+{
+  "secret": "JBSWY3DPEHPK3PXP",
+  "otpauthUrl": "otpauth://totp/Passerelle:admin?secret=JBSWY3DPEHPK3PXP&issuer=Passerelle&algorithm=SHA1&digits=6&period=30"
+}
+```
+
+### `POST /api/v1/auth/totp/confirm` (Authenticated)
+Confirms a pending setup with a valid 6-digit code, enables 2FA and issues 10 single-use recovery codes.
+Request: `{ "code": "123456" }`
+`200 OK` response:
+```json
+{ "recoveryCodes": ["AAAAA-BBBBB", "CCCCC-DDDDD"] }
+```
+Returns `401 Unauthorized` (`INVALID_TOTP_CODE`) for a wrong code.
+
+### `POST /api/v1/auth/totp/disable` (Authenticated)
+Disables TOTP after re-authentication with the account password plus a valid TOTP or recovery code.
+Request: `{ "password": "secret-password", "totpCode": "123456" }` (or `"recoveryCode"` instead of `"totpCode"`).
+`204 No Content` response. Returns `400 Bad Request` (`TOTP_NOT_ENABLED`) when 2FA is not enabled.
+
+### `POST /api/v1/auth/totp/recovery-codes` (Authenticated)
+Regenerates the recovery codes (invalidating the previous ones) with the same re-authentication as `/totp/disable`.
+`200 OK` response: same structure as `/totp/confirm`.
 
 ### `GET /api/v1/auth/sessions` (Authenticated)
 Lists active sessions (connected devices) for the current user.

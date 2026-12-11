@@ -28,6 +28,8 @@ sealed class AppError {
     data object ShareRevoked : AppError()
     data object QuotaExceeded : AppError()
     data object InvalidPassword : AppError()
+    data object TotpRequired : AppError()
+    data object InvalidTotpCode : AppError()
     data object RateLimited : AppError()
     data object NetworkError : AppError()
     data object TimeoutError : AppError()

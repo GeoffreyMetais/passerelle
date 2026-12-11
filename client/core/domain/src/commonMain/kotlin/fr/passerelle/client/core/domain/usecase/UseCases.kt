@@ -26,6 +26,8 @@ class LoginUseCase(
         username: String,
         password: String,
         deviceName: String,
+        totpCode: String? = null,
+        recoveryCode: String? = null,
     ): Resource<AuthSession> {
         val normalizedUrl = normalizeServerUrl(serverUrl)
             ?: return Resource.Error(AppError.ValidationError("serverUrl", "Invalid URL scheme"))
@@ -41,6 +43,8 @@ class LoginUseCase(
             username = normalizedUser,
             password = password,
             deviceName = deviceName,
+            totpCode = totpCode?.trim()?.takeIf { it.isNotEmpty() },
+            recoveryCode = recoveryCode?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -502,3 +506,57 @@ class MoveFilesUseCase(
     }
 }
 
+
+class GetTotpStatusUseCase(
+    private val authRepository: AuthRepository,
+) {
+    suspend operator fun invoke(): Resource<fr.passerelle.client.core.domain.model.TotpStatus> =
+        authRepository.getTotpStatus()
+}
+
+class StartTotpSetupUseCase(
+    private val authRepository: AuthRepository,
+) {
+    suspend operator fun invoke(): Resource<fr.passerelle.client.core.domain.model.TotpSetup> =
+        authRepository.startTotpSetup()
+}
+
+class ConfirmTotpSetupUseCase(
+    private val authRepository: AuthRepository,
+) {
+    suspend operator fun invoke(code: String): Resource<List<String>> {
+        val normalized = code.trim().filter { it != '-' && !it.isWhitespace() }
+        if (normalized.length != 6 || normalized.any { !it.isDigit() }) {
+            return Resource.Error(AppError.ValidationError("totpCode", "Invalid TOTP code"))
+        }
+        return authRepository.confirmTotpSetup(normalized)
+    }
+}
+
+class DisableTotpUseCase(
+    private val authRepository: AuthRepository,
+) {
+    suspend operator fun invoke(
+        password: String,
+        totpCode: String? = null,
+        recoveryCode: String? = null,
+    ): Resource<Unit> = authRepository.disableTotp(
+        password = password,
+        totpCode = totpCode?.trim()?.takeIf { it.isNotEmpty() },
+        recoveryCode = recoveryCode?.trim()?.takeIf { it.isNotEmpty() },
+    )
+}
+
+class RegenerateRecoveryCodesUseCase(
+    private val authRepository: AuthRepository,
+) {
+    suspend operator fun invoke(
+        password: String,
+        totpCode: String? = null,
+        recoveryCode: String? = null,
+    ): Resource<List<String>> = authRepository.regenerateRecoveryCodes(
+        password = password,
+        totpCode = totpCode?.trim()?.takeIf { it.isNotEmpty() },
+        recoveryCode = recoveryCode?.trim()?.takeIf { it.isNotEmpty() },
+    )
+}

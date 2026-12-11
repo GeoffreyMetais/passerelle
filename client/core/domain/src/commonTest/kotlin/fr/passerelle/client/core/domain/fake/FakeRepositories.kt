@@ -41,6 +41,8 @@ class FakeAuthRepository : AuthRepository {
         val username: String,
         val password: String,
         val deviceName: String,
+        val totpCode: String? = null,
+        val recoveryCode: String? = null,
     )
 
     fun setAuthenticated(authenticated: Boolean) {
@@ -54,8 +56,10 @@ class FakeAuthRepository : AuthRepository {
         username: String,
         password: String,
         deviceName: String,
+        totpCode: String?,
+        recoveryCode: String?,
     ): Resource<AuthSession> {
-        lastLoginCall = LoginCall(serverUrl, username, password, deviceName)
+        lastLoginCall = LoginCall(serverUrl, username, password, deviceName, totpCode, recoveryCode)
         if (nextLoginResult is Resource.Success) {
             authState.value = true
         }

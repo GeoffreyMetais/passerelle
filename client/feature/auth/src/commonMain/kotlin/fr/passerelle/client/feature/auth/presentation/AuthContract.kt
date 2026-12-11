@@ -13,6 +13,8 @@ enum class AuthMode {
 
 internal fun AppError.toAuthUiError(): UiError = when (this) {
     AppError.InvalidCredentials -> UiError(ErrorMessageKey.INVALID_CREDENTIALS)
+    AppError.TotpRequired -> UiError(ErrorMessageKey.TOTP_REQUIRED)
+    AppError.InvalidTotpCode -> UiError(ErrorMessageKey.INVALID_TOTP_CODE)
     AppError.Unauthorized, AppError.TokenExpired -> UiError(ErrorMessageKey.UNAUTHORIZED)
     AppError.AccountDisabled -> UiError(ErrorMessageKey.ACCOUNT_DISABLED)
     AppError.UserAlreadyExists -> UiError(ErrorMessageKey.USER_ALREADY_EXISTS)
@@ -29,6 +31,7 @@ internal fun AppError.toAuthUiError(): UiError = when (this) {
         "username" -> UiError(ErrorMessageKey.INVALID_USERNAME)
         "password", "newPassword" -> UiError(ErrorMessageKey.PASSWORD_TOO_SHORT)
         "confirmPassword" -> UiError(ErrorMessageKey.PASSWORD_MISMATCH)
+        "totpCode" -> UiError(ErrorMessageKey.INVALID_TOTP_CODE)
         "token" -> UiError(ErrorMessageKey.INVALID_INVITE)
         else -> UiError(ErrorMessageKey.REQUIRED_FIELDS)
     }
@@ -44,6 +47,9 @@ data class AuthUiState(
     val confirmPassword: String = "",
     val inviteTokenInput: String = "",
     val invitePreview: InvitePreview? = null,
+    val totpCode: String = "",
+    val useRecoveryCode: Boolean = false,
+    val requiresTotp: Boolean = false,
     val isPasswordVisible: Boolean = false,
     val isLoading: Boolean = false,
     val isCheckingStatus: Boolean = false,

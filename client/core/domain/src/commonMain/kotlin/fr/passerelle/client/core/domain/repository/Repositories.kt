@@ -39,6 +39,8 @@ interface AuthRepository {
         username: String,
         password: String,
         deviceName: String,
+        totpCode: String? = null,
+        recoveryCode: String? = null,
     ): Resource<AuthSession>
 
     suspend fun logout(): Resource<Unit>
@@ -73,6 +75,27 @@ interface AuthRepository {
         password: String,
         deviceName: String,
     ): Resource<AuthSession> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun getTotpStatus(): Resource<fr.passerelle.client.core.domain.model.TotpStatus> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun startTotpSetup(): Resource<fr.passerelle.client.core.domain.model.TotpSetup> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun confirmTotpSetup(code: String): Resource<List<String>> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun disableTotp(
+        password: String,
+        totpCode: String? = null,
+        recoveryCode: String? = null,
+    ): Resource<Unit> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun regenerateRecoveryCodes(
+        password: String,
+        totpCode: String? = null,
+        recoveryCode: String? = null,
+    ): Resource<List<String>> = Resource.Error(AppError.UnexpectedError("Not implemented"))
 }
 
 interface UserManagementRepository {

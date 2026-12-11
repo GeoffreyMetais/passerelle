@@ -138,6 +138,7 @@ import fr.passerelle.client.core.designsystem.resources.snackbar_root_updated
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.RootFolder
 import fr.passerelle.client.feature.settings.presentation.SettingsUiEvent
+import fr.passerelle.client.feature.settings.presentation.TotpAction
 import fr.passerelle.client.feature.settings.presentation.SettingsUiState
 import fr.passerelle.client.feature.settings.presentation.SettingsViewModel
 import org.jetbrains.compose.resources.getString
@@ -210,6 +211,17 @@ fun SettingsRoute(
         snackbarHostState = snackbarHostState,
         onRefreshAll = viewModel::refreshAll,
         onOpenChangePassword = viewModel::openChangePassword,
+        onEnableTotp = viewModel::openTotpSetup,
+        onDisableTotp = { viewModel.openTotpAction(TotpAction.DISABLE) },
+        onRegenerateRecoveryCodes = { viewModel.openTotpAction(TotpAction.REGENERATE) },
+        onDismissTotpSetup = viewModel::dismissTotpSetup,
+        onTotpConfirmCodeChanged = viewModel::onTotpConfirmCodeChanged,
+        onSubmitTotpSetup = viewModel::submitTotpSetup,
+        onDismissTotpAction = viewModel::dismissTotpAction,
+        onTotpActionPasswordChanged = viewModel::onTotpActionPasswordChanged,
+        onTotpActionCodeChanged = viewModel::onTotpActionCodeChanged,
+        onSubmitTotpAction = viewModel::submitTotpAction,
+        onDismissRecoveryCodes = viewModel::dismissRecoveryCodes,
         onDismissChangePassword = viewModel::dismissChangePassword,
         onSubmitChangePassword = viewModel::submitChangePassword,
         onRevokeSession = viewModel::revokeSession,
@@ -255,6 +267,17 @@ fun SettingsScreenContent(
     snackbarHostState: SnackbarHostState,
     onRefreshAll: () -> Unit,
     onOpenChangePassword: () -> Unit,
+    onEnableTotp: () -> Unit,
+    onDisableTotp: () -> Unit,
+    onRegenerateRecoveryCodes: () -> Unit,
+    onDismissTotpSetup: () -> Unit,
+    onTotpConfirmCodeChanged: (String) -> Unit,
+    onSubmitTotpSetup: () -> Unit,
+    onDismissTotpAction: () -> Unit,
+    onTotpActionPasswordChanged: (String) -> Unit,
+    onTotpActionCodeChanged: (String) -> Unit,
+    onSubmitTotpAction: () -> Unit,
+    onDismissRecoveryCodes: () -> Unit,
     onDismissChangePassword: () -> Unit,
     onSubmitChangePassword: (String, String, String) -> Unit,
     onRevokeSession: (String) -> Unit,
@@ -479,6 +502,14 @@ fun SettingsScreenContent(
                     onOpenChangePassword = onOpenChangePassword,
                 )
 
+                SettingsTotpCard(
+                    totpStatus = uiState.totpStatus,
+                    isLoading = uiState.isLoadingTotp,
+                    onEnable = onEnableTotp,
+                    onDisable = onDisableTotp,
+                    onRegenerateRecoveryCodes = onRegenerateRecoveryCodes,
+                )
+
                 SettingsSessionsCard(
                     sessions = uiState.sessions,
                     isLoading = uiState.isLoadingSessions,
@@ -550,6 +581,37 @@ fun SettingsScreenContent(
                 }
             }
         }
+    }
+
+    if (uiState.isTotpSetupOpen && uiState.totpSetup != null) {
+        TotpSetupDialog(
+            setup = uiState.totpSetup,
+            confirmCode = uiState.totpConfirmCode,
+            isBusy = uiState.isTotpBusy,
+            onConfirmCodeChanged = onTotpConfirmCodeChanged,
+            onDismiss = onDismissTotpSetup,
+            onSubmit = onSubmitTotpSetup,
+        )
+    }
+
+    uiState.totpAction?.let { action ->
+        TotpActionDialog(
+            action = action,
+            password = uiState.totpActionPassword,
+            code = uiState.totpActionCode,
+            isBusy = uiState.isTotpBusy,
+            onPasswordChanged = onTotpActionPasswordChanged,
+            onCodeChanged = onTotpActionCodeChanged,
+            onDismiss = onDismissTotpAction,
+            onSubmit = onSubmitTotpAction,
+        )
+    }
+
+    uiState.recoveryCodes?.let { codes ->
+        RecoveryCodesDialog(
+            codes = codes,
+            onDismiss = onDismissRecoveryCodes,
+        )
     }
 
     if (uiState.isChangePasswordOpen) {
