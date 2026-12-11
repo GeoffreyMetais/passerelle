@@ -134,7 +134,10 @@ import fr.passerelle.client.core.designsystem.resources.settings_user_created
 import fr.passerelle.client.core.designsystem.resources.settings_user_deleted
 import fr.passerelle.client.core.designsystem.resources.settings_user_password_reset
 import fr.passerelle.client.core.designsystem.resources.settings_user_updated
+import fr.passerelle.client.core.designsystem.resources.snackbar_recovery_codes_regenerated
 import fr.passerelle.client.core.designsystem.resources.snackbar_root_added
+import fr.passerelle.client.core.designsystem.resources.snackbar_totp_disabled
+import fr.passerelle.client.core.designsystem.resources.snackbar_totp_enabled
 import fr.passerelle.client.core.designsystem.resources.snackbar_root_deleted
 import fr.passerelle.client.core.designsystem.resources.snackbar_root_updated
 import fr.passerelle.client.core.designsystem.theme.Spacing
