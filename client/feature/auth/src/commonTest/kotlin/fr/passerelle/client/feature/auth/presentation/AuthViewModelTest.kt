@@ -114,6 +114,7 @@ class AuthViewModelTest {
             assertFalse(viewModel.uiState.value.isLoading)
             assertNull(viewModel.uiState.value.error)
             assertEquals("admin", authRepo.lastLoginUsername)
+            assertEquals("secret", viewModel.uiState.value.password)
         }
     }
 

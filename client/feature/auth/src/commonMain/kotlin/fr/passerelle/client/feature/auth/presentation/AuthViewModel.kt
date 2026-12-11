@@ -199,7 +199,7 @@ class AuthViewModel(
                 password = current.password,
                 deviceName = platformActions.deviceName,
             ).onSuccess {
-                _uiState.update { it.copy(isLoading = false, password = "", error = null) }
+                _uiState.update { it.copy(isLoading = false, error = null) }
                 _events.emit(AuthEvent.LoginSucceeded)
             }.onError { appError ->
                 _uiState.update { it.copy(isLoading = false, error = appError.toAuthUiError()) }
@@ -229,7 +229,7 @@ class AuthViewModel(
                 deviceName = platformActions.deviceName,
             ).onSuccess {
                 _uiState.update {
-                    it.copy(isLoading = false, password = "", confirmPassword = "", error = null)
+                    it.copy(isLoading = false, error = null)
                 }
                 _events.emit(AuthEvent.LoginSucceeded)
             }.onError { appError ->
@@ -263,8 +263,6 @@ class AuthViewModel(
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        password = "",
-                        confirmPassword = "",
                         inviteTokenInput = "",
                         invitePreview = null,
                         error = null,

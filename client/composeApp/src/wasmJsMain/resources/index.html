@@ -52,6 +52,13 @@
         body canvas {
             display: block;
         }
+        input.passerelle-native-input:-webkit-autofill,
+        input.passerelle-native-input:-webkit-autofill:hover,
+        input.passerelle-native-input:-webkit-autofill:focus {
+            -webkit-box-shadow: 0 0 0 1000px transparent inset !important;
+            box-shadow: 0 0 0 1000px transparent inset !important;
+            transition: background-color 999999s ease-in-out 0s;
+        }
         #splash {
             position: fixed;
             inset: 0;

@@ -1,6 +1,7 @@
 package fr.passerelle.client.feature.auth.ui
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,15 +29,20 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.autofill.ContentDataType
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -44,7 +50,9 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.platform.LocalAutofillManager
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.semantics.contentDataType
 import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -102,11 +110,15 @@ fun AuthRoute(
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    var loginSucceededSignal by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             when (event) {
-                AuthEvent.LoginSucceeded -> onLoginSuccess()
+                AuthEvent.LoginSucceeded -> {
+                    loginSucceededSignal += 1
+                    onLoginSuccess()
+                }
             }
         }
     }
@@ -122,6 +134,7 @@ fun AuthRoute(
         onSwitchToInviteMode = viewModel::switchToInviteMode,
         onSwitchToLoginMode = viewModel::switchToLoginMode,
         onSubmit = viewModel::submit,
+        loginSucceededSignal = loginSucceededSignal,
         modifier = modifier,
     )
 }
@@ -138,14 +151,65 @@ fun AuthScreenContent(
     onSwitchToInviteMode: () -> Unit,
     onSwitchToLoginMode: () -> Unit,
     onSubmit: () -> Unit,
+    loginSucceededSignal: Int = 0,
     modifier: Modifier = Modifier,
 ) {
-    val autofillManager = LocalAutofillManager.current
+    val showCredentialsFields =
+        uiState.mode != AuthMode.INVITE || uiState.invitePreview != null
+    val autofillSpec = remember(uiState.mode) { authAutofillSpecFor(uiState.mode) }
+    val usernameInteractionSource = remember { MutableInteractionSource() }
+    val passwordInteractionSource = remember { MutableInteractionSource() }
+    val confirmPasswordInteractionSource = remember { MutableInteractionSource() }
+    val usernameLabel = stringResource(Res.string.auth_username_label)
+    val passwordLabel = stringResource(Res.string.auth_password_label)
+    val confirmPasswordLabel = stringResource(Res.string.auth_confirm_password_label)
+
+    val credentialsAutofill = rememberPlatformCredentialsAutofill(
+        enabled = showCredentialsFields,
+        mode = uiState.mode,
+        isLoading = uiState.isLoading,
+        isPasswordVisible = uiState.isPasswordVisible,
+        username = uiState.username,
+        password = uiState.password,
+        confirmPassword = uiState.confirmPassword,
+        usernameLabel = usernameLabel,
+        passwordLabel = passwordLabel,
+        confirmPasswordLabel = confirmPasswordLabel,
+        textColor = MaterialTheme.colorScheme.onSurface,
+        caretColor = MaterialTheme.colorScheme.primary,
+        usernameInteractionSource = usernameInteractionSource,
+        passwordInteractionSource = passwordInteractionSource,
+        confirmPasswordInteractionSource = confirmPasswordInteractionSource,
+        onUsernameChanged = onUsernameChanged,
+        onPasswordChanged = onPasswordChanged,
+        onConfirmPasswordChanged = onConfirmPasswordChanged,
+        onSubmit = onSubmit,
+    )
+
+    LaunchedEffect(loginSucceededSignal) {
+        if (loginSucceededSignal > 0) {
+            credentialsAutofill.notifyLoginSucceeded()
+        }
+    }
+
     val submitForm = {
-        if (uiState.username.isNotBlank() && uiState.password.isNotEmpty()) {
-            autofillManager?.commit()
+        if (showCredentialsFields && uiState.username.isNotBlank() && uiState.password.isNotEmpty()) {
+            credentialsAutofill.notifySubmit()
         }
         onSubmit()
+    }
+
+    val credentialFieldColors = if (credentialsAutofill.usesNativeDomInputs) {
+        OutlinedTextFieldDefaults.colors(
+            focusedTextColor = Color.Transparent,
+            unfocusedTextColor = Color.Transparent,
+            disabledTextColor = Color.Transparent,
+            errorTextColor = Color.Transparent,
+            cursorColor = Color.Transparent,
+            errorCursorColor = Color.Transparent,
+        )
+    } else {
+        OutlinedTextFieldDefaults.colors()
     }
 
     Surface(
@@ -228,7 +292,9 @@ fun AuthScreenContent(
                                 keyboardType = KeyboardType.Uri,
                                 imeAction = ImeAction.Next,
                             ),
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentDataType = ContentDataType.None },
                         )
                     }
 
@@ -240,7 +306,9 @@ fun AuthScreenContent(
                             singleLine = true,
                             enabled = !uiState.isLoading,
                             shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .semantics { contentDataType = ContentDataType.None },
                         )
 
                         uiState.invitePreview?.let { preview ->
@@ -278,19 +346,18 @@ fun AuthScreenContent(
                         }
                     }
 
-                    val showCredentialsFields =
-                        uiState.mode != AuthMode.INVITE || uiState.invitePreview != null
-
                     if (showCredentialsFields) {
                         OutlinedTextField(
                             value = uiState.username,
                             onValueChange = onUsernameChanged,
-                            label = { Text(stringResource(Res.string.auth_username_label)) },
+                            label = { Text(usernameLabel) },
                             leadingIcon = {
                                 Icon(imageVector = Icons.Default.Person, contentDescription = null)
                             },
                             singleLine = true,
-                            enabled = !uiState.isLoading,
+                            readOnly = uiState.isLoading,
+                            interactionSource = usernameInteractionSource,
+                            colors = credentialFieldColors,
                             shape = MaterialTheme.shapes.small,
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.None,
@@ -300,13 +367,16 @@ fun AuthScreenContent(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .semantics { contentType = ContentType.Username },
+                                .onGloballyPositioned { coords ->
+                                    credentialsAutofill.onUsernameBoundsChanged(coords.boundsInWindow())
+                                }
+                                .semantics { contentType = autofillSpec.usernameContentType },
                         )
 
                         OutlinedTextField(
                             value = uiState.password,
                             onValueChange = onPasswordChanged,
-                            label = { Text(stringResource(Res.string.auth_password_label)) },
+                            label = { Text(passwordLabel) },
                             leadingIcon = {
                                 Icon(imageVector = Icons.Default.Lock, contentDescription = null)
                             },
@@ -336,7 +406,9 @@ fun AuthScreenContent(
                                 PasswordVisualTransformation()
                             },
                             singleLine = true,
-                            enabled = !uiState.isLoading,
+                            readOnly = uiState.isLoading,
+                            interactionSource = passwordInteractionSource,
+                            colors = credentialFieldColors,
                             shape = MaterialTheme.shapes.small,
                             keyboardOptions = KeyboardOptions(
                                 capitalization = KeyboardCapitalization.None,
@@ -349,14 +421,17 @@ fun AuthScreenContent(
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .semantics { contentType = ContentType.Password },
+                                .onGloballyPositioned { coords ->
+                                    credentialsAutofill.onPasswordBoundsChanged(coords.boundsInWindow())
+                                }
+                                .semantics { contentType = autofillSpec.passwordContentType },
                         )
 
                         if (uiState.mode != AuthMode.LOGIN) {
                             OutlinedTextField(
                                 value = uiState.confirmPassword,
                                 onValueChange = onConfirmPasswordChanged,
-                                label = { Text(stringResource(Res.string.auth_confirm_password_label)) },
+                                label = { Text(confirmPasswordLabel) },
                                 leadingIcon = {
                                     Icon(imageVector = Icons.Default.Lock, contentDescription = null)
                                 },
@@ -366,7 +441,9 @@ fun AuthScreenContent(
                                     PasswordVisualTransformation()
                                 },
                                 singleLine = true,
-                                enabled = !uiState.isLoading,
+                                readOnly = uiState.isLoading,
+                                interactionSource = confirmPasswordInteractionSource,
+                                colors = credentialFieldColors,
                                 shape = MaterialTheme.shapes.small,
                                 keyboardOptions = KeyboardOptions(
                                     capitalization = KeyboardCapitalization.None,
@@ -375,7 +452,14 @@ fun AuthScreenContent(
                                     imeAction = ImeAction.Done,
                                 ),
                                 keyboardActions = KeyboardActions(onDone = { submitForm() }),
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .onGloballyPositioned { coords ->
+                                        credentialsAutofill.onConfirmPasswordBoundsChanged(coords.boundsInWindow())
+                                    }
+                                    .semantics {
+                                        autofillSpec.confirmPasswordContentType?.let { contentType = it }
+                                    },
                             )
                         }
                     }
