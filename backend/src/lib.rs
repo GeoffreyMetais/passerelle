@@ -57,6 +57,11 @@ pub async fn build_app_with_limits(
     let invite_repo = Arc::new(SqliteInviteRepository::new(pool.clone()));
     let share_repo = Arc::new(SqliteShareRepository::new(pool.clone()));
     let totp_repo = Arc::new(SqliteTotpRepository::new(pool.clone()));
+    let totp_service = Arc::new(Rfc6238Totp);
+    let totp = crate::application::auth_use_cases::TotpServices {
+        repo: totp_repo,
+        service: totp_service,
+    };
     let session_repo = Arc::new(SqliteSessionRepository::new(pool));
     let hasher = Arc::new(Argon2Hasher);
     let token_service = Arc::new(JwtTokenService::new(
@@ -65,8 +70,6 @@ pub async fn build_app_with_limits(
     ));
     let root_registry: Arc<dyn RootRegistryPort> = Arc::new(path_guard.clone());
 
-    let totp_service = Arc::new(Rfc6238Totp);
-
     let auth = AuthUseCases::new(
         config.public_base_url.clone(),
         user_repo.clone(),
@@ -74,8 +77,7 @@ pub async fn build_app_with_limits(
         share_repo.clone(),
         hasher.clone(),
         token_service.clone(),
-        totp_repo,
-        totp_service,
+        totp,
     );
 
     // Optional headless/Docker bootstrap: seed the initial admin when env credentials are provided and DB has 0 users.

@@ -94,7 +94,6 @@ internal fun fr.passerelle.client.core.data.remote.dto.UserAccountDto.toDomain()
         isActive = isActive,
         rootPermissions = rootPermissions.map { it.toDomain() },
         createdAt = Instant.parse(createdAt),
-        totpEnabled = totpEnabled,
     )
 
 internal fun fr.passerelle.client.core.data.remote.dto.InviteDto.toDomain():

@@ -132,7 +132,10 @@ pub async fn confirm_totp_setup(
     AuthUser(actor): AuthUser,
     Json(payload): Json<TotpConfirmCommand>,
 ) -> Result<Json<RecoveryCodesDto>, ApiError> {
-    let codes = state.auth.confirm_totp_setup(actor.user_id, payload).await?;
+    let codes = state
+        .auth
+        .confirm_totp_setup(actor.user_id, payload)
+        .await?;
     Ok(Json(codes))
 }
 

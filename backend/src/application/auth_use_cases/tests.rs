@@ -17,7 +17,10 @@ async fn make_auth() -> (
     let hasher = Arc::new(FakePasswordHasher);
     let token_svc = Arc::new(FakeTokenService::default());
     let totp_repo = Arc::new(FakeTotpRepository::default());
-    let totp_service = Arc::new(Rfc6238Totp);
+    let totp = TotpServices {
+        repo: totp_repo.clone(),
+        service: Arc::new(Rfc6238Totp),
+    };
     let uc = AuthUseCases::new(
         "https://s.domaine.fr".to_string(),
         user_repo.clone(),
@@ -25,8 +28,7 @@ async fn make_auth() -> (
         share_repo,
         hasher,
         token_svc,
-        totp_repo.clone(),
-        totp_service,
+        totp,
     );
     uc.seed_initial_admin_if_empty("admin", "secret-pass")
         .await
@@ -145,7 +147,11 @@ async fn enable_totp(
         .start_totp_setup(user.id, user.username.as_str())
         .await
         .expect("setup starts");
-    assert!(setup.otpauth_url.starts_with("otpauth://totp/Passerelle:admin?secret="));
+    assert!(
+        setup
+            .otpauth_url
+            .starts_with("otpauth://totp/Passerelle:admin?secret=")
+    );
     let svc = Rfc6238Totp;
     let code = svc
         .totp_at_step(&setup.secret, svc.current_step(Utc::now()))
@@ -155,11 +161,13 @@ async fn enable_totp(
         .await
         .expect("confirm ok");
     assert_eq!(codes.recovery_codes.len(), RECOVERY_CODE_COUNT);
-    assert!(totp_repo
-        .get(user.id)
-        .await
-        .unwrap()
-        .is_some_and(|c| c.is_confirmed()));
+    assert!(
+        totp_repo
+            .get(user.id)
+            .await
+            .unwrap()
+            .is_some_and(|c| c.is_confirmed())
+    );
     codes.recovery_codes
 }
 

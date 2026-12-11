@@ -1162,10 +1162,13 @@ impl TotpRepository for FakeTotpRepository {
         code_hashes: &[String],
         _now: DateTime<Utc>,
     ) -> Result<(), DomainError> {
-        self.recovery_codes.lock().unwrap_or_else(|e| e.into_inner()).insert(
-            user_id,
-            code_hashes.iter().map(|h| (h.clone(), false)).collect(),
-        );
+        self.recovery_codes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(
+                user_id,
+                code_hashes.iter().map(|h| (h.clone(), false)).collect(),
+            );
         Ok(())
     }
 
@@ -1175,9 +1178,15 @@ impl TotpRepository for FakeTotpRepository {
         code_hash: &str,
         _now: DateTime<Utc>,
     ) -> Result<bool, DomainError> {
-        let mut codes = self.recovery_codes.lock().unwrap_or_else(|e| e.into_inner());
+        let mut codes = self
+            .recovery_codes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         if let Some(entries) = codes.get_mut(&user_id) {
-            if let Some(entry) = entries.iter_mut().find(|(h, used)| h == code_hash && !*used) {
+            if let Some(entry) = entries
+                .iter_mut()
+                .find(|(h, used)| h == code_hash && !*used)
+            {
                 entry.1 = true;
                 return Ok(true);
             }
@@ -1190,7 +1199,10 @@ impl TotpRepository for FakeTotpRepository {
         user_id: Uuid,
         _now: DateTime<Utc>,
     ) -> Result<u64, DomainError> {
-        let codes = self.recovery_codes.lock().unwrap_or_else(|e| e.into_inner());
+        let codes = self
+            .recovery_codes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         Ok(codes
             .get(&user_id)
             .map(|entries| entries.iter().filter(|(_, used)| !used).count() as u64)

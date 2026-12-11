@@ -141,6 +141,13 @@ impl AuthenticatedActor {
     }
 }
 
+/// Bundles the two-factor authentication dependencies of [`AuthUseCases`].
+#[derive(Clone)]
+pub struct TotpServices {
+    pub repo: Arc<dyn TotpRepository>,
+    pub service: Arc<dyn TotpService>,
+}
+
 #[derive(Clone)]
 pub struct AuthUseCases {
     public_base_url: String,
@@ -149,8 +156,7 @@ pub struct AuthUseCases {
     share_repo: Arc<dyn ShareRepository>,
     hasher: Arc<dyn PasswordHasher>,
     token_service: Arc<dyn TokenService>,
-    totp_repo: Arc<dyn TotpRepository>,
-    totp_service: Arc<dyn TotpService>,
+    totp: TotpServices,
 }
 
 impl AuthUseCases {
@@ -161,8 +167,7 @@ impl AuthUseCases {
         share_repo: Arc<dyn ShareRepository>,
         hasher: Arc<dyn PasswordHasher>,
         token_service: Arc<dyn TokenService>,
-        totp_repo: Arc<dyn TotpRepository>,
-        totp_service: Arc<dyn TotpService>,
+        totp: TotpServices,
     ) -> Self {
         Self {
             public_base_url,
@@ -171,8 +176,7 @@ impl AuthUseCases {
             share_repo,
             hasher,
             token_service,
-            totp_repo,
-            totp_service,
+            totp,
         }
     }
 
@@ -256,8 +260,12 @@ impl AuthUseCases {
             return Err(DomainError::AccountDisabled);
         }
 
-        self.verify_second_factor(&user, cmd.totp_code.as_deref(), cmd.recovery_code.as_deref())
-            .await?;
+        self.verify_second_factor(
+            &user,
+            cmd.totp_code.as_deref(),
+            cmd.recovery_code.as_deref(),
+        )
+        .await?;
 
         self.issue_session_for_user(&user, cmd.device_name).await
     }
@@ -271,7 +279,7 @@ impl AuthUseCases {
         totp_code: Option<&str>,
         recovery_code: Option<&str>,
     ) -> Result<(), DomainError> {
-        let Some(config) = self.totp_repo.get(user.id).await? else {
+        let Some(config) = self.totp.repo.get(user.id).await? else {
             return Ok(());
         };
         if !config.is_confirmed() {
@@ -280,10 +288,12 @@ impl AuthUseCases {
 
         if let Some(code) = recovery_code.map(str::trim).filter(|c| !c.is_empty()) {
             let hash = self
-                .totp_service
-                .hash_recovery_code(&self.totp_service.normalize_recovery_code(code));
+                .totp
+                .service
+                .hash_recovery_code(&self.totp.service.normalize_recovery_code(code));
             if self
-                .totp_repo
+                .totp
+                .repo
                 .consume_recovery_code(user.id, &hash, Utc::now())
                 .await?
             {
@@ -297,16 +307,15 @@ impl AuthUseCases {
         };
 
         let now = Utc::now();
-        let step = self.totp_service.current_step(now);
-        let accepted = self.totp_service.verify_totp(
-            &config.secret,
-            code,
-            step,
-            TOTP_VERIFY_WINDOW,
-        )?;
+        let step = self.totp.service.current_step(now);
+        let accepted =
+            self.totp
+                .service
+                .verify_totp(&config.secret, code, step, TOTP_VERIFY_WINDOW)?;
         match accepted {
             Some(accepted_step) if accepted_step > config.last_used_step => {
-                self.totp_repo
+                self.totp
+                    .repo
                     .set_last_used_step(user.id, accepted_step, now)
                     .await?;
                 Ok(())
@@ -457,7 +466,8 @@ impl AuthUseCases {
             .await?
             .ok_or(DomainError::NotFound)?;
         let totp_enabled = self
-            .totp_repo
+            .totp
+            .repo
             .get(user_id)
             .await?
             .is_some_and(|c| c.is_confirmed());
@@ -472,9 +482,10 @@ impl AuthUseCases {
     }
 
     pub async fn totp_status(&self, user_id: Uuid) -> Result<TotpStatusDto, DomainError> {
-        let config = self.totp_repo.get(user_id).await?;
+        let config = self.totp.repo.get(user_id).await?;
         let unused = self
-            .totp_repo
+            .totp
+            .repo
             .count_unused_recovery_codes(user_id, Utc::now())
             .await?;
         Ok(TotpStatusDto {
@@ -497,7 +508,7 @@ impl AuthUseCases {
             .await?
             .ok_or(DomainError::NotFound)?;
         let now = Utc::now();
-        let secret = self.totp_service.generate_secret();
+        let secret = self.totp.service.generate_secret();
         let config = TotpConfig {
             user_id: user.id,
             secret: secret.clone(),
@@ -506,10 +517,11 @@ impl AuthUseCases {
             created_at: now,
             updated_at: now,
         };
-        self.totp_repo.upsert(&config).await?;
+        self.totp.repo.upsert(&config).await?;
         Ok(TotpSetupDto {
             otpauth_url: self
-                .totp_service
+                .totp
+                .service
                 .otpauth_url(TOTP_ISSUER, username, &secret),
             secret,
         })
@@ -522,7 +534,8 @@ impl AuthUseCases {
         cmd: TotpConfirmCommand,
     ) -> Result<RecoveryCodesDto, DomainError> {
         let config = self
-            .totp_repo
+            .totp
+            .repo
             .get(user_id)
             .await?
             .ok_or(DomainError::TotpNotEnabled)?;
@@ -532,19 +545,30 @@ impl AuthUseCases {
             ));
         }
         let now = Utc::now();
-        let step = self.totp_service.current_step(now);
+        let step = self.totp.service.current_step(now);
         let accepted = self
-            .totp_service
+            .totp
+            .service
             .verify_totp(&config.secret, &cmd.code, step, TOTP_VERIFY_WINDOW)?
             .ok_or(DomainError::InvalidTotpCode)?;
-        self.totp_repo.confirm(user_id, accepted, now).await?;
+        self.totp.repo.confirm(user_id, accepted, now).await?;
 
-        let codes = self.totp_service.generate_recovery_codes(RECOVERY_CODE_COUNT);
+        let codes = self
+            .totp
+            .service
+            .generate_recovery_codes(RECOVERY_CODE_COUNT);
         let hashes: Vec<String> = codes
             .iter()
-            .map(|c| self.totp_service.hash_recovery_code(&self.totp_service.normalize_recovery_code(c)))
+            .map(|c| {
+                self.totp
+                    .service
+                    .hash_recovery_code(&self.totp.service.normalize_recovery_code(c))
+            })
             .collect();
-        self.totp_repo.replace_recovery_codes(user_id, &hashes, now).await?;
+        self.totp
+            .repo
+            .replace_recovery_codes(user_id, &hashes, now)
+            .await?;
         Ok(RecoveryCodesDto {
             recovery_codes: codes,
         })
@@ -568,16 +592,21 @@ impl AuthUseCases {
             return Err(DomainError::InvalidPassword);
         }
         let config = self
-            .totp_repo
+            .totp
+            .repo
             .get(user_id)
             .await?
             .ok_or(DomainError::TotpNotEnabled)?;
         if !config.is_confirmed() {
             return Err(DomainError::TotpNotEnabled);
         }
-        self.verify_second_factor(&user, cmd.totp_code.as_deref(), cmd.recovery_code.as_deref())
-            .await?;
-        self.totp_repo.delete(user_id).await
+        self.verify_second_factor(
+            &user,
+            cmd.totp_code.as_deref(),
+            cmd.recovery_code.as_deref(),
+        )
+        .await?;
+        self.totp.repo.delete(user_id).await
     }
 
     /// Regenerates the recovery codes after re-authenticating with password + second factor.
@@ -598,23 +627,38 @@ impl AuthUseCases {
             return Err(DomainError::InvalidPassword);
         }
         let config = self
-            .totp_repo
+            .totp
+            .repo
             .get(user_id)
             .await?
             .ok_or(DomainError::TotpNotEnabled)?;
         if !config.is_confirmed() {
             return Err(DomainError::TotpNotEnabled);
         }
-        self.verify_second_factor(&user, cmd.totp_code.as_deref(), cmd.recovery_code.as_deref())
-            .await?;
+        self.verify_second_factor(
+            &user,
+            cmd.totp_code.as_deref(),
+            cmd.recovery_code.as_deref(),
+        )
+        .await?;
 
         let now = Utc::now();
-        let codes = self.totp_service.generate_recovery_codes(RECOVERY_CODE_COUNT);
+        let codes = self
+            .totp
+            .service
+            .generate_recovery_codes(RECOVERY_CODE_COUNT);
         let hashes: Vec<String> = codes
             .iter()
-            .map(|c| self.totp_service.hash_recovery_code(&self.totp_service.normalize_recovery_code(c)))
+            .map(|c| {
+                self.totp
+                    .service
+                    .hash_recovery_code(&self.totp.service.normalize_recovery_code(c))
+            })
             .collect();
-        self.totp_repo.replace_recovery_codes(user_id, &hashes, now).await?;
+        self.totp
+            .repo
+            .replace_recovery_codes(user_id, &hashes, now)
+            .await?;
         Ok(RecoveryCodesDto {
             recovery_codes: codes,
         })

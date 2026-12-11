@@ -16,7 +16,7 @@ const RECOVERY_CODE_ALPHABET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const BASE32_ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
 fn base32_encode(data: &[u8]) -> String {
-    let mut out = String::with_capacity((data.len() * 8 + 4) / 5);
+    let mut out = String::with_capacity((data.len() * 8).div_ceil(5));
     let mut buffer: u32 = 0;
     let mut bits: u32 = 0;
     for &byte in data {
@@ -87,7 +87,11 @@ impl TotpService for Rfc6238Totp {
             | (u32::from(digest[offset + 2]) << 8)
             | u32::from(digest[offset + 3]);
         let modulus = 10u32.pow(TOTP_DIGITS);
-        Ok(format!("{:0width$}", binary % modulus, width = TOTP_DIGITS as usize))
+        Ok(format!(
+            "{:0width$}",
+            binary % modulus,
+            width = TOTP_DIGITS as usize
+        ))
     }
 
     fn current_step(&self, now: DateTime<Utc>) -> i64 {
@@ -133,7 +137,9 @@ impl TotpService for Rfc6238Totp {
                 if i == 5 {
                     code.push('-');
                 }
-                code.push(RECOVERY_CODE_ALPHABET[(b as usize) % RECOVERY_CODE_ALPHABET.len()] as char);
+                code.push(
+                    RECOVERY_CODE_ALPHABET[(b as usize) % RECOVERY_CODE_ALPHABET.len()] as char,
+                );
             }
             codes.push(code);
         }
@@ -194,13 +200,25 @@ mod tests {
         // T=59s -> step 1 -> 94287082 (8 digits); truncated to 6 digits -> 287082
         assert_eq!(svc.totp_at_step(RFC_SEED_BASE32, 1).unwrap(), "287082");
         // T=1111111109s -> step 0x23523EC -> 07081804 -> 081804
-        assert_eq!(svc.totp_at_step(RFC_SEED_BASE32, 0x23523EC).unwrap(), "081804");
+        assert_eq!(
+            svc.totp_at_step(RFC_SEED_BASE32, 0x23523EC).unwrap(),
+            "081804"
+        );
         // T=1111111111s -> step 0x23523ED -> 14050471 -> 050471
-        assert_eq!(svc.totp_at_step(RFC_SEED_BASE32, 0x23523ED).unwrap(), "050471");
+        assert_eq!(
+            svc.totp_at_step(RFC_SEED_BASE32, 0x23523ED).unwrap(),
+            "050471"
+        );
         // T=1234567890s -> step 0x273EF07 -> 89005924 -> 005924
-        assert_eq!(svc.totp_at_step(RFC_SEED_BASE32, 0x273EF07).unwrap(), "005924");
+        assert_eq!(
+            svc.totp_at_step(RFC_SEED_BASE32, 0x273EF07).unwrap(),
+            "005924"
+        );
         // T=2000000000s -> step 0x3F940AA -> 69279037 -> 279037
-        assert_eq!(svc.totp_at_step(RFC_SEED_BASE32, 0x3F940AA).unwrap(), "279037");
+        assert_eq!(
+            svc.totp_at_step(RFC_SEED_BASE32, 0x3F940AA).unwrap(),
+            "279037"
+        );
     }
 
     #[test]
@@ -209,7 +227,10 @@ mod tests {
         let secret = svc.generate_secret();
         let step = 1_000_000;
         let code = svc.totp_at_step(&secret, step).unwrap();
-        assert_eq!(svc.verify_totp(&secret, &code, step, 1).unwrap(), Some(step));
+        assert_eq!(
+            svc.verify_totp(&secret, &code, step, 1).unwrap(),
+            Some(step)
+        );
         let prev = svc.totp_at_step(&secret, step - 1).unwrap();
         assert_eq!(
             svc.verify_totp(&secret, &prev, step, 1).unwrap(),

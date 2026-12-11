@@ -23,11 +23,7 @@ impl TotpRow {
             user_id: Uuid::parse_str(&self.user_id)
                 .map_err(|e| DomainError::Internal(format!("Invalid TOTP user UUID: {e}")))?,
             secret: self.secret,
-            confirmed_at: self
-                .confirmed_at
-                .as_deref()
-                .map(parse_dt)
-                .transpose()?,
+            confirmed_at: self.confirmed_at.as_deref().map(parse_dt).transpose()?,
             last_used_step: self.last_used_step,
             created_at: parse_dt(&self.created_at)?,
             updated_at: parse_dt(&self.updated_at)?,
@@ -155,11 +151,10 @@ impl TotpRepository for SqliteTotpRepository {
         code_hashes: &[String],
         now: DateTime<Utc>,
     ) -> Result<(), DomainError> {
-        let mut tx = self
-            .pool
-            .begin()
-            .await
-            .map_err(|e| DomainError::Internal(format!("DB begin recovery codes tx error: {e}")))?;
+        let mut tx =
+            self.pool.begin().await.map_err(|e| {
+                DomainError::Internal(format!("DB begin recovery codes tx error: {e}"))
+            })?;
         sqlx::query("DELETE FROM user_recovery_codes WHERE user_id = ?")
             .bind(user_id.to_string())
             .execute(&mut *tx)
