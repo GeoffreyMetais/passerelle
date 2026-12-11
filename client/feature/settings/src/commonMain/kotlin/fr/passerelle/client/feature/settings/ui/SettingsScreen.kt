@@ -73,6 +73,8 @@ import fr.passerelle.client.core.designsystem.resources.error_already_exists
 import fr.passerelle.client.core.designsystem.resources.error_forbidden_path
 import fr.passerelle.client.core.designsystem.resources.error_generic
 import fr.passerelle.client.core.designsystem.resources.error_invalid_credentials
+import fr.passerelle.client.core.designsystem.resources.error_totp_required
+import fr.passerelle.client.core.designsystem.resources.error_invalid_totp_code
 import fr.passerelle.client.core.designsystem.resources.error_invalid_operation
 import fr.passerelle.client.core.designsystem.resources.error_invalid_server_url
 import fr.passerelle.client.core.designsystem.resources.error_invalid_slug
