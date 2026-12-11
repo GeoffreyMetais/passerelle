@@ -39,6 +39,8 @@ private class FakeAuthRepositoryForVm : AuthRepository {
         username: String,
         password: String,
         deviceName: String,
+        totpCode: String?,
+        recoveryCode: String?,
     ): Resource<AuthSession> {
         lastLoginServerUrl = serverUrl
         lastLoginUsername = username
