@@ -13,6 +13,8 @@ internal data class LoginRequestDto(
     val username: String,
     val password: String,
     val deviceName: String,
+    val totpCode: String? = null,
+    val recoveryCode: String? = null,
 )
 
 @Serializable
@@ -45,6 +47,37 @@ internal data class CurrentUserDto(
     val role: String,
     val rootPermissions: List<UserRootPermissionDto> = emptyList(),
     val createdAt: String,
+    val totpEnabled: Boolean = false,
+)
+
+@Serializable
+internal data class TotpStatusDto(
+    val enabled: Boolean,
+    val pendingSetup: Boolean,
+    val unusedRecoveryCodes: Long,
+)
+
+@Serializable
+internal data class TotpSetupDto(
+    val secret: String,
+    val otpauthUrl: String,
+)
+
+@Serializable
+internal data class TotpConfirmRequestDto(
+    val code: String,
+)
+
+@Serializable
+internal data class TotpDisableRequestDto(
+    val password: String,
+    val totpCode: String? = null,
+    val recoveryCode: String? = null,
+)
+
+@Serializable
+internal data class RecoveryCodesDto(
+    val recoveryCodes: List<String>,
 )
 
 @Serializable

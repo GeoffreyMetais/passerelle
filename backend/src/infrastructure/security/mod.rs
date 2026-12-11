@@ -1,3 +1,7 @@
+mod totp;
+
+pub use totp::Rfc6238Totp;
+
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{PasswordHasher, TokenService};
 use argon2::Argon2;

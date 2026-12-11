@@ -9,6 +9,11 @@ import fr.passerelle.client.core.domain.model.RootFolder
 import fr.passerelle.client.core.domain.repository.AuthRepository
 import fr.passerelle.client.core.domain.repository.RootFolderRepository
 import fr.passerelle.client.core.domain.usecase.AddRootFolderUseCase
+import fr.passerelle.client.core.domain.usecase.ConfirmTotpSetupUseCase
+import fr.passerelle.client.core.domain.usecase.DisableTotpUseCase
+import fr.passerelle.client.core.domain.usecase.GetTotpStatusUseCase
+import fr.passerelle.client.core.domain.usecase.RegenerateRecoveryCodesUseCase
+import fr.passerelle.client.core.domain.usecase.StartTotpSetupUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteRootFolderUseCase
 import fr.passerelle.client.core.domain.usecase.GetRootFoldersUseCase
 import fr.passerelle.client.core.domain.usecase.LogoutUseCase
@@ -141,6 +146,8 @@ private class FakeAuthRepositoryForSettingsVm : AuthRepository {
         username: String,
         password: String,
         deviceName: String,
+        totpCode: String?,
+        recoveryCode: String?,
     ): Resource<AuthSession> = error("Not used in SettingsViewModelTest")
 
     var sessions = mutableListOf(
@@ -295,6 +302,11 @@ class SettingsViewModelTest {
             getInvitesUseCase = fr.passerelle.client.core.domain.usecase.GetInvitesUseCase(userRepo),
             createInviteUseCase = fr.passerelle.client.core.domain.usecase.CreateInviteUseCase(userRepo),
             deleteInviteUseCase = fr.passerelle.client.core.domain.usecase.DeleteInviteUseCase(userRepo),
+            getTotpStatusUseCase = GetTotpStatusUseCase(authRepo),
+            startTotpSetupUseCase = StartTotpSetupUseCase(authRepo),
+            confirmTotpSetupUseCase = ConfirmTotpSetupUseCase(authRepo),
+            disableTotpUseCase = DisableTotpUseCase(authRepo),
+            regenerateRecoveryCodesUseCase = RegenerateRecoveryCodesUseCase(authRepo),
             platformActions = FakePlatformActionsForSettingsVm(),
         )
     }

@@ -140,6 +140,8 @@ internal class AuthRepositoryImpl(
         username: String,
         password: String,
         deviceName: String,
+        totpCode: String?,
+        recoveryCode: String?,
     ): Resource<AuthSession> {
         val normalizedUrl = serverUrl.trim().trimEnd('/')
         serverUrlProvider.setServerUrl(normalizedUrl)
@@ -151,11 +153,80 @@ internal class AuthRepositoryImpl(
                         username = username,
                         password = password,
                         deviceName = deviceName,
+                        totpCode = totpCode?.takeIf { it.isNotBlank() },
+                        recoveryCode = recoveryCode?.takeIf { it.isNotBlank() },
                     )
                 )
             }.body<AuthSessionDto>().toDomain()
         }.onSuccess { session ->
             persistSession(session)
+        }
+    }
+
+    override suspend fun getTotpStatus(): Resource<fr.passerelle.client.core.domain.model.TotpStatus> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.get("$baseUrl/api/v1/auth/totp")
+                .body<fr.passerelle.client.core.data.remote.dto.TotpStatusDto>()
+                .toDomain()
+        }
+    }
+
+    override suspend fun startTotpSetup(): Resource<fr.passerelle.client.core.domain.model.TotpSetup> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.post("$baseUrl/api/v1/auth/totp/setup").body<fr.passerelle.client.core.data.remote.dto.TotpSetupDto>().toDomain()
+        }
+    }
+
+    override suspend fun confirmTotpSetup(code: String): Resource<List<String>> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.post("$baseUrl/api/v1/auth/totp/confirm") {
+                contentType(ContentType.Application.Json)
+                setBody(fr.passerelle.client.core.data.remote.dto.TotpConfirmRequestDto(code = code))
+            }.body<fr.passerelle.client.core.data.remote.dto.RecoveryCodesDto>().recoveryCodes
+        }
+    }
+
+    override suspend fun disableTotp(
+        password: String,
+        totpCode: String?,
+        recoveryCode: String?,
+    ): Resource<Unit> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.post("$baseUrl/api/v1/auth/totp/disable") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    fr.passerelle.client.core.data.remote.dto.TotpDisableRequestDto(
+                        password = password,
+                        totpCode = totpCode?.takeIf { it.isNotBlank() },
+                        recoveryCode = recoveryCode?.takeIf { it.isNotBlank() },
+                    )
+                )
+            }
+            Unit
+        }
+    }
+
+    override suspend fun regenerateRecoveryCodes(
+        password: String,
+        totpCode: String?,
+        recoveryCode: String?,
+    ): Resource<List<String>> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.post("$baseUrl/api/v1/auth/totp/recovery-codes") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    fr.passerelle.client.core.data.remote.dto.TotpDisableRequestDto(
+                        password = password,
+                        totpCode = totpCode?.takeIf { it.isNotBlank() },
+                        recoveryCode = recoveryCode?.takeIf { it.isNotBlank() },
+                    )
+                )
+            }.body<fr.passerelle.client.core.data.remote.dto.RecoveryCodesDto>().recoveryCodes
         }
     }
 

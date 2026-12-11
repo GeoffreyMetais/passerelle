@@ -18,9 +18,9 @@ use crate::infrastructure::http::rate_limit::RateLimiter;
 use crate::infrastructure::http::state::AppState;
 use crate::infrastructure::persistence::{
     SqliteInviteRepository, SqliteRootFolderRepository, SqliteSessionRepository,
-    SqliteShareRepository, SqliteUserRepository, init_sqlite_pool,
+    SqliteShareRepository, SqliteTotpRepository, SqliteUserRepository, init_sqlite_pool,
 };
-use crate::infrastructure::security::{Argon2Hasher, JwtTokenService};
+use crate::infrastructure::security::{Argon2Hasher, JwtTokenService, Rfc6238Totp};
 use axum::Router;
 use std::sync::Arc;
 use std::time::Duration;
@@ -56,6 +56,12 @@ pub async fn build_app_with_limits(
     let user_repo = Arc::new(SqliteUserRepository::new(pool.clone()));
     let invite_repo = Arc::new(SqliteInviteRepository::new(pool.clone()));
     let share_repo = Arc::new(SqliteShareRepository::new(pool.clone()));
+    let totp_repo = Arc::new(SqliteTotpRepository::new(pool.clone()));
+    let totp_service = Arc::new(Rfc6238Totp);
+    let totp = crate::application::auth_use_cases::TotpServices {
+        repo: totp_repo,
+        service: totp_service,
+    };
     let session_repo = Arc::new(SqliteSessionRepository::new(pool));
     let hasher = Arc::new(Argon2Hasher);
     let token_service = Arc::new(JwtTokenService::new(
@@ -71,6 +77,7 @@ pub async fn build_app_with_limits(
         share_repo.clone(),
         hasher.clone(),
         token_service.clone(),
+        totp,
     );
 
     // Optional headless/Docker bootstrap: seed the initial admin when env credentials are provided and DB has 0 users.

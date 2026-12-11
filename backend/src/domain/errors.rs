@@ -78,6 +78,15 @@ pub enum DomainError {
     #[error("Invalid password.")]
     InvalidPassword,
 
+    #[error("A two-factor authentication code is required.")]
+    TotpRequired,
+
+    #[error("Invalid two-factor authentication code.")]
+    InvalidTotpCode,
+
+    #[error("Two-factor authentication is not enabled for this account.")]
+    TotpNotEnabled,
+
     #[error("Invalid parameter: {0}")]
     ValidationError(String),
 

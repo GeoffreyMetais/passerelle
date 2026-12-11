@@ -9,7 +9,14 @@ import fr.passerelle.client.core.domain.model.RootFolder
 import fr.passerelle.client.core.domain.model.UserAccount
 import fr.passerelle.client.core.domain.model.UserInvite
 import fr.passerelle.client.core.domain.model.UserRole
+import fr.passerelle.client.core.domain.model.TotpSetup
+import fr.passerelle.client.core.domain.model.TotpStatus
 import fr.passerelle.client.core.domain.model.UserSessionInfo
+
+enum class TotpAction {
+    DISABLE,
+    REGENERATE,
+}
 
 data class SettingsUiState(
     val currentUser: CurrentUser? = null,
@@ -41,6 +48,16 @@ data class SettingsUiState(
     val createdInvite: CreatedInvite? = null,
     val isLogoutConfirmOpen: Boolean = false,
     val isLoggingOut: Boolean = false,
+    val totpStatus: TotpStatus? = null,
+    val isLoadingTotp: Boolean = false,
+    val isTotpSetupOpen: Boolean = false,
+    val totpSetup: TotpSetup? = null,
+    val totpConfirmCode: String = "",
+    val isTotpBusy: Boolean = false,
+    val totpAction: TotpAction? = null,
+    val totpActionPassword: String = "",
+    val totpActionCode: String = "",
+    val recoveryCodes: List<String>? = null,
 ) {
     val isAdmin: Boolean get() = currentUser?.role == UserRole.ADMIN
 }
@@ -58,6 +75,9 @@ sealed interface SettingsUiEvent {
     data object UserPasswordReset : SettingsUiEvent
     data object InviteRevoked : SettingsUiEvent
     data object InviteCopied : SettingsUiEvent
+    data object TotpSetupCompleted : SettingsUiEvent
+    data object TotpDisabled : SettingsUiEvent
+    data object RecoveryCodesRegenerated : SettingsUiEvent
     data class Error(val error: UiError) : SettingsUiEvent
 }
 
@@ -72,6 +92,8 @@ internal fun AppError.toSettingsUiError(): UiError = when (this) {
     AppError.UserAlreadyExists -> UiError(ErrorMessageKey.USER_ALREADY_EXISTS)
     AppError.LastAdminProtected -> UiError(ErrorMessageKey.LAST_ADMIN_PROTECTED)
     AppError.InvalidPassword -> UiError(ErrorMessageKey.INVALID_PASSWORD)
+    AppError.TotpRequired -> UiError(ErrorMessageKey.TOTP_REQUIRED)
+    AppError.InvalidTotpCode -> UiError(ErrorMessageKey.INVALID_TOTP_CODE)
     AppError.RateLimited -> UiError(ErrorMessageKey.RATE_LIMITED)
     AppError.NetworkError -> UiError(ErrorMessageKey.NETWORK_ERROR)
     AppError.TimeoutError -> UiError(ErrorMessageKey.TIMEOUT_ERROR)
@@ -80,6 +102,7 @@ internal fun AppError.toSettingsUiError(): UiError = when (this) {
         "path" -> UiError(ErrorMessageKey.REQUIRED_FIELDS)
         "username" -> UiError(ErrorMessageKey.INVALID_USERNAME)
         "password", "newPassword" -> UiError(ErrorMessageKey.PASSWORD_TOO_SHORT)
+        "totpCode" -> UiError(ErrorMessageKey.INVALID_TOTP_CODE)
         else -> UiError(ErrorMessageKey.GENERIC)
     }
     else -> UiError(ErrorMessageKey.GENERIC)

@@ -30,6 +30,8 @@ import fr.passerelle.client.core.designsystem.resources.error_server
 import fr.passerelle.client.core.designsystem.resources.error_setup_already_completed
 import fr.passerelle.client.core.designsystem.resources.error_slug_exists
 import fr.passerelle.client.core.designsystem.resources.error_timeout
+import fr.passerelle.client.core.designsystem.resources.error_totp_required
+import fr.passerelle.client.core.designsystem.resources.error_invalid_totp_code
 import fr.passerelle.client.core.designsystem.resources.error_unauthorized
 import fr.passerelle.client.core.designsystem.resources.error_user_already_exists
 import org.jetbrains.compose.resources.stringResource
@@ -55,6 +57,8 @@ enum class ErrorMessageKey {
     ACCOUNT_DISABLED,
     LAST_ADMIN_PROTECTED,
     INVALID_PASSWORD,
+    TOTP_REQUIRED,
+    INVALID_TOTP_CODE,
     PASSWORD_TOO_SHORT,
     PASSWORD_MISMATCH,
     INVALID_USERNAME,
@@ -135,6 +139,8 @@ fun UiError.resolveMessage(): String = when (key) {
     ErrorMessageKey.ACCOUNT_DISABLED -> stringResource(Res.string.error_account_disabled)
     ErrorMessageKey.LAST_ADMIN_PROTECTED -> stringResource(Res.string.error_last_admin_protected)
     ErrorMessageKey.INVALID_PASSWORD -> stringResource(Res.string.error_invalid_password)
+    ErrorMessageKey.TOTP_REQUIRED -> stringResource(Res.string.error_totp_required)
+    ErrorMessageKey.INVALID_TOTP_CODE -> stringResource(Res.string.error_invalid_totp_code)
     ErrorMessageKey.PASSWORD_TOO_SHORT -> stringResource(Res.string.error_password_too_short)
     ErrorMessageKey.PASSWORD_MISMATCH -> stringResource(Res.string.error_password_mismatch)
     ErrorMessageKey.INVALID_USERNAME -> stringResource(Res.string.error_invalid_username)

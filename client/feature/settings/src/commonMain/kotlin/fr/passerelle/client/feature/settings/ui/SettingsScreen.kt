@@ -73,6 +73,8 @@ import fr.passerelle.client.core.designsystem.resources.error_already_exists
 import fr.passerelle.client.core.designsystem.resources.error_forbidden_path
 import fr.passerelle.client.core.designsystem.resources.error_generic
 import fr.passerelle.client.core.designsystem.resources.error_invalid_credentials
+import fr.passerelle.client.core.designsystem.resources.error_totp_required
+import fr.passerelle.client.core.designsystem.resources.error_invalid_totp_code
 import fr.passerelle.client.core.designsystem.resources.error_invalid_operation
 import fr.passerelle.client.core.designsystem.resources.error_invalid_server_url
 import fr.passerelle.client.core.designsystem.resources.error_invalid_slug
@@ -132,12 +134,16 @@ import fr.passerelle.client.core.designsystem.resources.settings_user_created
 import fr.passerelle.client.core.designsystem.resources.settings_user_deleted
 import fr.passerelle.client.core.designsystem.resources.settings_user_password_reset
 import fr.passerelle.client.core.designsystem.resources.settings_user_updated
+import fr.passerelle.client.core.designsystem.resources.snackbar_recovery_codes_regenerated
 import fr.passerelle.client.core.designsystem.resources.snackbar_root_added
+import fr.passerelle.client.core.designsystem.resources.snackbar_totp_disabled
+import fr.passerelle.client.core.designsystem.resources.snackbar_totp_enabled
 import fr.passerelle.client.core.designsystem.resources.snackbar_root_deleted
 import fr.passerelle.client.core.designsystem.resources.snackbar_root_updated
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.RootFolder
 import fr.passerelle.client.feature.settings.presentation.SettingsUiEvent
+import fr.passerelle.client.feature.settings.presentation.TotpAction
 import fr.passerelle.client.feature.settings.presentation.SettingsUiState
 import fr.passerelle.client.feature.settings.presentation.SettingsViewModel
 import org.jetbrains.compose.resources.getString
@@ -151,6 +157,9 @@ fun SettingsRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val rootAddedMsg = stringResource(Res.string.snackbar_root_added)
+    val totpSetupCompletedMsg = stringResource(Res.string.snackbar_totp_enabled)
+    val totpDisabledMsg = stringResource(Res.string.snackbar_totp_disabled)
+    val recoveryCodesRegeneratedMsg = stringResource(Res.string.snackbar_recovery_codes_regenerated)
     val rootUpdatedMsg = stringResource(Res.string.snackbar_root_updated)
     val rootDeletedMsg = stringResource(Res.string.snackbar_root_deleted)
     val passwordChangedMsg = stringResource(Res.string.settings_password_changed)
@@ -199,6 +208,9 @@ fun SettingsRoute(
                 SettingsUiEvent.UserPasswordReset -> userPasswordResetMsg
                 SettingsUiEvent.InviteRevoked -> inviteRevokedMsg
                 SettingsUiEvent.InviteCopied -> inviteCopiedMsg
+                SettingsUiEvent.TotpSetupCompleted -> totpSetupCompletedMsg
+                SettingsUiEvent.TotpDisabled -> totpDisabledMsg
+                SettingsUiEvent.RecoveryCodesRegenerated -> recoveryCodesRegeneratedMsg
                 is SettingsUiEvent.Error -> event.error.getResolvedMessage()
             }
             snackbarHostState.showSnackbar(msg)
@@ -210,6 +222,17 @@ fun SettingsRoute(
         snackbarHostState = snackbarHostState,
         onRefreshAll = viewModel::refreshAll,
         onOpenChangePassword = viewModel::openChangePassword,
+        onEnableTotp = viewModel::openTotpSetup,
+        onDisableTotp = { viewModel.openTotpAction(TotpAction.DISABLE) },
+        onRegenerateRecoveryCodes = { viewModel.openTotpAction(TotpAction.REGENERATE) },
+        onDismissTotpSetup = viewModel::dismissTotpSetup,
+        onTotpConfirmCodeChanged = viewModel::onTotpConfirmCodeChanged,
+        onSubmitTotpSetup = viewModel::submitTotpSetup,
+        onDismissTotpAction = viewModel::dismissTotpAction,
+        onTotpActionPasswordChanged = viewModel::onTotpActionPasswordChanged,
+        onTotpActionCodeChanged = viewModel::onTotpActionCodeChanged,
+        onSubmitTotpAction = viewModel::submitTotpAction,
+        onDismissRecoveryCodes = viewModel::dismissRecoveryCodes,
         onDismissChangePassword = viewModel::dismissChangePassword,
         onSubmitChangePassword = viewModel::submitChangePassword,
         onRevokeSession = viewModel::revokeSession,
@@ -255,6 +278,17 @@ fun SettingsScreenContent(
     snackbarHostState: SnackbarHostState,
     onRefreshAll: () -> Unit,
     onOpenChangePassword: () -> Unit,
+    onEnableTotp: () -> Unit,
+    onDisableTotp: () -> Unit,
+    onRegenerateRecoveryCodes: () -> Unit,
+    onDismissTotpSetup: () -> Unit,
+    onTotpConfirmCodeChanged: (String) -> Unit,
+    onSubmitTotpSetup: () -> Unit,
+    onDismissTotpAction: () -> Unit,
+    onTotpActionPasswordChanged: (String) -> Unit,
+    onTotpActionCodeChanged: (String) -> Unit,
+    onSubmitTotpAction: () -> Unit,
+    onDismissRecoveryCodes: () -> Unit,
     onDismissChangePassword: () -> Unit,
     onSubmitChangePassword: (String, String, String) -> Unit,
     onRevokeSession: (String) -> Unit,
@@ -479,6 +513,14 @@ fun SettingsScreenContent(
                     onOpenChangePassword = onOpenChangePassword,
                 )
 
+                SettingsTotpCard(
+                    totpStatus = uiState.totpStatus,
+                    isLoading = uiState.isLoadingTotp,
+                    onEnable = onEnableTotp,
+                    onDisable = onDisableTotp,
+                    onRegenerateRecoveryCodes = onRegenerateRecoveryCodes,
+                )
+
                 SettingsSessionsCard(
                     sessions = uiState.sessions,
                     isLoading = uiState.isLoadingSessions,
@@ -550,6 +592,37 @@ fun SettingsScreenContent(
                 }
             }
         }
+    }
+
+    if (uiState.isTotpSetupOpen && uiState.totpSetup != null) {
+        TotpSetupDialog(
+            setup = uiState.totpSetup,
+            confirmCode = uiState.totpConfirmCode,
+            isBusy = uiState.isTotpBusy,
+            onConfirmCodeChanged = onTotpConfirmCodeChanged,
+            onDismiss = onDismissTotpSetup,
+            onSubmit = onSubmitTotpSetup,
+        )
+    }
+
+    uiState.totpAction?.let { action ->
+        TotpActionDialog(
+            action = action,
+            password = uiState.totpActionPassword,
+            code = uiState.totpActionCode,
+            isBusy = uiState.isTotpBusy,
+            onPasswordChanged = onTotpActionPasswordChanged,
+            onCodeChanged = onTotpActionCodeChanged,
+            onDismiss = onDismissTotpAction,
+            onSubmit = onSubmitTotpAction,
+        )
+    }
+
+    uiState.recoveryCodes?.let { codes ->
+        RecoveryCodesDialog(
+            codes = codes,
+            onDismiss = onDismissRecoveryCodes,
+        )
     }
 
     if (uiState.isChangePasswordOpen) {
@@ -873,5 +946,7 @@ private suspend fun UiError.getResolvedMessage(): String = when (key) {
     ErrorMessageKey.INVALID_SERVER_URL -> getString(Res.string.error_invalid_server_url)
     ErrorMessageKey.REQUIRED_FIELDS -> getString(Res.string.error_required_fields)
     ErrorMessageKey.SERVER_ERROR -> getString(Res.string.error_server, statusCode ?: 500)
+    ErrorMessageKey.TOTP_REQUIRED -> getString(Res.string.error_totp_required)
+    ErrorMessageKey.INVALID_TOTP_CODE -> getString(Res.string.error_invalid_totp_code)
     ErrorMessageKey.GENERIC -> getString(Res.string.error_generic)
 }

@@ -34,6 +34,18 @@ data class CurrentUser(
     val role: UserRole,
     val rootPermissions: List<UserRootPermission>,
     val createdAt: Instant,
+    val totpEnabled: Boolean = false,
+)
+
+data class TotpStatus(
+    val enabled: Boolean,
+    val pendingSetup: Boolean,
+    val unusedRecoveryCodes: Long,
+)
+
+data class TotpSetup(
+    val secret: String,
+    val otpauthUrl: String,
 )
 
 data class AuthStatus(

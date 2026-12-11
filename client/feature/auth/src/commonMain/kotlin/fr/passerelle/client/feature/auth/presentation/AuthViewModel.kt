@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
 import fr.passerelle.client.core.designsystem.error.UiError
+import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.error.onError
 import fr.passerelle.client.core.domain.error.onSuccess
 import fr.passerelle.client.core.domain.usecase.AcceptInviteUseCase
@@ -106,6 +107,16 @@ class AuthViewModel(
         _uiState.update { it.copy(inviteTokenInput = value, invitePreview = null, error = null) }
     }
 
+    fun onTotpCodeChanged(value: String) {
+        _uiState.update { it.copy(totpCode = value, error = null) }
+    }
+
+    fun onToggleUseRecoveryCode() {
+        _uiState.update {
+            it.copy(useRecoveryCode = !it.useRecoveryCode, totpCode = "", error = null)
+        }
+    }
+
     fun onTogglePasswordVisibility() {
         _uiState.update { it.copy(isPasswordVisible = !it.isPasswordVisible) }
     }
@@ -198,11 +209,21 @@ class AuthViewModel(
                 username = current.username,
                 password = current.password,
                 deviceName = platformActions.deviceName,
+                totpCode = current.totpCode,
+                recoveryCode = if (current.useRecoveryCode) current.totpCode else null,
             ).onSuccess {
-                _uiState.update { it.copy(isLoading = false, error = null) }
+                _uiState.update {
+                    it.copy(isLoading = false, error = null, requiresTotp = false, totpCode = "")
+                }
                 _events.emit(AuthEvent.LoginSucceeded)
             }.onError { appError ->
-                _uiState.update { it.copy(isLoading = false, error = appError.toAuthUiError()) }
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        requiresTotp = appError is AppError.TotpRequired,
+                        error = appError.toAuthUiError(),
+                    )
+                }
             }
         }
     }

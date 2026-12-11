@@ -64,6 +64,7 @@ internal fun fr.passerelle.client.core.data.remote.dto.CurrentUserDto.toDomain()
         role = fr.passerelle.client.core.domain.model.UserRole.fromApiValue(role),
         rootPermissions = rootPermissions.map { it.toDomain() },
         createdAt = Instant.parse(createdAt),
+        totpEnabled = totpEnabled,
     )
 
 internal fun fr.passerelle.client.core.data.remote.dto.SessionDto.toDomain():
@@ -232,3 +233,18 @@ internal fun fr.passerelle.client.core.data.remote.dto.RootFolderDto.toDomain():
         isOsReadOnly = isOsReadOnly,
     )
 
+
+internal fun fr.passerelle.client.core.data.remote.dto.TotpStatusDto.toDomain():
+    fr.passerelle.client.core.domain.model.TotpStatus =
+    fr.passerelle.client.core.domain.model.TotpStatus(
+        enabled = enabled,
+        pendingSetup = pendingSetup,
+        unusedRecoveryCodes = unusedRecoveryCodes,
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.TotpSetupDto.toDomain():
+    fr.passerelle.client.core.domain.model.TotpSetup =
+    fr.passerelle.client.core.domain.model.TotpSetup(
+        secret = secret,
+        otpauthUrl = otpauthUrl,
+    )

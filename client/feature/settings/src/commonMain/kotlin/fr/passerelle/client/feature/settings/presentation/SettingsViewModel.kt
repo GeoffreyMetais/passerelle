@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
 import fr.passerelle.client.core.designsystem.error.UiError
+import fr.passerelle.client.core.domain.error.map
 import fr.passerelle.client.core.domain.error.onError
 import fr.passerelle.client.core.domain.error.onSuccess
 import fr.passerelle.client.core.domain.model.RootFolder
@@ -12,6 +13,11 @@ import fr.passerelle.client.core.domain.model.UserRole
 import fr.passerelle.client.core.domain.model.UserRootPermission
 import fr.passerelle.client.core.domain.usecase.AddRootFolderUseCase
 import fr.passerelle.client.core.domain.usecase.ChangePasswordUseCase
+import fr.passerelle.client.core.domain.usecase.ConfirmTotpSetupUseCase
+import fr.passerelle.client.core.domain.usecase.DisableTotpUseCase
+import fr.passerelle.client.core.domain.usecase.GetTotpStatusUseCase
+import fr.passerelle.client.core.domain.usecase.RegenerateRecoveryCodesUseCase
+import fr.passerelle.client.core.domain.usecase.StartTotpSetupUseCase
 import fr.passerelle.client.core.domain.usecase.CreateInviteUseCase
 import fr.passerelle.client.core.domain.usecase.CreateUserUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteInviteUseCase
@@ -67,6 +73,11 @@ class SettingsViewModel(
     private val getInvitesUseCase: GetInvitesUseCase,
     private val createInviteUseCase: CreateInviteUseCase,
     private val deleteInviteUseCase: DeleteInviteUseCase,
+    private val getTotpStatusUseCase: GetTotpStatusUseCase,
+    private val startTotpSetupUseCase: StartTotpSetupUseCase,
+    private val confirmTotpSetupUseCase: ConfirmTotpSetupUseCase,
+    private val disableTotpUseCase: DisableTotpUseCase,
+    private val regenerateRecoveryCodesUseCase: RegenerateRecoveryCodesUseCase,
     private val platformActions: PlatformActions,
 ) : ViewModel() {
 
@@ -118,10 +129,12 @@ class SettingsViewModel(
             refreshCurrentUserUseCase()
         }
         refreshSessions()
+        refreshTotpStatus()
     }
 
     fun refreshAll() {
         refreshSessions()
+        refreshTotpStatus()
         if (uiState.value.isAdmin) {
             refreshRoots()
             refreshUsersAndInvites()
@@ -539,5 +552,140 @@ class SettingsViewModel(
                     _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
                 }
         }
+    }
+
+    fun refreshTotpStatus() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingTotp = true) }
+            getTotpStatusUseCase()
+                .onSuccess { status ->
+                    _uiState.update { it.copy(isLoadingTotp = false, totpStatus = status) }
+                }
+                .onError {
+                    _uiState.update { it.copy(isLoadingTotp = false) }
+                }
+        }
+    }
+
+    fun openTotpSetup() {
+        if (_uiState.value.isTotpBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTotpBusy = true) }
+            startTotpSetupUseCase()
+                .onSuccess { setup ->
+                    _uiState.update {
+                        it.copy(
+                            isTotpBusy = false,
+                            isTotpSetupOpen = true,
+                            totpSetup = setup,
+                            totpConfirmCode = "",
+                        )
+                    }
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isTotpBusy = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun dismissTotpSetup() {
+        if (_uiState.value.isTotpBusy) return
+        _uiState.update { it.copy(isTotpSetupOpen = false, totpSetup = null, totpConfirmCode = "") }
+    }
+
+    fun onTotpConfirmCodeChanged(value: String) {
+        _uiState.update { it.copy(totpConfirmCode = value) }
+    }
+
+    fun submitTotpSetup() {
+        val current = _uiState.value
+        if (current.isTotpBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTotpBusy = true) }
+            confirmTotpSetupUseCase(current.totpConfirmCode)
+                .onSuccess { codes ->
+                    _uiState.update {
+                        it.copy(
+                            isTotpBusy = false,
+                            isTotpSetupOpen = false,
+                            totpSetup = null,
+                            totpConfirmCode = "",
+                            recoveryCodes = codes,
+                        )
+                    }
+                    refreshTotpStatus()
+                    _events.emit(SettingsUiEvent.TotpSetupCompleted)
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isTotpBusy = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun openTotpAction(action: TotpAction) {
+        _uiState.update { it.copy(totpAction = action, totpActionPassword = "", totpActionCode = "") }
+    }
+
+    fun dismissTotpAction() {
+        if (_uiState.value.isTotpBusy) return
+        _uiState.update { it.copy(totpAction = null, totpActionPassword = "", totpActionCode = "") }
+    }
+
+    fun onTotpActionPasswordChanged(value: String) {
+        _uiState.update { it.copy(totpActionPassword = value) }
+    }
+
+    fun onTotpActionCodeChanged(value: String) {
+        _uiState.update { it.copy(totpActionCode = value) }
+    }
+
+    fun submitTotpAction() {
+        val current = _uiState.value
+        if (current.isTotpBusy || current.totpAction == null) return
+        val action = current.totpAction
+        viewModelScope.launch {
+            _uiState.update { it.copy(isTotpBusy = true) }
+            val result = if (action == TotpAction.DISABLE) {
+                disableTotpUseCase(
+                    password = current.totpActionPassword,
+                    totpCode = current.totpActionCode,
+                ).map { emptyList<String>() }
+            } else {
+                regenerateRecoveryCodesUseCase(
+                    password = current.totpActionPassword,
+                    totpCode = current.totpActionCode,
+                )
+            }
+            result
+                .onSuccess { codes ->
+                    _uiState.update {
+                        it.copy(
+                            isTotpBusy = false,
+                            totpAction = null,
+                            totpActionPassword = "",
+                            totpActionCode = "",
+                            recoveryCodes = codes.ifEmpty { null },
+                        )
+                    }
+                    refreshTotpStatus()
+                    _events.emit(
+                        if (action == TotpAction.DISABLE) {
+                            SettingsUiEvent.TotpDisabled
+                        } else {
+                            SettingsUiEvent.RecoveryCodesRegenerated
+                        }
+                    )
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isTotpBusy = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun dismissRecoveryCodes() {
+        _uiState.update { it.copy(recoveryCodes = null) }
     }
 }
