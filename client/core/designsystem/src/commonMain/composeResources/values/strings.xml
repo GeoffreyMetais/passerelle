@@ -307,4 +307,7 @@
     <string name="settings_totp_close">Fermer</string>
     <string name="settings_totp_password_label">Mot de passe (confirmation requise)</string>
     <string name="settings_totp_code_label">Code TOTP ou code de récupération</string>
+    <string name="snackbar_totp_enabled">Authentification à deux facteurs activée. Codes de récupération générés.</string>
+    <string name="snackbar_totp_disabled">Authentification à deux facteurs désactivée.</string>
+    <string name="snackbar_recovery_codes_regenerated">Nouveaux codes de récupération générés.</string>
 </resources>

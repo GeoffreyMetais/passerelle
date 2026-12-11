@@ -307,4 +307,7 @@
     <string name="settings_totp_close">Close</string>
     <string name="settings_totp_password_label">Password (confirmation required)</string>
     <string name="settings_totp_code_label">TOTP code or recovery code</string>
+    <string name="snackbar_totp_enabled">Two-factor authentication enabled. Recovery codes generated.</string>
+    <string name="snackbar_totp_disabled">Two-factor authentication disabled.</string>
+    <string name="snackbar_recovery_codes_regenerated">New recovery codes generated.</string>
 </resources>

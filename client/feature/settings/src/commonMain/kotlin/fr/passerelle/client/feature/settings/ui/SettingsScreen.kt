@@ -152,6 +152,9 @@ fun SettingsRoute(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val rootAddedMsg = stringResource(Res.string.snackbar_root_added)
+    val totpSetupCompletedMsg = stringResource(Res.string.snackbar_totp_enabled)
+    val totpDisabledMsg = stringResource(Res.string.snackbar_totp_disabled)
+    val recoveryCodesRegeneratedMsg = stringResource(Res.string.snackbar_recovery_codes_regenerated)
     val rootUpdatedMsg = stringResource(Res.string.snackbar_root_updated)
     val rootDeletedMsg = stringResource(Res.string.snackbar_root_deleted)
     val passwordChangedMsg = stringResource(Res.string.settings_password_changed)
@@ -200,6 +203,9 @@ fun SettingsRoute(
                 SettingsUiEvent.UserPasswordReset -> userPasswordResetMsg
                 SettingsUiEvent.InviteRevoked -> inviteRevokedMsg
                 SettingsUiEvent.InviteCopied -> inviteCopiedMsg
+                SettingsUiEvent.TotpSetupCompleted -> totpSetupCompletedMsg
+                SettingsUiEvent.TotpDisabled -> totpDisabledMsg
+                SettingsUiEvent.RecoveryCodesRegenerated -> recoveryCodesRegeneratedMsg
                 is SettingsUiEvent.Error -> event.error.getResolvedMessage()
             }
             snackbarHostState.showSnackbar(msg)
@@ -935,5 +941,7 @@ private suspend fun UiError.getResolvedMessage(): String = when (key) {
     ErrorMessageKey.INVALID_SERVER_URL -> getString(Res.string.error_invalid_server_url)
     ErrorMessageKey.REQUIRED_FIELDS -> getString(Res.string.error_required_fields)
     ErrorMessageKey.SERVER_ERROR -> getString(Res.string.error_server, statusCode ?: 500)
+    ErrorMessageKey.TOTP_REQUIRED -> getString(Res.string.error_totp_required)
+    ErrorMessageKey.INVALID_TOTP_CODE -> getString(Res.string.error_invalid_totp_code)
     ErrorMessageKey.GENERIC -> getString(Res.string.error_generic)
 }
