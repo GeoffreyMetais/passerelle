@@ -1,7 +1,7 @@
 use crate::domain::entities::{DirectoryListing, SortBy, SortOrder};
 use crate::domain::errors::DomainError;
 use crate::infrastructure::http::error::ApiError;
-use crate::infrastructure::http::state::{AdminAuth, AppState};
+use crate::infrastructure::http::state::{AppState, AuthUser};
 use axum::Json;
 use axum::body::Body;
 use axum::extract::{Query, Request, State};
@@ -26,12 +26,13 @@ pub struct ListFilesQuery {
 
 pub async fn list_files(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     Query(query): Query<ListFilesQuery>,
 ) -> Result<Json<DirectoryListing>, ApiError> {
     let listing = state
         .files
         .list_directory(
+            &actor,
             &query.path,
             query.sort_by,
             query.sort_order,
@@ -63,21 +64,24 @@ pub struct SearchFilesQuery {
 
 pub async fn search_files(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     Query(query): Query<SearchFilesQuery>,
 ) -> Result<Json<crate::domain::entities::SearchResult>, ApiError> {
     let result = state
         .files
-        .search_files(crate::domain::entities::SearchOptions {
-            query: query.q,
-            base_path: query.path,
-            show_hidden: query.show_hidden,
-            category: query.category,
-            sort_by: query.sort_by,
-            sort_order: query.sort_order,
-            limit: query.limit,
-            refresh: query.refresh,
-        })
+        .search_files(
+            &actor,
+            crate::domain::entities::SearchOptions {
+                query: query.q,
+                base_path: query.path,
+                show_hidden: query.show_hidden,
+                category: query.category,
+                sort_by: query.sort_by,
+                sort_order: query.sort_order,
+                limit: query.limit,
+                refresh: query.refresh,
+            },
+        )
         .await?;
     Ok(Json(result))
 }
@@ -90,11 +94,11 @@ pub struct PathQuery {
 
 pub async fn get_thumbnail(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     headers: HeaderMap,
     Query(query): Query<PathQuery>,
 ) -> Result<Response, ApiError> {
-    let payload = state.files.get_thumbnail(&query.path).await?;
+    let payload = state.files.get_thumbnail(&actor, &query.path).await?;
 
     if let Some(if_none_match) = headers
         .get(header::IF_NONE_MATCH)
@@ -141,10 +145,13 @@ pub struct DownloadTicketResponse {
 
 pub async fn create_download_ticket(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     Json(body): Json<DownloadTicketRequest>,
 ) -> Result<Json<DownloadTicketResponse>, ApiError> {
-    let meta = state.files.resolve_download(&body.path).await?;
+    let meta = state
+        .files
+        .resolve_download(Some(&actor), &body.path)
+        .await?;
     let (ticket, expires_in_seconds) = state
         .auth
         .issue_download_ticket(meta.relative_path.as_str())?;
@@ -169,7 +176,7 @@ pub async fn download_admin_file(
     Query(query): Query<AdminDownloadQuery>,
     req: Request,
 ) -> Result<Response, ApiError> {
-    if let Some(auth_header) = headers.get(header::AUTHORIZATION) {
+    let actor = if let Some(auth_header) = headers.get(header::AUTHORIZATION) {
         let token = auth_header
             .to_str()
             .ok()
@@ -177,18 +184,28 @@ pub async fn download_admin_file(
             .map(str::trim)
             .filter(|t| !t.is_empty())
             .ok_or(ApiError(DomainError::Unauthorized))?;
-        state.auth.verify_access_token(token).map_err(ApiError)?;
+        Some(
+            state
+                .auth
+                .authenticate_token(token)
+                .await
+                .map_err(ApiError)?,
+        )
     } else if let Some(ticket) = query.ticket.as_deref() {
         let rel_path = crate::domain::value_objects::RelativeFilePath::parse(&query.path)
             .map_err(|_| ApiError(DomainError::Unauthorized))?;
         if !state.auth.verify_download_ticket(ticket, rel_path.as_str()) {
             return Err(ApiError(DomainError::Unauthorized));
         }
+        None
     } else {
         return Err(ApiError(DomainError::Unauthorized));
-    }
+    };
 
-    let meta = state.files.resolve_download(&query.path).await?;
+    let meta = state
+        .files
+        .resolve_download(actor.as_ref(), &query.path)
+        .await?;
     let abs_path = state.path_guard.resolve(&meta.relative_path)?;
 
     let mut response = ServeFile::new(abs_path)
@@ -250,54 +267,54 @@ pub struct TransferFilesRequest {
 
 pub async fn rename_file(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     Json(body): Json<RenameFileRequest>,
 ) -> Result<Json<crate::application::file_use_cases::RenameResult>, ApiError> {
     let res = state
         .files
-        .rename_file(&body.path, &body.new_name, body.overwrite)
+        .rename_file(&actor, &body.path, &body.new_name, body.overwrite)
         .await?;
     Ok(Json(res))
 }
 
 pub async fn delete_preview(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     Json(body): Json<DeleteFilesRequest>,
 ) -> Result<Json<crate::application::file_use_cases::DeletePreviewResult>, ApiError> {
-    let res = state.files.delete_preview(&body.paths).await?;
+    let res = state.files.delete_preview(&actor, &body.paths).await?;
     Ok(Json(res))
 }
 
 pub async fn delete_files(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     Json(body): Json<DeleteFilesRequest>,
 ) -> Result<Json<crate::application::file_use_cases::DeleteResult>, ApiError> {
-    let res = state.files.delete_files(&body.paths).await?;
+    let res = state.files.delete_files(&actor, &body.paths).await?;
     Ok(Json(res))
 }
 
 pub async fn copy_files(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     Json(body): Json<TransferFilesRequest>,
 ) -> Result<Json<crate::application::file_use_cases::CopyResult>, ApiError> {
     let res = state
         .files
-        .copy_files(&body.paths, &body.destination_dir, body.overwrite)
+        .copy_files(&actor, &body.paths, &body.destination_dir, body.overwrite)
         .await?;
     Ok(Json(res))
 }
 
 pub async fn move_files(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     Json(body): Json<TransferFilesRequest>,
 ) -> Result<Json<crate::application::file_use_cases::MoveResult>, ApiError> {
     let res = state
         .files
-        .move_files(&body.paths, &body.destination_dir, body.overwrite)
+        .move_files(&actor, &body.paths, &body.destination_dir, body.overwrite)
         .await?;
     Ok(Json(res))
 }

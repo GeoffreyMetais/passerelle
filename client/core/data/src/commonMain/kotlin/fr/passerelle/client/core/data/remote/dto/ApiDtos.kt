@@ -21,11 +21,132 @@ internal data class RefreshRequestDto(
 )
 
 @Serializable
+internal data class AuthStatusDto(
+    val needsSetup: Boolean,
+)
+
+@Serializable
+internal data class UserSummaryDto(
+    val id: String,
+    val username: String,
+    val role: String,
+)
+
+@Serializable
+internal data class UserRootPermissionDto(
+    val rootName: String,
+    val canWrite: Boolean,
+)
+
+@Serializable
+internal data class CurrentUserDto(
+    val id: String,
+    val username: String,
+    val role: String,
+    val rootPermissions: List<UserRootPermissionDto> = emptyList(),
+    val createdAt: String,
+)
+
+@Serializable
+internal data class ChangePasswordRequestDto(
+    val currentPassword: String,
+    val newPassword: String,
+)
+
+@Serializable
+internal data class SessionDto(
+    val id: String,
+    val deviceName: String,
+    val createdAt: String,
+    val expiresAt: String,
+    val isCurrent: Boolean,
+)
+
+@Serializable
+internal data class SessionsResponseDto(
+    val sessions: List<SessionDto>,
+)
+
+@Serializable
+internal data class InvitePreviewDto(
+    val role: String,
+    val rootPermissions: List<UserRootPermissionDto> = emptyList(),
+    val expiresAt: String,
+)
+
+@Serializable
+internal data class UserAccountDto(
+    val id: String,
+    val username: String,
+    val role: String,
+    val isActive: Boolean,
+    val rootPermissions: List<UserRootPermissionDto> = emptyList(),
+    val createdAt: String,
+)
+
+@Serializable
+internal data class UsersResponseDto(
+    val users: List<UserAccountDto>,
+)
+
+@Serializable
+internal data class CreateUserRequestDto(
+    val username: String,
+    val password: String,
+    val role: String,
+    val rootPermissions: List<UserRootPermissionDto> = emptyList(),
+)
+
+@Serializable
+internal data class UpdateUserRequestDto(
+    val role: String? = null,
+    val isActive: Boolean? = null,
+    val rootPermissions: List<UserRootPermissionDto>? = null,
+)
+
+@Serializable
+internal data class ResetPasswordRequestDto(
+    val newPassword: String,
+)
+
+@Serializable
+internal data class InviteDto(
+    val id: String,
+    val role: String,
+    val rootPermissions: List<UserRootPermissionDto> = emptyList(),
+    val expiresAt: String,
+    val createdAt: String,
+)
+
+@Serializable
+internal data class InvitesResponseDto(
+    val invites: List<InviteDto>,
+)
+
+@Serializable
+internal data class CreateInviteRequestDto(
+    val role: String,
+    val rootPermissions: List<UserRootPermissionDto> = emptyList(),
+    val expiresInSeconds: Long? = null,
+)
+
+@Serializable
+internal data class CreatedInviteDto(
+    val id: String,
+    val token: String,
+    val role: String,
+    val rootPermissions: List<UserRootPermissionDto> = emptyList(),
+    val expiresAt: String,
+    val createdAt: String,
+)
+
+@Serializable
 internal data class AuthSessionDto(
     val accessToken: String,
     val refreshToken: String,
     val expiresInSeconds: Long,
     val publicBaseUrl: String,
+    val user: UserSummaryDto? = null,
 )
 
 @Serializable
@@ -147,6 +268,7 @@ internal data class ShareDto(
     val isActive: Boolean,
     val createdAt: String,
     val lastAccessedAt: String? = null,
+    val createdByUsername: String? = null,
 )
 
 @Serializable

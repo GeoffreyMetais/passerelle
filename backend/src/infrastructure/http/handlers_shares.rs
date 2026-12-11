@@ -4,7 +4,7 @@ use crate::application::share_use_cases::{
 };
 use crate::domain::errors::DomainError;
 use crate::infrastructure::http::error::ApiError;
-use crate::infrastructure::http::state::{AdminAuth, AppState};
+use crate::infrastructure::http::state::{AppState, AuthUser};
 use axum::Json;
 use axum::extract::{Multipart, Path, Query, State};
 use axum::http::{StatusCode, header};
@@ -28,25 +28,25 @@ pub struct ListSharesResponse {
 
 pub async fn create_share(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     Json(payload): Json<CreateShareCommand>,
 ) -> Result<(StatusCode, Json<ShareDto>), ApiError> {
-    let dto = state.shares.create_share(payload).await?;
+    let dto = state.shares.create_share(&actor, payload).await?;
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
 pub async fn create_text_share(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     Json(payload): Json<CreateTextShareCommand>,
 ) -> Result<(StatusCode, Json<ShareDto>), ApiError> {
-    let dto = state.shares.create_text_share(payload).await?;
+    let dto = state.shares.create_text_share(&actor, payload).await?;
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
 pub async fn create_uploaded_file_share(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     mut multipart: Multipart,
 ) -> Result<(StatusCode, Json<ShareDto>), ApiError> {
     let mut filename = "file".to_string();
@@ -106,48 +106,48 @@ pub async fn create_uploaded_file_share(
 
     let dto = state
         .shares
-        .create_uploaded_file_share(cmd, &filename, mime_type, &mut cursor)
+        .create_uploaded_file_share(&actor, cmd, &filename, mime_type, &mut cursor)
         .await?;
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
 pub async fn list_shares(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     Query(query): Query<ListSharesQuery>,
 ) -> Result<Json<ListSharesResponse>, ApiError> {
     let shares = state
         .shares
-        .list_shares(query.path.as_deref(), query.active_only)
+        .list_shares(&actor, query.path.as_deref(), query.active_only)
         .await?;
     Ok(Json(ListSharesResponse { shares }))
 }
 
 pub async fn update_share(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     Path(id): Path<Uuid>,
     Json(payload): Json<UpdateShareCommand>,
 ) -> Result<Json<ShareDto>, ApiError> {
-    let dto = state.shares.update_share(id, payload).await?;
+    let dto = state.shares.update_share(&actor, id, payload).await?;
     Ok(Json(dto))
 }
 
 pub async fn delete_share(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
-    state.shares.delete_share(id).await?;
+    state.shares.delete_share(&actor, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn get_share_qr(
     State(state): State<AppState>,
-    _auth: AdminAuth,
+    AuthUser(actor): AuthUser,
     Path(id): Path<Uuid>,
 ) -> Result<Response, ApiError> {
-    let svg = state.shares.generate_qr_svg(id).await?;
+    let svg = state.shares.generate_qr_svg(&actor, id).await?;
     Ok((
         StatusCode::OK,
         [(header::CONTENT_TYPE, "image/svg+xml; charset=utf-8")],

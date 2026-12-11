@@ -14,10 +14,15 @@ fn argon2_hash_and_verify() {
 fn jwt_and_unlock_cookie_roundtrip() {
     let svc = JwtTokenService::new(b"super-secret-hmac-key-32-bytes!!".to_vec(), 900);
     let sid = Uuid::now_v7();
-    let token = svc.issue_access_token(sid, "admin").unwrap();
-    let (parsed_sid, user) = svc.verify_access_token(&token).unwrap();
-    assert_eq!(parsed_sid, sid);
-    assert_eq!(user, "admin");
+    let uid = Uuid::now_v7();
+    let token = svc
+        .issue_access_token(sid, uid, "admin", crate::domain::entities::UserRole::Admin)
+        .unwrap();
+    let claims = svc.verify_access_token(&token).unwrap();
+    assert_eq!(claims.session_id, sid);
+    assert_eq!(claims.user_id, uid);
+    assert_eq!(claims.username, "admin");
+    assert_eq!(claims.role, crate::domain::entities::UserRole::Admin);
 
     let cookie = svc.sign_unlock_cookie("my-slug", 3600).unwrap();
     assert!(svc.verify_unlock_cookie(&cookie, "my-slug"));

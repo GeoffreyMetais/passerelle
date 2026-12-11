@@ -53,10 +53,33 @@ val coreDataModule = module {
     single<fr.passerelle.client.core.domain.repository.RootFolderRepository> {
         fr.passerelle.client.core.data.repository.RootFolderRepositoryImpl(get(), get(), localCache = get())
     }
+    single<fr.passerelle.client.core.domain.repository.UserManagementRepository> {
+        fr.passerelle.client.core.data.repository.UserManagementRepositoryImpl(get(), get())
+    }
 
     factory { LoginUseCase(get()) }
     factory { LogoutUseCase(get()) }
     factory { ObserveAuthStateUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.GetAuthStatusUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.SetupFirstAdminUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.ObserveCurrentUserUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.RefreshCurrentUserUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.ChangePasswordUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.GetSessionsUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.RevokeSessionUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.RevokeOtherSessionsUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.PreviewInviteUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.AcceptInviteUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.ObserveUsersUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.GetUsersUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.CreateUserUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.UpdateUserUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.ResetUserPasswordUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.DeleteUserUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.ObserveInvitesUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.GetInvitesUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.CreateInviteUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.DeleteInviteUseCase(get()) }
     factory { GetCachedRootDirectoryUseCase(get()) }
     factory { GetCachedDirectoryUseCase(get()) }
     factory { BrowseDirectoryUseCase(get()) }

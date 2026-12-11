@@ -2,9 +2,15 @@ package fr.passerelle.client.feature.auth.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
+import fr.passerelle.client.core.designsystem.error.UiError
 import fr.passerelle.client.core.domain.error.onError
 import fr.passerelle.client.core.domain.error.onSuccess
+import fr.passerelle.client.core.domain.usecase.AcceptInviteUseCase
+import fr.passerelle.client.core.domain.usecase.GetAuthStatusUseCase
 import fr.passerelle.client.core.domain.usecase.LoginUseCase
+import fr.passerelle.client.core.domain.usecase.PreviewInviteUseCase
+import fr.passerelle.client.core.domain.usecase.SetupFirstAdminUseCase
 import fr.passerelle.client.core.platform.PlatformActions
 import fr.passerelle.client.core.platform.ServerUrlProvider
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -18,6 +24,10 @@ import kotlinx.coroutines.launch
 
 class AuthViewModel(
     private val loginUseCase: LoginUseCase,
+    private val getAuthStatusUseCase: GetAuthStatusUseCase,
+    private val setupFirstAdminUseCase: SetupFirstAdminUseCase,
+    private val previewInviteUseCase: PreviewInviteUseCase,
+    private val acceptInviteUseCase: AcceptInviteUseCase,
     private val serverUrlProvider: ServerUrlProvider,
     private val platformActions: PlatformActions,
 ) : ViewModel() {
@@ -33,12 +43,46 @@ class AuthViewModel(
     init {
         viewModelScope.launch {
             val savedUrl = serverUrlProvider.getServerUrl()
+            val initialInvite = platformActions.initialInviteToken
             _uiState.update {
                 it.copy(
                     serverUrl = savedUrl,
                     isServerUrlEditable = serverUrlProvider.isServerUrlConfigurable,
+                    mode = if (initialInvite != null) AuthMode.INVITE else AuthMode.LOGIN,
+                    inviteTokenInput = initialInvite.orEmpty(),
                 )
             }
+            if (savedUrl.isNotBlank()) {
+                if (initialInvite != null) {
+                    verifyInvite()
+                } else {
+                    checkServerStatus(savedUrl)
+                }
+            }
+        }
+    }
+
+    fun checkServerStatus(urlOverride: String? = null) {
+        val targetUrl = (urlOverride ?: _uiState.value.serverUrl).trim()
+        if (targetUrl.isEmpty()) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCheckingStatus = true) }
+            getAuthStatusUseCase(targetUrl)
+                .onSuccess { status ->
+                    _uiState.update { current ->
+                        val nextMode = if (status.needsSetup) {
+                            AuthMode.SETUP
+                        } else if (current.mode == AuthMode.SETUP) {
+                            AuthMode.LOGIN
+                        } else {
+                            current.mode
+                        }
+                        current.copy(isCheckingStatus = false, mode = nextMode)
+                    }
+                }
+                .onError {
+                    _uiState.update { it.copy(isCheckingStatus = false) }
+                }
         }
     }
 
@@ -54,14 +98,91 @@ class AuthViewModel(
         _uiState.update { it.copy(password = value, error = null) }
     }
 
+    fun onConfirmPasswordChanged(value: String) {
+        _uiState.update { it.copy(confirmPassword = value, error = null) }
+    }
+
+    fun onInviteTokenChanged(value: String) {
+        _uiState.update { it.copy(inviteTokenInput = value, invitePreview = null, error = null) }
+    }
+
     fun onTogglePasswordVisibility() {
         _uiState.update { it.copy(isPasswordVisible = !it.isPasswordVisible) }
+    }
+
+    fun switchToInviteMode() {
+        _uiState.update {
+            it.copy(
+                mode = AuthMode.INVITE,
+                password = "",
+                confirmPassword = "",
+                error = null,
+            )
+        }
+    }
+
+    fun switchToLoginMode() {
+        _uiState.update {
+            it.copy(
+                mode = AuthMode.LOGIN,
+                password = "",
+                confirmPassword = "",
+                invitePreview = null,
+                error = null,
+            )
+        }
+        val url = _uiState.value.serverUrl
+        if (url.isNotBlank()) {
+            checkServerStatus(url)
+        }
+    }
+
+    fun verifyInvite() {
+        val current = _uiState.value
+        if (current.isLoading) return
+        viewModelScope.launch {
+            val resolvedUrl = current.serverUrl.ifBlank { serverUrlProvider.getServerUrl() }
+            val normalizedUrl = LoginUseCase.normalizeServerUrl(resolvedUrl)
+            _uiState.update {
+                it.copy(
+                    serverUrl = normalizedUrl ?: it.serverUrl,
+                    isLoading = true,
+                    error = null,
+                )
+            }
+            previewInviteUseCase(
+                serverUrl = normalizedUrl ?: resolvedUrl,
+                rawTokenOrUrl = current.inviteTokenInput,
+            ).onSuccess { preview ->
+                _uiState.update {
+                    it.copy(isLoading = false, invitePreview = preview, error = null)
+                }
+            }.onError { err ->
+                _uiState.update {
+                    it.copy(isLoading = false, invitePreview = null, error = err.toAuthUiError())
+                }
+            }
+        }
     }
 
     fun submit() {
         val current = _uiState.value
         if (current.isLoading) return
 
+        when (current.mode) {
+            AuthMode.LOGIN -> submitLogin(current)
+            AuthMode.SETUP -> submitSetup(current)
+            AuthMode.INVITE -> {
+                if (current.invitePreview == null) {
+                    verifyInvite()
+                } else {
+                    submitAcceptInvite(current)
+                }
+            }
+        }
+    }
+
+    private fun submitLogin(current: AuthUiState) {
         viewModelScope.launch {
             val resolvedUrl = current.serverUrl.ifBlank { serverUrlProvider.getServerUrl() }
             val normalizedUrl = LoginUseCase.normalizeServerUrl(resolvedUrl)
@@ -79,6 +200,76 @@ class AuthViewModel(
                 deviceName = platformActions.deviceName,
             ).onSuccess {
                 _uiState.update { it.copy(isLoading = false, password = "", error = null) }
+                _events.emit(AuthEvent.LoginSucceeded)
+            }.onError { appError ->
+                _uiState.update { it.copy(isLoading = false, error = appError.toAuthUiError()) }
+            }
+        }
+    }
+
+    private fun submitSetup(current: AuthUiState) {
+        if (current.password != current.confirmPassword) {
+            _uiState.update { it.copy(error = UiError(ErrorMessageKey.PASSWORD_MISMATCH)) }
+            return
+        }
+        viewModelScope.launch {
+            val resolvedUrl = current.serverUrl.ifBlank { serverUrlProvider.getServerUrl() }
+            val normalizedUrl = LoginUseCase.normalizeServerUrl(resolvedUrl)
+            _uiState.update {
+                it.copy(
+                    serverUrl = normalizedUrl ?: it.serverUrl,
+                    isLoading = true,
+                    error = null,
+                )
+            }
+            setupFirstAdminUseCase(
+                serverUrl = normalizedUrl ?: resolvedUrl,
+                username = current.username,
+                password = current.password,
+                deviceName = platformActions.deviceName,
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(isLoading = false, password = "", confirmPassword = "", error = null)
+                }
+                _events.emit(AuthEvent.LoginSucceeded)
+            }.onError { appError ->
+                _uiState.update { it.copy(isLoading = false, error = appError.toAuthUiError()) }
+            }
+        }
+    }
+
+    private fun submitAcceptInvite(current: AuthUiState) {
+        if (current.password != current.confirmPassword) {
+            _uiState.update { it.copy(error = UiError(ErrorMessageKey.PASSWORD_MISMATCH)) }
+            return
+        }
+        viewModelScope.launch {
+            val resolvedUrl = current.serverUrl.ifBlank { serverUrlProvider.getServerUrl() }
+            val normalizedUrl = LoginUseCase.normalizeServerUrl(resolvedUrl)
+            _uiState.update {
+                it.copy(
+                    serverUrl = normalizedUrl ?: it.serverUrl,
+                    isLoading = true,
+                    error = null,
+                )
+            }
+            acceptInviteUseCase(
+                serverUrl = normalizedUrl ?: resolvedUrl,
+                rawTokenOrUrl = current.inviteTokenInput,
+                username = current.username,
+                password = current.password,
+                deviceName = platformActions.deviceName,
+            ).onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        password = "",
+                        confirmPassword = "",
+                        inviteTokenInput = "",
+                        invitePreview = null,
+                        error = null,
+                    )
+                }
                 _events.emit(AuthEvent.LoginSucceeded)
             }.onError { appError ->
                 _uiState.update { it.copy(isLoading = false, error = appError.toAuthUiError()) }

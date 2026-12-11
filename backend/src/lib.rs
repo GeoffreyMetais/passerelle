@@ -8,15 +8,17 @@ use crate::application::auth_use_cases::{ACCESS_TOKEN_TTL_SECONDS, AuthUseCases}
 use crate::application::file_use_cases::FileUseCases;
 use crate::application::root_use_cases::RootUseCases;
 use crate::application::share_use_cases::ShareUseCases;
+use crate::application::user_use_cases::UserUseCases;
 use crate::domain::errors::DomainError;
-use crate::domain::ports::{PasswordHasher, RootFolderRepository, RootRegistryPort};
+use crate::domain::ports::{RootFolderRepository, RootRegistryPort};
 use crate::infrastructure::config::{Config, extract_url_path_prefix};
 use crate::infrastructure::fs::{LocalFileSystem, LocalUploadStorage, PathGuard, WebpThumbnailer};
 use crate::infrastructure::http::build_router;
 use crate::infrastructure::http::rate_limit::RateLimiter;
 use crate::infrastructure::http::state::AppState;
 use crate::infrastructure::persistence::{
-    SqliteRootFolderRepository, SqliteSessionRepository, SqliteShareRepository, init_sqlite_pool,
+    SqliteInviteRepository, SqliteRootFolderRepository, SqliteSessionRepository,
+    SqliteShareRepository, SqliteUserRepository, init_sqlite_pool,
 };
 use crate::infrastructure::security::{Argon2Hasher, JwtTokenService};
 use axum::Router;
@@ -51,6 +53,8 @@ pub async fn build_app_with_limits(
         .spawn_background_refresher(Duration::from_secs(config.search_index_refresh_secs));
     let thumbnailer = Arc::new(WebpThumbnailer::new(path_guard.clone(), &config.state_dir).await?);
 
+    let user_repo = Arc::new(SqliteUserRepository::new(pool.clone()));
+    let invite_repo = Arc::new(SqliteInviteRepository::new(pool.clone()));
     let share_repo = Arc::new(SqliteShareRepository::new(pool.clone()));
     let session_repo = Arc::new(SqliteSessionRepository::new(pool));
     let hasher = Arc::new(Argon2Hasher);
@@ -58,28 +62,52 @@ pub async fn build_app_with_limits(
         config.jwt_secret.as_bytes().to_vec(),
         ACCESS_TOKEN_TTL_SECONDS,
     ));
-
-    let admin_password_hash = hasher.hash_password(&config.admin_password)?;
+    let root_registry: Arc<dyn RootRegistryPort> = Arc::new(path_guard.clone());
 
     let auth = AuthUseCases::new(
-        config.admin_username.clone(),
-        admin_password_hash,
         config.public_base_url.clone(),
-        session_repo,
+        user_repo.clone(),
+        session_repo.clone(),
+        share_repo.clone(),
         hasher.clone(),
         token_service.clone(),
+    );
+
+    // Optional headless/Docker bootstrap: seed the initial admin when env credentials are provided and DB has 0 users.
+    if let Some(ref env_password) = config.admin_password {
+        if auth
+            .seed_initial_admin_if_empty(&config.admin_username, env_password)
+            .await?
+        {
+            tracing::info!(
+                username = %config.admin_username,
+                "Seeded initial administrator account from environment variables"
+            );
+        }
+    }
+
+    let users = UserUseCases::new(
+        user_repo,
+        invite_repo,
+        session_repo,
+        share_repo.clone(),
+        hasher.clone(),
+        token_service.clone(),
+        auth.clone(),
     );
     let files = FileUseCases::new(
         local_fs.clone(),
         local_fs.clone(),
         share_repo.clone(),
         thumbnailer,
+        root_registry.clone(),
     );
     let upload_storage = Arc::new(LocalUploadStorage::new(config.state_dir.clone()));
     let shares = ShareUseCases::new(
         share_repo,
         local_fs,
         upload_storage.clone(),
+        root_registry.clone(),
         hasher,
         token_service,
         config.public_base_url.clone(),
@@ -87,12 +115,13 @@ pub async fn build_app_with_limits(
         config.max_upload_size_bytes,
         config.max_text_size_bytes,
     );
-    let roots = RootUseCases::new(root_repo, Arc::new(path_guard.clone()));
+    let roots = RootUseCases::new(root_repo, root_registry);
 
     let public_path_prefix = extract_url_path_prefix(&config.public_base_url);
 
     let state = AppState {
         auth,
+        users,
         files,
         shares,
         roots,

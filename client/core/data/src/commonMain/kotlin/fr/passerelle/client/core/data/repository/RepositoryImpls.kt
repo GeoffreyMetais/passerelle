@@ -95,7 +95,45 @@ internal class AuthRepositoryImpl(
     private val isAuthenticatedState: StateFlow<Boolean> =
         MappedStateFlow(sessionStore.session) { it != null }
 
+    private val _currentUser = MutableStateFlow<fr.passerelle.client.core.domain.model.CurrentUser?>(null)
+
     override fun observeIsAuthenticated(): StateFlow<Boolean> = isAuthenticatedState
+
+    override fun observeCurrentUser(): StateFlow<fr.passerelle.client.core.domain.model.CurrentUser?> =
+        _currentUser.asStateFlow()
+
+    override suspend fun getAuthStatus(serverUrl: String): Resource<fr.passerelle.client.core.domain.model.AuthStatus> {
+        val normalizedUrl = serverUrl.trim().trimEnd('/')
+        return safeApiCall {
+            val dto = httpClient.get("$normalizedUrl/api/v1/auth/status")
+                .body<fr.passerelle.client.core.data.remote.dto.AuthStatusDto>()
+            fr.passerelle.client.core.domain.model.AuthStatus(needsSetup = dto.needsSetup)
+        }
+    }
+
+    override suspend fun setupFirstAdmin(
+        serverUrl: String,
+        username: String,
+        password: String,
+        deviceName: String,
+    ): Resource<AuthSession> {
+        val normalizedUrl = serverUrl.trim().trimEnd('/')
+        serverUrlProvider.setServerUrl(normalizedUrl)
+        return safeApiCall {
+            httpClient.post("$normalizedUrl/api/v1/auth/setup") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    LoginRequestDto(
+                        username = username,
+                        password = password,
+                        deviceName = deviceName,
+                    )
+                )
+            }.body<AuthSessionDto>().toDomain()
+        }.onSuccess { session ->
+            persistSession(session)
+        }
+    }
 
     override suspend fun login(
         serverUrl: String,
@@ -117,14 +155,7 @@ internal class AuthRepositoryImpl(
                 )
             }.body<AuthSessionDto>().toDomain()
         }.onSuccess { session ->
-            sessionStore.save(
-                StoredSession(
-                    accessToken = session.accessToken,
-                    refreshToken = session.refreshToken,
-                    publicBaseUrl = session.publicBaseUrl,
-                )
-            )
-            httpClient.clearCachedBearerTokens()
+            persistSession(session)
         }
     }
 
@@ -138,6 +169,7 @@ internal class AuthRepositoryImpl(
             Resource.Success(Unit)
         }
         sessionStore.clear()
+        _currentUser.value = null
         localCache?.remove(ROOT_DIRECTORY_CACHE_KEY)
         httpClient.clearCachedBearerTokens()
         return when (result) {
@@ -147,6 +179,119 @@ internal class AuthRepositoryImpl(
             } else {
                 result
             }
+        }
+    }
+
+    override suspend fun refreshCurrentUser(): Resource<fr.passerelle.client.core.domain.model.CurrentUser> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.get("$baseUrl/api/v1/auth/me")
+                .body<fr.passerelle.client.core.data.remote.dto.CurrentUserDto>()
+                .toDomain()
+        }.onSuccess { user ->
+            _currentUser.value = user
+        }
+    }
+
+    override suspend fun changePassword(
+        currentPassword: String,
+        newPassword: String,
+    ): Resource<Unit> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.post("$baseUrl/api/v1/auth/password") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    fr.passerelle.client.core.data.remote.dto.ChangePasswordRequestDto(
+                        currentPassword = currentPassword,
+                        newPassword = newPassword,
+                    )
+                )
+            }
+            Unit
+        }
+    }
+
+    override suspend fun getSessions(): Resource<List<fr.passerelle.client.core.domain.model.UserSessionInfo>> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.get("$baseUrl/api/v1/auth/sessions")
+                .body<fr.passerelle.client.core.data.remote.dto.SessionsResponseDto>()
+                .sessions
+                .map { it.toDomain() }
+        }
+    }
+
+    override suspend fun revokeSession(sessionId: String): Resource<Unit> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.delete("$baseUrl/api/v1/auth/sessions/$sessionId")
+            Unit
+        }
+    }
+
+    override suspend fun revokeOtherSessions(): Resource<Unit> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.delete("$baseUrl/api/v1/auth/sessions")
+            Unit
+        }
+    }
+
+    override suspend fun previewInvite(
+        serverUrl: String,
+        token: String,
+    ): Resource<fr.passerelle.client.core.domain.model.InvitePreview> {
+        val normalizedUrl = serverUrl.trim().trimEnd('/')
+        return safeApiCall {
+            httpClient.get("$normalizedUrl/api/v1/invites/$token")
+                .body<fr.passerelle.client.core.data.remote.dto.InvitePreviewDto>()
+                .toDomain()
+        }
+    }
+
+    override suspend fun acceptInvite(
+        serverUrl: String,
+        token: String,
+        username: String,
+        password: String,
+        deviceName: String,
+    ): Resource<AuthSession> {
+        val normalizedUrl = serverUrl.trim().trimEnd('/')
+        serverUrlProvider.setServerUrl(normalizedUrl)
+        return safeApiCall {
+            httpClient.post("$normalizedUrl/api/v1/invites/$token/accept") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    LoginRequestDto(
+                        username = username,
+                        password = password,
+                        deviceName = deviceName,
+                    )
+                )
+            }.body<AuthSessionDto>().toDomain()
+        }.onSuccess { session ->
+            persistSession(session)
+        }
+    }
+
+    private fun persistSession(session: AuthSession) {
+        sessionStore.save(
+            StoredSession(
+                accessToken = session.accessToken,
+                refreshToken = session.refreshToken,
+                publicBaseUrl = session.publicBaseUrl,
+            )
+        )
+        httpClient.clearCachedBearerTokens()
+        session.user?.let { summary ->
+            _currentUser.value = fr.passerelle.client.core.domain.model.CurrentUser(
+                id = summary.id,
+                username = summary.username,
+                role = summary.role,
+                rootPermissions = emptyList(),
+                createdAt = kotlinx.datetime.Clock.System.now(),
+            )
         }
     }
 }

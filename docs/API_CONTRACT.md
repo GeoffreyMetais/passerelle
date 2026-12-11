@@ -27,13 +27,13 @@ Any API error (`4xx` / `5xx`) returns:
   "message": "Identifiants administrateur invalides."
 }
 ```
-Standard codes: `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `TOKEN_EXPIRED`, `FORBIDDEN_PATH`, `READ_ONLY`, `NOT_FOUND`, `ALREADY_EXISTS`, `INVALID_OPERATION`, `SLUG_ALREADY_EXISTS`, `RESERVED_SLUG`, `ROOT_ALREADY_EXISTS`, `PAYLOAD_TOO_LARGE`, `SHARE_EXPIRED`, `SHARE_REVOKED`, `QUOTA_EXCEEDED`, `INVALID_PASSWORD`, `RATE_LIMITED`, `INTERNAL_ERROR`.
+Standard codes: `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `TOKEN_EXPIRED`, `FORBIDDEN`, `FORBIDDEN_PATH`, `READ_ONLY`, `NOT_FOUND`, `ALREADY_EXISTS`, `INVALID_OPERATION`, `SLUG_ALREADY_EXISTS`, `RESERVED_SLUG`, `ROOT_ALREADY_EXISTS`, `USER_ALREADY_EXISTS`, `SETUP_ALREADY_COMPLETED`, `INVALID_INVITE`, `INVITE_EXPIRED`, `INVITE_ALREADY_USED`, `ACCOUNT_DISABLED`, `LAST_ADMIN_PROTECTED`, `PAYLOAD_TOO_LARGE`, `SHARE_EXPIRED`, `SHARE_REVOKED`, `QUOTA_EXCEEDED`, `INVALID_PASSWORD`, `VALIDATION_ERROR`, `RATE_LIMITED`, `INTERNAL_ERROR`.
 
 > Note: `message` is the literal human-readable string returned by the server (currently in French); only `code` is part of the machine-readable contract.
 
 ---
 
-## 3. Health & Authentication
+## 3. Health, First-Run Setup & Authentication
 
 > **Configurable prefix (`API_BASE_PATH`)**: when `API_BASE_PATH` is set (e.g. `/passerelle-api`), all the routes below (`/api/v1/*`, `/{slug}`, `/{slug}/unlock`, `/d/{slug}`, `/health`) are mounted under this prefix. `GET /health` also remains accessible at the root `/` for local Docker probes.
 
@@ -45,6 +45,30 @@ Standard codes: `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `TOKEN_EXPIRED`, `FORBIDD
   "version": "0.1.0"
 }
 ```
+
+### `GET /api/v1/auth/status` (Public)
+Checks whether the instance requires initial administrator registration (0 users in database).
+`200 OK` response:
+```json
+{
+  "needsSetup": true
+}
+```
+
+### `POST /api/v1/auth/setup` (Public, Rate-limited)
+Registers the first administrator account when `needsSetup` is `true` and immediately logs them in. Attributes any pre-existing legacy shares (`created_by_user_id IS NULL`) to this administrator.
+Request:
+```json
+{
+  "username": "admin",
+  "password": "secret-password",
+  "deviceName": "PWA Web"
+}
+```
+- `username`: 3..=32 ASCII alphanumeric characters plus `.`, `_`, or `-`.
+- `password`: 8..=128 characters.
+- Returns `409 Conflict` (`SETUP_ALREADY_COMPLETED`) if at least one user already exists.
+`201 Created` response: same structure as `POST /api/v1/auth/login`.
 
 ### `POST /api/v1/auth/login` (Public, Rate-limited)
 Request:
@@ -61,9 +85,15 @@ Request:
   "accessToken": "eyJ...",
   "refreshToken": "rt_...",
   "expiresInSeconds": 900,
-  "publicBaseUrl": "https://s.domaine.fr"
+  "publicBaseUrl": "https://s.domaine.fr",
+  "user": {
+    "id": "01936d8a-7c10-7000-8000-000000000001",
+    "username": "admin",
+    "role": "admin"
+  }
 }
 ```
+*(Returns `403 Forbidden` (`ACCOUNT_DISABLED`) if the user account has been disabled.)*
 
 ### `POST /api/v1/auth/refresh` (Public)
 Request:
@@ -74,12 +104,203 @@ Request:
 ```
 `200 OK` response: same structure as `/api/v1/auth/login`.
 
-### `DELETE /api/v1/auth/logout` (Admin — Header `Authorization: Bearer <accessToken>`)
+### `DELETE /api/v1/auth/logout` (Authenticated — Header `Authorization: Bearer <accessToken>`)
+`204 No Content` response.
+
+### `GET /api/v1/auth/me` (Authenticated)
+`200 OK` response:
+```json
+{
+  "id": "01936d8a-7c10-7000-8000-000000000001",
+  "username": "alice",
+  "role": "user",
+  "rootPermissions": [
+    { "rootName": "Photos", "canWrite": false },
+    { "rootName": "Shared", "canWrite": true }
+  ],
+  "createdAt": "2026-11-27T09:30:00Z"
+}
+```
+
+### `POST /api/v1/auth/password` (Authenticated)
+Changes the current user's password and revokes all other active sessions of this user.
+Request:
+```json
+{
+  "currentPassword": "old-password",
+  "newPassword": "new-secure-password"
+}
+```
+`204 No Content` response. Returns `401 Unauthorized` (`INVALID_PASSWORD`) if `currentPassword` does not match.
+
+### `GET /api/v1/auth/sessions` (Authenticated)
+Lists active sessions (connected devices) for the current user.
+`200 OK` response:
+```json
+{
+  "sessions": [
+    {
+      "id": "01936d8a-7c10-7000-8000-000000000002",
+      "deviceName": "PWA Web",
+      "createdAt": "2026-11-27T09:30:00Z",
+      "expiresAt": "2026-12-27T09:30:00Z",
+      "isCurrent": true
+    }
+  ]
+}
+```
+
+### `DELETE /api/v1/auth/sessions/{id}` (Authenticated)
+Revokes a specific session belonging to the current user.
+`204 No Content` response.
+
+### `DELETE /api/v1/auth/sessions` (Authenticated)
+Revokes all active sessions belonging to the current user except the current session.
 `204 No Content` response.
 
 ---
 
-## 4. Admin File Explorer (`Authorization: Bearer <accessToken>`)
+## 3b. User Invitations & User Management
+
+### `GET /api/v1/invites/{token}` (Public)
+Validates a one-time invite token and returns its pre-configured role and root folder permissions.
+`200 OK` response:
+```json
+{
+  "role": "user",
+  "rootPermissions": [
+    { "rootName": "Photos", "canWrite": false }
+  ],
+  "expiresAt": "2026-12-04T09:30:00Z"
+}
+```
+*(Returns `400 INVALID_INVITE`, `410 INVITE_EXPIRED`, or `410 INVITE_ALREADY_USED` if invalid/expired/used.)*
+
+### `POST /api/v1/invites/{token}/accept` (Public, Rate-limited)
+Creates the invited user account, consumes the invite atomically, and logs the user in.
+Request:
+```json
+{
+  "username": "alice",
+  "password": "secret-password",
+  "deviceName": "Android Pixel"
+}
+```
+`201 Created` response: same structure as `POST /api/v1/auth/login`.
+
+### `GET /api/v1/users` (Admin only)
+`200 OK` response:
+```json
+{
+  "users": [
+    {
+      "id": "01936d8a-7c10-7000-8000-000000000001",
+      "username": "admin",
+      "role": "admin",
+      "isActive": true,
+      "rootPermissions": [],
+      "createdAt": "2026-11-27T09:30:00Z"
+    }
+  ]
+}
+```
+
+### `POST /api/v1/users` (Admin only)
+Creates a user account directly with an initial password.
+Request:
+```json
+{
+  "username": "bob",
+  "password": "temp-password",
+  "role": "user",
+  "rootPermissions": [
+    { "rootName": "Photos", "canWrite": false }
+  ]
+}
+```
+`201 Created` response: `UserDto`.
+
+### `PATCH /api/v1/users/{id}` (Admin only)
+Updates a user's role, active status, and/or root folder permissions. Disabling a user (`isActive: false`) immediately revokes all their sessions while keeping their shares active. Demoting or disabling the last active admin returns `409 Conflict` (`LAST_ADMIN_PROTECTED`).
+Request:
+```json
+{
+  "role": "user",
+  "isActive": true,
+  "rootPermissions": [
+    { "rootName": "Photos", "canWrite": true }
+  ]
+}
+```
+`200 OK` response: `UserDto`.
+
+### `POST /api/v1/users/{id}/reset-password` (Admin only)
+Sets a new password for the target user and revokes all their active sessions.
+Request:
+```json
+{
+  "newPassword": "new-temp-password"
+}
+```
+`204 No Content` response.
+
+### `DELETE /api/v1/users/{id}` (Admin only)
+Permanently deletes the user, revokes all their sessions, and deletes all shares created by them. Deleting oneself or the last active admin returns `409 Conflict` (`LAST_ADMIN_PROTECTED` / `INVALID_OPERATION`).
+`204 No Content` response.
+
+### `GET /api/v1/users/invites` (Admin only)
+Lists all pending (unused, non-expired) invitations.
+`200 OK` response:
+```json
+{
+  "invites": [
+    {
+      "id": "01936d8a-7c10-7000-8000-000000000005",
+      "role": "user",
+      "rootPermissions": [
+        { "rootName": "Photos", "canWrite": false }
+      ],
+      "expiresAt": "2026-12-04T09:30:00Z",
+      "createdAt": "2026-11-27T09:30:00Z"
+    }
+  ]
+}
+```
+
+### `POST /api/v1/users/invites` (Admin only)
+Generates a one-time invite token (returned only once in the creation response).
+Request:
+```json
+{
+  "role": "user",
+  "rootPermissions": [
+    { "rootName": "Photos", "canWrite": false }
+  ],
+  "expiresInSeconds": 604800
+}
+```
+*(Default `expiresInSeconds` is `604800` = 7 days.)*
+`201 Created` response:
+```json
+{
+  "id": "01936d8a-7c10-7000-8000-000000000005",
+  "token": "inv_...",
+  "role": "user",
+  "rootPermissions": [
+    { "rootName": "Photos", "canWrite": false }
+  ],
+  "expiresAt": "2026-12-04T09:30:00Z",
+  "createdAt": "2026-11-27T09:30:00Z"
+}
+```
+
+### `DELETE /api/v1/users/invites/{id}` (Admin only)
+Revokes an unused invitation. `204 No Content` response.
+
+---
+
+## 4. File Explorer (`Authorization: Bearer <accessToken>`)
+*(Access is scoped to the user's allowed root folders and write permissions; administrators have access to all roots.)*
 
 ### `GET /api/v1/files`
 Query params:
@@ -319,10 +540,11 @@ Response (`200 OK`):
   "isRevoked": false,
   "isActive": true,
   "createdAt": "2026-11-27T09:30:00Z",
-  "lastAccessedAt": "2026-11-27T10:00:00Z"
+  "lastAccessedAt": "2026-11-27T10:00:00Z",
+  "createdByUsername": "admin"
 }
 ```
-*(Where `isActive` is `true` iff `!isRevoked && !expired && (maxDownloads == null || downloadCount < maxDownloads)`. `kind` can be `"file"`, `"uploadedFile"`, or `"text"` (default `"file"` for existing file/folder shares). `fileSizeBytes` is `number | null` for uploaded files or files. `mimeType` is `string | null`. `isMarkdown` is boolean (`false` for non-text). `isEncrypted` is boolean (`false` for non-text or plaintext). `encryptionMode` can be `"fragmentKey"`, `"passphrase"`, or `null`. `encryptionIv` is `string | null` (base64url). `encryptionSalt` is `string | null` (base64url, set when `encryptionMode == "passphrase"`).)*
+*(Where `isActive` is `true` iff `!isRevoked && !expired && (maxDownloads == null || downloadCount < maxDownloads)`. `kind` can be `"file"`, `"uploadedFile"`, or `"text"` (default `"file"` for existing file/folder shares). `fileSizeBytes` is `number | null` for uploaded files or files. `mimeType` is `string | null`. `isMarkdown` is boolean (`false` for non-text). `isEncrypted` is boolean (`false` for non-text or plaintext). `encryptionMode` can be `"fragmentKey"`, `"passphrase"`, or `null`. `encryptionIv` is `string | null` (base64url). `encryptionSalt` is `string | null` (base64url, set when `encryptionMode == "passphrase"`). Standard users only see and manage their own shares; administrators see and manage all shares.)*
 
 ### `POST /api/v1/shares` (File or Folder Share)
 Request:

@@ -13,6 +13,23 @@ val settingsModule = module {
             updateRootFolderUseCase = get(),
             deleteRootFolderUseCase = get(),
             logoutUseCase = get(),
+            observeCurrentUserUseCase = get(),
+            refreshCurrentUserUseCase = get(),
+            changePasswordUseCase = get(),
+            getSessionsUseCase = get(),
+            revokeSessionUseCase = get(),
+            revokeOtherSessionsUseCase = get(),
+            observeUsersUseCase = get(),
+            getUsersUseCase = get(),
+            createUserUseCase = get(),
+            updateUserUseCase = get(),
+            resetUserPasswordUseCase = get(),
+            deleteUserUseCase = get(),
+            observeInvitesUseCase = get(),
+            getInvitesUseCase = get(),
+            createInviteUseCase = get(),
+            deleteInviteUseCase = get(),
+            platformActions = get(),
         )
     }
 }

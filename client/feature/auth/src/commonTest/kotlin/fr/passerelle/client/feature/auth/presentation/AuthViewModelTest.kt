@@ -76,6 +76,10 @@ class AuthViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         viewModel = AuthViewModel(
             loginUseCase = LoginUseCase(authRepo),
+            getAuthStatusUseCase = fr.passerelle.client.core.domain.usecase.GetAuthStatusUseCase(authRepo),
+            setupFirstAdminUseCase = fr.passerelle.client.core.domain.usecase.SetupFirstAdminUseCase(authRepo),
+            previewInviteUseCase = fr.passerelle.client.core.domain.usecase.PreviewInviteUseCase(authRepo),
+            acceptInviteUseCase = fr.passerelle.client.core.domain.usecase.AcceptInviteUseCase(authRepo),
             serverUrlProvider = serverUrlProvider,
             platformActions = platformActions,
         )

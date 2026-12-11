@@ -1,25 +1,36 @@
 use super::*;
-use crate::application::fakes::{FakePasswordHasher, FakeSessionRepository, FakeTokenService};
+use crate::application::fakes::{
+    FakePasswordHasher, FakeSessionRepository, FakeShareRepository, FakeTokenService,
+    FakeUserRepository,
+};
 
-fn make_auth() -> (AuthUseCases, Arc<FakeSessionRepository>) {
-    let repo = Arc::new(FakeSessionRepository::default());
+async fn make_auth() -> (
+    AuthUseCases,
+    Arc<FakeSessionRepository>,
+    Arc<FakeUserRepository>,
+) {
+    let user_repo = Arc::new(FakeUserRepository::default());
+    let session_repo = Arc::new(FakeSessionRepository::default());
+    let share_repo = Arc::new(FakeShareRepository::default());
     let hasher = Arc::new(FakePasswordHasher);
     let token_svc = Arc::new(FakeTokenService::default());
-    let hash = hasher.hash_password("secret-pass").unwrap();
     let uc = AuthUseCases::new(
-        "admin".to_string(),
-        hash,
         "https://s.domaine.fr".to_string(),
-        repo.clone(),
+        user_repo.clone(),
+        session_repo.clone(),
+        share_repo,
         hasher,
         token_svc,
     );
-    (uc, repo)
+    uc.seed_initial_admin_if_empty("admin", "secret-pass")
+        .await
+        .unwrap();
+    (uc, session_repo, user_repo)
 }
 
 #[tokio::test]
 async fn login_succeeds_and_creates_session() {
-    let (uc, repo) = make_auth();
+    let (uc, repo, _) = make_auth().await;
     let res = uc
         .login(LoginCommand {
             username: "admin".to_string(),
@@ -31,13 +42,15 @@ async fn login_succeeds_and_creates_session() {
 
     assert_eq!(res.expires_in_seconds, 900);
     assert_eq!(res.public_base_url, "https://s.domaine.fr");
+    assert_eq!(res.user.username, "admin");
+    assert_eq!(res.user.role, UserRole::Admin);
     assert!(res.refresh_token.starts_with("rt_"));
     assert_eq!(repo.sessions.lock().unwrap().len(), 1);
 }
 
 #[tokio::test]
 async fn login_rejects_invalid_credentials() {
-    let (uc, _repo) = make_auth();
+    let (uc, _, _) = make_auth().await;
     let err = uc
         .login(LoginCommand {
             username: "admin".to_string(),
@@ -61,7 +74,7 @@ async fn login_rejects_invalid_credentials() {
 
 #[tokio::test]
 async fn refresh_rotates_token_and_invalidates_old_one() {
-    let (uc, _repo) = make_auth();
+    let (uc, _, _) = make_auth().await;
     let first = uc
         .login(LoginCommand {
             username: "admin".to_string(),
@@ -80,8 +93,8 @@ async fn refresh_rotates_token_and_invalidates_old_one() {
 }
 
 #[tokio::test]
-async fn logout_deletes_session() {
-    let (uc, repo) = make_auth();
+async fn logout_deletes_session_and_invalidates_access_token_immediately() {
+    let (uc, repo, _) = make_auth().await;
     let tokens = uc
         .login(LoginCommand {
             username: "admin".to_string(),
@@ -91,9 +104,15 @@ async fn logout_deletes_session() {
         .await
         .unwrap();
 
-    let (session_id, _) = uc.verify_access_token(&tokens.access_token).unwrap();
-    uc.logout(session_id).await.unwrap();
+    let actor = uc.authenticate_token(&tokens.access_token).await.unwrap();
+    uc.logout(actor.session_id).await.unwrap();
     assert!(repo.sessions.lock().unwrap().is_empty());
+    assert_eq!(
+        uc.authenticate_token(&tokens.access_token)
+            .await
+            .unwrap_err(),
+        DomainError::Unauthorized
+    );
     assert_eq!(
         uc.refresh(&tokens.refresh_token).await,
         Err(DomainError::Unauthorized)

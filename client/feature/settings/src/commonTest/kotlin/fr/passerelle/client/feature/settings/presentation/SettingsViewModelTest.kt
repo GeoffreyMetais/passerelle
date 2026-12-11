@@ -119,10 +119,22 @@ private class FakeRootFolderRepositoryForSettingsVm : RootFolderRepository {
 
 private class FakeAuthRepositoryForSettingsVm : AuthRepository {
     private val authenticated = MutableStateFlow(true)
+    val currentUser = MutableStateFlow<fr.passerelle.client.core.domain.model.CurrentUser?>(
+        fr.passerelle.client.core.domain.model.CurrentUser(
+            id = "admin-1",
+            username = "admin",
+            role = fr.passerelle.client.core.domain.model.UserRole.ADMIN,
+            rootPermissions = emptyList(),
+            createdAt = NOW,
+        )
+    )
     var logoutCalled = false
     var nextLogoutResult: Resource<Unit> = Resource.Success(Unit)
 
     override fun observeIsAuthenticated(): StateFlow<Boolean> = authenticated
+    override fun observeCurrentUser(): StateFlow<fr.passerelle.client.core.domain.model.CurrentUser?> = currentUser
+    override suspend fun refreshCurrentUser(): Resource<fr.passerelle.client.core.domain.model.CurrentUser> =
+        Resource.Success(currentUser.value!!)
 
     override suspend fun login(
         serverUrl: String,
@@ -130,6 +142,40 @@ private class FakeAuthRepositoryForSettingsVm : AuthRepository {
         password: String,
         deviceName: String,
     ): Resource<AuthSession> = error("Not used in SettingsViewModelTest")
+
+    var sessions = mutableListOf(
+        fr.passerelle.client.core.domain.model.UserSessionInfo(
+            id = "s-current",
+            deviceName = "Desktop",
+            createdAt = NOW,
+            expiresAt = NOW,
+            isCurrent = true,
+        ),
+        fr.passerelle.client.core.domain.model.UserSessionInfo(
+            id = "s-mobile",
+            deviceName = "Mobile",
+            createdAt = NOW,
+            expiresAt = NOW,
+            isCurrent = false,
+        ),
+        fr.passerelle.client.core.domain.model.UserSessionInfo(
+            id = "s-tablet",
+            deviceName = "Tablet",
+            createdAt = NOW,
+            expiresAt = NOW,
+            isCurrent = false,
+        ),
+    )
+    var revokeOtherSessionsCalled = false
+
+    override suspend fun getSessions(): Resource<List<fr.passerelle.client.core.domain.model.UserSessionInfo>> =
+        Resource.Success(sessions.toList())
+
+    override suspend fun revokeOtherSessions(): Resource<Unit> {
+        revokeOtherSessionsCalled = true
+        sessions.removeAll { !it.isCurrent }
+        return Resource.Success(Unit)
+    }
 
     override suspend fun logout(): Resource<Unit> {
         logoutCalled = true
@@ -140,11 +186,84 @@ private class FakeAuthRepositoryForSettingsVm : AuthRepository {
     }
 }
 
+private class FakeUserManagementRepositoryForSettingsVm :
+    fr.passerelle.client.core.domain.repository.UserManagementRepository {
+    val usersFlow = MutableStateFlow<List<fr.passerelle.client.core.domain.model.UserAccount>>(emptyList())
+    val invitesFlow = MutableStateFlow<List<fr.passerelle.client.core.domain.model.UserInvite>>(emptyList())
+    var getUsersCalls = 0
+    var getInvitesCalls = 0
+    override fun observeUsers() = usersFlow
+    override fun observeInvites() = invitesFlow
+    override suspend fun getUsers(): Resource<List<fr.passerelle.client.core.domain.model.UserAccount>> {
+        getUsersCalls++
+        return Resource.Success(usersFlow.value)
+    }
+    override suspend fun createUser(
+        username: String,
+        password: String,
+        role: fr.passerelle.client.core.domain.model.UserRole,
+        rootPermissions: List<fr.passerelle.client.core.domain.model.UserRootPermission>,
+    ): Resource<fr.passerelle.client.core.domain.model.UserAccount> {
+        val created = fr.passerelle.client.core.domain.model.UserAccount(
+            id = "u-${usersFlow.value.size + 1}",
+            username = username,
+            role = role,
+            isActive = true,
+            rootPermissions = rootPermissions,
+            createdAt = NOW,
+        )
+        usersFlow.value = usersFlow.value + created
+        return Resource.Success(created)
+    }
+    override suspend fun updateUser(
+        id: String,
+        role: fr.passerelle.client.core.domain.model.UserRole?,
+        isActive: Boolean?,
+        rootPermissions: List<fr.passerelle.client.core.domain.model.UserRootPermission>?,
+    ): Resource<fr.passerelle.client.core.domain.model.UserAccount> {
+        val existing = usersFlow.value.firstOrNull { it.id == id } ?: return Resource.Error(AppError.NotFound)
+        val updated = existing.copy(
+            role = role ?: existing.role,
+            isActive = isActive ?: existing.isActive,
+            rootPermissions = rootPermissions ?: existing.rootPermissions,
+        )
+        usersFlow.value = usersFlow.value.map { if (it.id == id) updated else it }
+        return Resource.Success(updated)
+    }
+    override suspend fun resetUserPassword(id: String, newPassword: String) = Resource.Success(Unit)
+    override suspend fun deleteUser(id: String): Resource<Unit> {
+        usersFlow.value = usersFlow.value.filterNot { it.id == id }
+        return Resource.Success(Unit)
+    }
+    override suspend fun getInvites(): Resource<List<fr.passerelle.client.core.domain.model.UserInvite>> {
+        getInvitesCalls++
+        return Resource.Success(invitesFlow.value)
+    }
+    override suspend fun createInvite(
+        role: fr.passerelle.client.core.domain.model.UserRole,
+        rootPermissions: List<fr.passerelle.client.core.domain.model.UserRootPermission>,
+        expiresInSeconds: Long?,
+    ) = Resource.Error(AppError.UnexpectedError())
+    override suspend fun deleteInvite(id: String): Resource<Unit> {
+        invitesFlow.value = invitesFlow.value.filterNot { it.id == id }
+        return Resource.Success(Unit)
+    }
+}
+
+private class FakePlatformActionsForSettingsVm : fr.passerelle.client.core.platform.PlatformActions {
+    override val deviceName: String = "Test"
+    override fun copyToClipboard(text: String) {}
+    override suspend fun shareLink(url: String, title: String) =
+        fr.passerelle.client.core.platform.ShareOutcome.COPIED_TO_CLIPBOARD
+    override fun openExternalUrl(url: String) {}
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
 
     private lateinit var rootRepo: FakeRootFolderRepositoryForSettingsVm
     private lateinit var authRepo: FakeAuthRepositoryForSettingsVm
+    private lateinit var userRepo: FakeUserManagementRepositoryForSettingsVm
     private lateinit var viewModel: SettingsViewModel
 
     @BeforeTest
@@ -152,6 +271,7 @@ class SettingsViewModelTest {
         Dispatchers.setMain(UnconfinedTestDispatcher())
         rootRepo = FakeRootFolderRepositoryForSettingsVm()
         authRepo = FakeAuthRepositoryForSettingsVm()
+        userRepo = FakeUserManagementRepositoryForSettingsVm()
         viewModel = SettingsViewModel(
             observeRootFoldersUseCase = ObserveRootFoldersUseCase(rootRepo),
             getRootFoldersUseCase = GetRootFoldersUseCase(rootRepo),
@@ -159,6 +279,23 @@ class SettingsViewModelTest {
             updateRootFolderUseCase = UpdateRootFolderUseCase(rootRepo),
             deleteRootFolderUseCase = DeleteRootFolderUseCase(rootRepo),
             logoutUseCase = LogoutUseCase(authRepo),
+            observeCurrentUserUseCase = fr.passerelle.client.core.domain.usecase.ObserveCurrentUserUseCase(authRepo),
+            refreshCurrentUserUseCase = fr.passerelle.client.core.domain.usecase.RefreshCurrentUserUseCase(authRepo),
+            changePasswordUseCase = fr.passerelle.client.core.domain.usecase.ChangePasswordUseCase(authRepo),
+            getSessionsUseCase = fr.passerelle.client.core.domain.usecase.GetSessionsUseCase(authRepo),
+            revokeSessionUseCase = fr.passerelle.client.core.domain.usecase.RevokeSessionUseCase(authRepo),
+            revokeOtherSessionsUseCase = fr.passerelle.client.core.domain.usecase.RevokeOtherSessionsUseCase(authRepo),
+            observeUsersUseCase = fr.passerelle.client.core.domain.usecase.ObserveUsersUseCase(userRepo),
+            getUsersUseCase = fr.passerelle.client.core.domain.usecase.GetUsersUseCase(userRepo),
+            createUserUseCase = fr.passerelle.client.core.domain.usecase.CreateUserUseCase(userRepo),
+            updateUserUseCase = fr.passerelle.client.core.domain.usecase.UpdateUserUseCase(userRepo),
+            resetUserPasswordUseCase = fr.passerelle.client.core.domain.usecase.ResetUserPasswordUseCase(userRepo),
+            deleteUserUseCase = fr.passerelle.client.core.domain.usecase.DeleteUserUseCase(userRepo),
+            observeInvitesUseCase = fr.passerelle.client.core.domain.usecase.ObserveInvitesUseCase(userRepo),
+            getInvitesUseCase = fr.passerelle.client.core.domain.usecase.GetInvitesUseCase(userRepo),
+            createInviteUseCase = fr.passerelle.client.core.domain.usecase.CreateInviteUseCase(userRepo),
+            deleteInviteUseCase = fr.passerelle.client.core.domain.usecase.DeleteInviteUseCase(userRepo),
+            platformActions = FakePlatformActionsForSettingsVm(),
         )
     }
 
@@ -270,5 +407,68 @@ class SettingsViewModelTest {
         assertFalse(viewModel.uiState.value.isLogoutConfirmOpen)
         assertFalse(viewModel.uiState.value.isLoggingOut)
         assertFalse(authRepo.observeIsAuthenticated().value)
+    }
+
+    @Test
+    fun `revokeOtherSessions removes non-current sessions and emits event`() = runTest {
+        assertEquals(3, viewModel.uiState.value.sessions.size)
+
+        viewModel.events.test {
+            viewModel.revokeOtherSessions()
+            assertTrue(authRepo.revokeOtherSessionsCalled)
+            assertFalse(viewModel.uiState.value.isRevokingOtherSessions)
+            assertEquals(1, viewModel.uiState.value.sessions.size)
+            assertTrue(viewModel.uiState.value.sessions.single().isCurrent)
+            assertEquals(SettingsUiEvent.OtherSessionsRevoked, awaitItem())
+        }
+    }
+
+    @Test
+    fun `users list updates reactively on create edit delete and reloads after re-login`() = runTest {
+        val initialCalls = userRepo.getUsersCalls
+
+        // Create, edit, and delete propagate reactively through observeUsers()
+        viewModel.submitCreateUser(
+            username = "alice",
+            password = "AlicePassword123!",
+            role = fr.passerelle.client.core.domain.model.UserRole.USER,
+            permissions = emptyList(),
+        )
+        assertEquals(listOf("alice"), viewModel.uiState.value.users.map { it.username })
+
+        val aliceId = viewModel.uiState.value.users.single().id
+        viewModel.submitEditUser(
+            userId = aliceId,
+            role = fr.passerelle.client.core.domain.model.UserRole.ADMIN,
+            isActive = false,
+            permissions = emptyList(),
+        )
+        assertEquals(fr.passerelle.client.core.domain.model.UserRole.ADMIN, viewModel.uiState.value.users.single().role)
+        assertFalse(viewModel.uiState.value.users.single().isActive)
+
+        viewModel.requestDeleteUser(viewModel.uiState.value.users.single())
+        viewModel.confirmDeleteUser()
+        assertTrue(viewModel.uiState.value.users.isEmpty())
+
+        // Logout then re-login as admin triggers fresh users & invites fetch
+        val admin = authRepo.currentUser.value
+        authRepo.currentUser.value = null
+        authRepo.currentUser.value = admin
+        assertTrue(
+            userRepo.getUsersCalls > initialCalls,
+            "Expected getUsers() to be re-fetched after logout and re-login",
+        )
+    }
+
+    @Test
+    fun `silent refresh updates users and invites without toggling loading indicator`() = runTest {
+        val beforeUsers = userRepo.getUsersCalls
+        val beforeInvites = userRepo.getInvitesCalls
+
+        viewModel.refreshUsersAndInvites(silent = true)
+
+        assertFalse(viewModel.uiState.value.isLoadingUsers)
+        assertEquals(beforeUsers + 1, userRepo.getUsersCalls)
+        assertEquals(beforeInvites + 1, userRepo.getInvitesCalls)
     }
 }

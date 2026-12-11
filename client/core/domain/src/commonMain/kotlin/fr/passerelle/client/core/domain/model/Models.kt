@@ -2,11 +2,90 @@ package fr.passerelle.client.core.domain.model
 
 import kotlinx.datetime.Instant
 
+enum class UserRole(val apiValue: String) {
+    ADMIN("admin"),
+    USER("user"),
+    ;
+
+    val isAdmin: Boolean get() = this == ADMIN
+
+    companion object {
+        fun fromApiValue(raw: String): UserRole = when (raw.lowercase()) {
+            "admin" -> ADMIN
+            else -> USER
+        }
+    }
+}
+
+data class UserRootPermission(
+    val rootName: String,
+    val canWrite: Boolean,
+)
+
+data class UserSummary(
+    val id: String,
+    val username: String,
+    val role: UserRole,
+)
+
+data class CurrentUser(
+    val id: String,
+    val username: String,
+    val role: UserRole,
+    val rootPermissions: List<UserRootPermission>,
+    val createdAt: Instant,
+)
+
+data class AuthStatus(
+    val needsSetup: Boolean,
+)
+
+data class UserAccount(
+    val id: String,
+    val username: String,
+    val role: UserRole,
+    val isActive: Boolean,
+    val rootPermissions: List<UserRootPermission>,
+    val createdAt: Instant,
+)
+
+data class UserInvite(
+    val id: String,
+    val role: UserRole,
+    val rootPermissions: List<UserRootPermission>,
+    val expiresAt: Instant,
+    val createdAt: Instant,
+)
+
+data class CreatedInvite(
+    val id: String,
+    val token: String,
+    val role: UserRole,
+    val rootPermissions: List<UserRootPermission>,
+    val expiresAt: Instant,
+    val createdAt: Instant,
+)
+
+data class InvitePreview(
+    val role: UserRole,
+    val rootPermissions: List<UserRootPermission>,
+    val expiresAt: Instant,
+)
+
+data class UserSessionInfo(
+    val id: String,
+    val deviceName: String,
+    val createdAt: Instant,
+    val expiresAt: Instant,
+    val isCurrent: Boolean,
+)
+
 data class AuthSession(
     val accessToken: String,
     val refreshToken: String,
     val expiresInSeconds: Long,
     val publicBaseUrl: String,
+    val user: UserSummary? = null,
 )
 
 enum class SortOption(val apiValue: String) {
@@ -115,6 +194,7 @@ data class ShareLink(
     val isActive: Boolean,
     val createdAt: Instant,
     val lastAccessedAt: Instant?,
+    val createdByUsername: String? = null,
 )
 
 typealias Share = ShareLink

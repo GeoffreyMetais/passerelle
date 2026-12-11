@@ -208,5 +208,80 @@
     <string name="error_server">Erreur serveur (%1$d).</string>
     <string name="error_invalid_server_url">Veuillez saisir une URL http:// ou https:// valide.</string>
     <string name="error_required_fields">Veuillez renseigner tous les champs requis.</string>
+    <string name="error_forbidden">Vous n’avez pas l’autorisation pour cette action.</string>
+    <string name="error_user_already_exists">Un utilisateur portant ce nom existe déjà.</string>
+    <string name="error_setup_already_completed">L’administrateur initial a déjà été configuré.</string>
+    <string name="error_invalid_invite">Lien ou code d’invitation invalide.</string>
+    <string name="error_invite_expired">Cette invitation a expiré.</string>
+    <string name="error_invite_already_used">Cette invitation a déjà été utilisée.</string>
+    <string name="error_account_disabled">Ce compte utilisateur a été désactivé.</string>
+    <string name="error_last_admin_protected">Impossible de modifier ou supprimer le dernier administrateur actif.</string>
+    <string name="error_invalid_password">Mot de passe actuel incorrect.</string>
+    <string name="error_password_too_short">Le mot de passe doit contenir au moins 8 caractères.</string>
+    <string name="error_password_mismatch">Les mots de passe ne correspondent pas.</string>
+    <string name="error_invalid_username">Le nom d’utilisateur doit contenir 3 à 32 caractères (lettres, chiffres, ., _ ou -).</string>
     <string name="error_generic">Une erreur inattendue est survenue.</string>
+
+    <!-- Multi-user Auth & Setup -->
+    <string name="auth_setup_title">Configuration initiale</string>
+    <string name="auth_setup_subtitle">Créez le premier compte administrateur pour sécuriser votre serveur Passerelle.</string>
+    <string name="auth_setup_action">Créer le compte administrateur</string>
+    <string name="auth_confirm_password_label">Confirmer le mot de passe</string>
+    <string name="auth_have_invite">J’ai un lien d’invitation</string>
+    <string name="auth_back_to_login">Retour à la connexion</string>
+    <string name="auth_invite_title">Accepter une invitation</string>
+    <string name="auth_invite_subtitle">Collez le lien ou le code d’invitation reçu pour créer votre compte.</string>
+    <string name="auth_invite_token_label">Lien ou code d’invitation</string>
+    <string name="auth_invite_verify">Vérifier l’invitation</string>
+    <string name="auth_invite_accept">Créer mon compte</string>
+    <string name="auth_invite_role_summary">Rôle attribué : %1$s</string>
+    <string name="auth_invite_folders_summary">Dossiers autorisés : %1$s</string>
+
+    <!-- Multi-user Settings: Account & Sessions -->
+    <string name="settings_account_section">Mon compte</string>
+    <string name="settings_role_admin">Administrateur</string>
+    <string name="settings_role_user">Utilisateur</string>
+    <string name="settings_change_password">Changer le mot de passe</string>
+    <string name="settings_current_password">Mot de passe actuel</string>
+    <string name="settings_new_password">Nouveau mot de passe</string>
+    <string name="settings_password_changed">Mot de passe mis à jour. Les autres sessions ont été déconnectées.</string>
+    <string name="settings_sessions_section">Appareils connectés</string>
+    <string name="settings_session_current">Cet appareil</string>
+    <string name="settings_session_revoke">Révoquer</string>
+    <string name="settings_session_revoked">Session révoquée.</string>
+    <string name="settings_sessions_revoke_others">Déconnecter les autres appareils</string>
+    <string name="settings_sessions_others_revoked">Autres appareils déconnectés.</string>
+
+    <!-- Multi-user Settings: Admin Users & Invites -->
+    <string name="settings_users_section">Utilisateurs</string>
+    <string name="settings_users_subtitle">Gérez les comptes, rôles et dossiers autorisés.</string>
+    <string name="settings_user_create">Créer un utilisateur</string>
+    <string name="settings_user_invite">Créer une invitation</string>
+    <string name="settings_user_status_active">Actif</string>
+    <string name="settings_user_status_disabled">Désactivé</string>
+    <string name="settings_user_all_folders">Tous les dossiers</string>
+    <string name="settings_user_no_folders">Aucun dossier</string>
+    <string name="settings_user_edit">Modifier</string>
+    <string name="settings_user_reset_password">Réinitialiser le mot de passe</string>
+    <string name="settings_user_delete">Supprimer</string>
+    <string name="settings_user_delete_confirm_title">Supprimer %1$s ?</string>
+    <string name="settings_user_delete_confirm_body">Ce compte, ses sessions actives et tous ses liens de partage seront définitivement supprimés.</string>
+    <string name="settings_user_created">Utilisateur créé.</string>
+    <string name="settings_user_updated">Utilisateur mis à jour.</string>
+    <string name="settings_user_deleted">Utilisateur supprimé.</string>
+    <string name="settings_user_password_reset">Mot de passe réinitialisé et sessions révoquées.</string>
+    <string name="settings_user_folders_label">Dossiers accessibles</string>
+    <string name="settings_user_can_write">Écriture</string>
+    <string name="settings_user_read_only">Lecture</string>
+    <string name="settings_invites_pending">Invitations en attente</string>
+    <string name="settings_invite_created_title">Lien d’invitation prêt</string>
+    <string name="settings_invite_created_body">Ce lien est à usage unique et ne sera plus affiché après fermeture.</string>
+    <string name="settings_invite_copy">Copier le lien</string>
+    <string name="settings_invite_share">Partager</string>
+    <string name="settings_invite_copied">Lien d’invitation copié.</string>
+    <string name="settings_invite_revoked">Invitation révoquée.</string>
+    <string name="settings_invite_expiry_24h">24 heures</string>
+    <string name="settings_invite_expiry_7d">7 jours</string>
+    <string name="settings_invite_expiry_30d">30 jours</string>
+    <string name="share_created_by">Par %1$s</string>
 </resources>

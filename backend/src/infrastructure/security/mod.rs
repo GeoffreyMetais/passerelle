@@ -39,7 +39,9 @@ impl PasswordHasher for Argon2Hasher {
 #[derive(Debug, Serialize, Deserialize)]
 struct AccessClaims {
     sub: String,
+    uid: String,
     sid: String,
+    role: String,
     exp: usize,
     iat: usize,
 }
@@ -59,12 +61,20 @@ impl JwtTokenService {
 }
 
 impl TokenService for JwtTokenService {
-    fn issue_access_token(&self, session_id: Uuid, username: &str) -> Result<String, DomainError> {
+    fn issue_access_token(
+        &self,
+        session_id: Uuid,
+        user_id: Uuid,
+        username: &str,
+        role: crate::domain::entities::UserRole,
+    ) -> Result<String, DomainError> {
         let now = Utc::now().timestamp();
         let exp = now + self.access_ttl_seconds;
         let claims = AccessClaims {
             sub: username.to_string(),
+            uid: user_id.to_string(),
             sid: session_id.to_string(),
+            role: role.as_str().to_string(),
             exp: usize::try_from(exp).unwrap_or(0),
             iat: usize::try_from(now).unwrap_or(0),
         };
@@ -76,7 +86,10 @@ impl TokenService for JwtTokenService {
         .map_err(|e| DomainError::Internal(format!("JWT encode error: {e}")))
     }
 
-    fn verify_access_token(&self, token: &str) -> Result<(Uuid, String), DomainError> {
+    fn verify_access_token(
+        &self,
+        token: &str,
+    ) -> Result<crate::domain::entities::AccessTokenClaims, DomainError> {
         let mut validation = Validation::default();
         validation.leeway = 5;
         let data =
@@ -88,13 +101,27 @@ impl TokenService for JwtTokenService {
 
         let session_id =
             Uuid::parse_str(&data.claims.sid).map_err(|_| DomainError::Unauthorized)?;
-        Ok((session_id, data.claims.sub))
+        let user_id = Uuid::parse_str(&data.claims.uid).map_err(|_| DomainError::Unauthorized)?;
+        let role = crate::domain::entities::UserRole::parse(&data.claims.role)
+            .map_err(|_| DomainError::Unauthorized)?;
+        Ok(crate::domain::entities::AccessTokenClaims {
+            session_id,
+            user_id,
+            username: data.claims.sub,
+            role,
+        })
     }
 
     fn generate_refresh_token(&self) -> String {
         let mut bytes = [0u8; 32];
         rand::thread_rng().fill_bytes(&mut bytes);
         format!("rt_{}", hex::encode(bytes))
+    }
+
+    fn generate_invite_token(&self) -> String {
+        let mut bytes = [0u8; 24];
+        rand::thread_rng().fill_bytes(&mut bytes);
+        format!("inv_{}", hex::encode(bytes))
     }
 
     fn hash_refresh_token(&self, token: &str) -> String {

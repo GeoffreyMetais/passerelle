@@ -133,6 +133,7 @@ fun PasserelleAppRoot(
     val useDarkTheme = darkThemeOverride ?: systemDark
 
     val observeAuthStateUseCase: ObserveAuthStateUseCase = koinInject()
+    val refreshCurrentUserUseCase: fr.passerelle.client.core.domain.usecase.RefreshCurrentUserUseCase = koinInject()
     val observeRootFoldersUseCase: ObserveRootFoldersUseCase = koinInject()
     val getRootFoldersUseCase: GetRootFoldersUseCase = koinInject()
     val platformActions: PlatformActions = koinInject()
@@ -144,7 +145,12 @@ fun PasserelleAppRoot(
 
     LaunchedEffect(isAuthenticated) {
         if (isAuthenticated) {
-            getRootFoldersUseCase()
+            val userRes = refreshCurrentUserUseCase()
+            if (userRes is fr.passerelle.client.core.domain.error.Resource.Success &&
+                userRes.data.role == fr.passerelle.client.core.domain.model.UserRole.ADMIN
+            ) {
+                getRootFoldersUseCase()
+            }
         }
     }
 

@@ -83,6 +83,7 @@ pub struct ShareDto {
     pub is_active: bool,
     pub created_at: DateTime<Utc>,
     pub last_accessed_at: Option<DateTime<Utc>>,
+    pub created_by_username: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

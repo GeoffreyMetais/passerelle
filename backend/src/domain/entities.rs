@@ -45,6 +45,8 @@ pub struct ShareLink {
     pub is_revoked: bool,
     pub created_at: DateTime<Utc>,
     pub last_accessed_at: Option<DateTime<Utc>>,
+    pub created_by_user_id: Option<Uuid>,
+    pub created_by_username: Option<String>,
 }
 
 impl Default for ShareLink {
@@ -71,6 +73,8 @@ impl Default for ShareLink {
             is_revoked: false,
             created_at: Utc::now(),
             last_accessed_at: None,
+            created_by_user_id: None,
+            created_by_username: None,
         }
     }
 }
@@ -107,18 +111,210 @@ impl ShareLink {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum UserRole {
+    Admin,
+    User,
+}
+
+impl UserRole {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Admin => "admin",
+            Self::User => "user",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Result<Self, DomainError> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "admin" => Ok(Self::Admin),
+            "user" => Ok(Self::User),
+            other => Err(DomainError::ValidationError(format!(
+                "Invalid user role '{other}'."
+            ))),
+        }
+    }
+
+    pub fn is_admin(self) -> bool {
+        matches!(self, Self::Admin)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UserRootPermission {
+    pub root_name: String,
+    pub can_write: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AdminSession {
+pub struct User {
     pub id: Uuid,
+    pub username: crate::domain::value_objects::Username,
+    pub password_hash: String,
+    pub role: UserRole,
+    pub is_active: bool,
+    pub root_permissions: Vec<UserRootPermission>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl User {
+    pub fn access_scope(&self) -> AccessScope {
+        AccessScope::from_permissions(self.role, &self.root_permissions)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserInvite {
+    pub id: Uuid,
+    pub token_hash: String,
+    pub role: UserRole,
+    pub root_permissions: Vec<UserRootPermission>,
+    pub created_by_user_id: Uuid,
+    pub expires_at: DateTime<Utc>,
+    pub used_at: Option<DateTime<Utc>>,
+    pub used_by_user_id: Option<Uuid>,
+    pub created_at: DateTime<Utc>,
+}
+
+impl UserInvite {
+    pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
+        now >= self.expires_at
+    }
+
+    pub fn is_used(&self) -> bool {
+        self.used_at.is_some()
+    }
+
+    pub fn verify_usable(&self, now: DateTime<Utc>) -> Result<(), DomainError> {
+        if self.is_used() {
+            return Err(DomainError::InviteAlreadyUsed);
+        }
+        if self.is_expired(now) {
+            return Err(DomainError::InviteExpired);
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserSession {
+    pub id: Uuid,
+    pub user_id: Uuid,
     pub refresh_token_hash: String,
     pub device_name: String,
     pub expires_at: DateTime<Utc>,
     pub created_at: DateTime<Utc>,
 }
 
-impl AdminSession {
+impl UserSession {
     pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
         now >= self.expires_at
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccessTokenClaims {
+    pub session_id: Uuid,
+    pub user_id: Uuid,
+    pub username: String,
+    pub role: UserRole,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AccessScope {
+    Admin,
+    Restricted(std::collections::HashMap<String, bool>),
+}
+
+impl AccessScope {
+    pub fn from_permissions(role: UserRole, permissions: &[UserRootPermission]) -> Self {
+        if role.is_admin() {
+            return Self::Admin;
+        }
+        let map = permissions
+            .iter()
+            .map(|p| (p.root_name.to_ascii_lowercase(), p.can_write))
+            .collect();
+        Self::Restricted(map)
+    }
+
+    pub fn is_admin(&self) -> bool {
+        matches!(self, Self::Admin)
+    }
+
+    pub fn can_read_root(&self, root_name: &str) -> bool {
+        match self {
+            Self::Admin => true,
+            Self::Restricted(map) => map.contains_key(&root_name.to_ascii_lowercase()),
+        }
+    }
+
+    pub fn can_write_root(&self, root_name: &str) -> bool {
+        match self {
+            Self::Admin => true,
+            Self::Restricted(map) => map
+                .get(&root_name.to_ascii_lowercase())
+                .copied()
+                .unwrap_or(false),
+        }
+    }
+
+    pub fn resolve_root_name<'a>(
+        path: &'a RelativeFilePath,
+        all_roots: &'a [RootFolder],
+    ) -> Option<&'a str> {
+        if all_roots.len() == 1 {
+            return Some(all_roots[0].name.as_str());
+        }
+        if path.is_root() {
+            return None;
+        }
+        path.as_str().split('/').next()
+    }
+
+    pub fn check_read(
+        &self,
+        path: &RelativeFilePath,
+        all_roots: &[RootFolder],
+    ) -> Result<(), DomainError> {
+        if self.is_admin() {
+            return Ok(());
+        }
+        if path.is_root() && all_roots.len() > 1 {
+            return Ok(());
+        }
+        let Some(root_name) = Self::resolve_root_name(path, all_roots) else {
+            return Err(DomainError::Forbidden);
+        };
+        if self.can_read_root(root_name) {
+            Ok(())
+        } else {
+            Err(DomainError::Forbidden)
+        }
+    }
+
+    pub fn check_write(
+        &self,
+        path: &RelativeFilePath,
+        all_roots: &[RootFolder],
+    ) -> Result<(), DomainError> {
+        if self.is_admin() {
+            return Ok(());
+        }
+        let Some(root_name) = Self::resolve_root_name(path, all_roots) else {
+            return Err(DomainError::ReadOnly);
+        };
+        if !self.can_read_root(root_name) {
+            return Err(DomainError::Forbidden);
+        }
+        if self.can_write_root(root_name) {
+            Ok(())
+        } else {
+            Err(DomainError::ReadOnly)
+        }
     }
 }
 

@@ -35,6 +35,7 @@ import fr.passerelle.client.core.designsystem.component.PasserelleSurfaceCard
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
 import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
+import fr.passerelle.client.core.designsystem.resources.share_created_by
 import fr.passerelle.client.core.designsystem.resources.action_copy_link
 import fr.passerelle.client.core.designsystem.resources.action_delete
 import fr.passerelle.client.core.designsystem.resources.action_edit
@@ -103,14 +104,17 @@ internal fun ShareCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val ownerSuffix = share.createdByUsername?.let {
+                        " • ${stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.share_created_by, it)}"
+                    }.orEmpty()
                     Text(
                         text = when (share.kind) {
-                            ShareKind.TEXT -> "Texte partagé • ${share.slug}"
-                            ShareKind.UPLOADED_FILE -> "Fichier uploadé • ${share.relativePath}"
+                            ShareKind.TEXT -> "Texte partagé • ${share.slug}$ownerSuffix"
+                            ShareKind.UPLOADED_FILE -> "Fichier uploadé • ${share.relativePath}$ownerSuffix"
                             ShareKind.FILE -> if (share.isDirectory) {
-                                "${share.relativePath} • ${stringResource(Res.string.shares_zip_archive)}"
+                                "${share.relativePath} • ${stringResource(Res.string.shares_zip_archive)}$ownerSuffix"
                             } else {
-                                share.relativePath
+                                "${share.relativePath}$ownerSuffix"
                             }
                         },
                         style = MaterialTheme.typography.bodySmall,

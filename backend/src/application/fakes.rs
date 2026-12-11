@@ -1,13 +1,15 @@
+use crate::application::auth_use_cases::AuthenticatedActor;
 use crate::domain::entities::{
-    AdminSession, DirectoryListing, FileEntry, ShareLink, SortBy, SortOrder,
+    AccessScope, AccessTokenClaims, DirectoryListing, FileEntry, RootFolder, ShareLink, SortBy,
+    SortOrder, User, UserInvite, UserRole, UserSession,
 };
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
-    DirectoryContents, FileMetadata, FileMutationPort, FileSystemPort, PasswordHasher,
-    SessionRepository, SharePatch, ShareRepository, ThumbnailPayload, ThumbnailPort, TokenService,
-    UploadStoragePort,
+    DirectoryContents, FileMetadata, FileMutationPort, FileSystemPort, InviteRepository,
+    PasswordHasher, RootRegistryPort, SessionRepository, SharePatch, ShareRepository,
+    ThumbnailPayload, ThumbnailPort, TokenService, UploadStoragePort, UserPatch, UserRepository,
 };
-use crate::domain::value_objects::{EntryName, RelativeFilePath, Slug};
+use crate::domain::value_objects::{EntryName, RelativeFilePath, RootName, Slug};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
 use sha2::{Digest, Sha256};
@@ -15,6 +17,16 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use uuid::Uuid;
+
+pub fn test_admin_actor() -> AuthenticatedActor {
+    AuthenticatedActor {
+        session_id: Uuid::now_v7(),
+        user_id: Uuid::now_v7(),
+        username: "admin".to_string(),
+        role: UserRole::Admin,
+        access_scope: AccessScope::Admin,
+    }
+}
 
 #[derive(Default)]
 pub struct FakeShareRepository {
@@ -60,6 +72,7 @@ impl ShareRepository for FakeShareRepository {
     async fn list(
         &self,
         path_filter: Option<&RelativeFilePath>,
+        owner_filter: Option<Uuid>,
         active_only: bool,
         now: DateTime<Utc>,
     ) -> Result<Vec<ShareLink>, DomainError> {
@@ -73,6 +86,10 @@ impl ShareRepository for FakeShareRepository {
                 Some(p) => s.relative_path == *p,
                 None => true,
             })
+            .filter(|s| match owner_filter {
+                Some(owner) => s.created_by_user_id == Some(owner),
+                None => true,
+            })
             .filter(|s| !active_only || s.is_active(now))
             .cloned()
             .collect())
@@ -81,6 +98,7 @@ impl ShareRepository for FakeShareRepository {
     async fn count_active_by_paths(
         &self,
         paths: &[String],
+        owner_filter: Option<Uuid>,
         now: DateTime<Utc>,
     ) -> Result<HashMap<String, u64>, DomainError> {
         let set: HashSet<&str> = paths.iter().map(String::as_str).collect();
@@ -90,6 +108,11 @@ impl ShareRepository for FakeShareRepository {
             .map_err(|e| DomainError::Internal(e.to_string()))?;
         let mut counts = HashMap::new();
         for share in shares.iter() {
+            if let Some(owner) = owner_filter
+                && share.created_by_user_id != Some(owner)
+            {
+                continue;
+            }
             if share.is_active(now) && set.contains(share.relative_path.as_str()) {
                 *counts
                     .entry(share.relative_path.as_str().to_string())
@@ -168,6 +191,31 @@ impl ShareRepository for FakeShareRepository {
         Ok(updated)
     }
 
+    async fn assign_orphans_to_user(&self, user_id: Uuid) -> Result<u64, DomainError> {
+        let mut shares = self
+            .shares
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let mut count = 0u64;
+        for share in shares.iter_mut() {
+            if share.created_by_user_id.is_none() {
+                share.created_by_user_id = Some(user_id);
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    async fn delete_by_user(&self, user_id: Uuid) -> Result<u64, DomainError> {
+        let mut shares = self
+            .shares
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let before = shares.len();
+        shares.retain(|s| s.created_by_user_id != Some(user_id));
+        Ok((before - shares.len()) as u64)
+    }
+
     async fn update(&self, id: Uuid, patch: SharePatch) -> Result<ShareLink, DomainError> {
         let mut shares = self
             .shares
@@ -235,12 +283,12 @@ impl ShareRepository for FakeShareRepository {
 
 #[derive(Default)]
 pub struct FakeSessionRepository {
-    pub sessions: Mutex<Vec<AdminSession>>,
+    pub sessions: Mutex<Vec<UserSession>>,
 }
 
 #[async_trait]
 impl SessionRepository for FakeSessionRepository {
-    async fn create(&self, session: &AdminSession) -> Result<(), DomainError> {
+    async fn create(&self, session: &UserSession) -> Result<(), DomainError> {
         let mut sessions = self
             .sessions
             .lock()
@@ -249,10 +297,18 @@ impl SessionRepository for FakeSessionRepository {
         Ok(())
     }
 
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<UserSession>, DomainError> {
+        let sessions = self
+            .sessions
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(sessions.iter().find(|s| s.id == id).cloned())
+    }
+
     async fn find_by_token_hash(
         &self,
         token_hash: &str,
-    ) -> Result<Option<AdminSession>, DomainError> {
+    ) -> Result<Option<UserSession>, DomainError> {
         let sessions = self
             .sessions
             .lock()
@@ -261,6 +317,22 @@ impl SessionRepository for FakeSessionRepository {
             .iter()
             .find(|s| s.refresh_token_hash == token_hash)
             .cloned())
+    }
+
+    async fn list_by_user(
+        &self,
+        user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<Vec<UserSession>, DomainError> {
+        let sessions = self
+            .sessions
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(sessions
+            .iter()
+            .filter(|s| s.user_id == user_id && !s.is_expired(now))
+            .cloned()
+            .collect())
     }
 
     async fn rotate_token(
@@ -288,6 +360,28 @@ impl SessionRepository for FakeSessionRepository {
             .lock()
             .map_err(|e| DomainError::Internal(e.to_string()))?;
         sessions.retain(|s| s.id != id);
+        Ok(())
+    }
+
+    async fn delete_by_user(&self, user_id: Uuid) -> Result<(), DomainError> {
+        let mut sessions = self
+            .sessions
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        sessions.retain(|s| s.user_id != user_id);
+        Ok(())
+    }
+
+    async fn delete_by_user_except(
+        &self,
+        user_id: Uuid,
+        keep_session_id: Uuid,
+    ) -> Result<(), DomainError> {
+        let mut sessions = self
+            .sessions
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        sessions.retain(|s| s.user_id != user_id || s.id == keep_session_id);
         Ok(())
     }
 }
@@ -596,15 +690,31 @@ pub struct FakeTokenService {
 }
 
 impl TokenService for FakeTokenService {
-    fn issue_access_token(&self, session_id: Uuid, username: &str) -> Result<String, DomainError> {
-        Ok(format!("access:{session_id}:{username}"))
+    fn issue_access_token(
+        &self,
+        session_id: Uuid,
+        user_id: Uuid,
+        username: &str,
+        role: UserRole,
+    ) -> Result<String, DomainError> {
+        Ok(format!(
+            "access:{session_id}:{user_id}:{username}:{}",
+            role.as_str()
+        ))
     }
 
-    fn verify_access_token(&self, token: &str) -> Result<(Uuid, String), DomainError> {
+    fn verify_access_token(&self, token: &str) -> Result<AccessTokenClaims, DomainError> {
         let parts: Vec<&str> = token.split(':').collect();
-        if parts.len() == 3 && parts[0] == "access" {
-            let id = Uuid::parse_str(parts[1]).map_err(|_| DomainError::Unauthorized)?;
-            return Ok((id, parts[2].to_string()));
+        if parts.len() == 5 && parts[0] == "access" {
+            let session_id = Uuid::parse_str(parts[1]).map_err(|_| DomainError::Unauthorized)?;
+            let user_id = Uuid::parse_str(parts[2]).map_err(|_| DomainError::Unauthorized)?;
+            let role = UserRole::parse(parts[4]).map_err(|_| DomainError::Unauthorized)?;
+            return Ok(AccessTokenClaims {
+                session_id,
+                user_id,
+                username: parts[3].to_string(),
+                role,
+            });
         }
         Err(DomainError::Unauthorized)
     }
@@ -613,6 +723,12 @@ impl TokenService for FakeTokenService {
         let mut c = self.counter.lock().unwrap_or_else(|e| e.into_inner());
         *c += 1;
         format!("rt_fake_{}", *c)
+    }
+
+    fn generate_invite_token(&self) -> String {
+        let mut c = self.counter.lock().unwrap_or_else(|e| e.into_inner());
+        *c += 1;
+        format!("inv_fake_{}", *c)
     }
 
     fn hash_refresh_token(&self, token: &str) -> String {
@@ -639,6 +755,262 @@ impl TokenService for FakeTokenService {
 
     fn verify_download_ticket(&self, ticket: &str, expected_path: &str) -> bool {
         ticket == format!("ticket:{expected_path}")
+    }
+}
+
+#[derive(Default)]
+pub struct FakeUserRepository {
+    pub users: Mutex<Vec<User>>,
+}
+
+#[async_trait]
+impl UserRepository for FakeUserRepository {
+    async fn count(&self) -> Result<u64, DomainError> {
+        let users = self
+            .users
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(users.len() as u64)
+    }
+
+    async fn count_active_admins(&self) -> Result<u64, DomainError> {
+        let users = self
+            .users
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(users
+            .iter()
+            .filter(|u| u.role.is_admin() && u.is_active)
+            .count() as u64)
+    }
+
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<User>, DomainError> {
+        let users = self
+            .users
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(users.iter().find(|u| u.id == id).cloned())
+    }
+
+    async fn find_by_username(&self, username: &str) -> Result<Option<User>, DomainError> {
+        let users = self
+            .users
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(users
+            .iter()
+            .find(|u| u.username.as_str().eq_ignore_ascii_case(username))
+            .cloned())
+    }
+
+    async fn list_all(&self) -> Result<Vec<User>, DomainError> {
+        let users = self
+            .users
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(users.clone())
+    }
+
+    async fn create(&self, user: &User) -> Result<(), DomainError> {
+        let mut users = self
+            .users
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        if users.iter().any(|u| {
+            u.username
+                .as_str()
+                .eq_ignore_ascii_case(user.username.as_str())
+        }) {
+            return Err(DomainError::UserAlreadyExists);
+        }
+        users.push(user.clone());
+        Ok(())
+    }
+
+    async fn create_first_admin_atomic(&self, user: &User) -> Result<(), DomainError> {
+        let mut users = self
+            .users
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        if !users.is_empty() {
+            return Err(DomainError::SetupAlreadyCompleted);
+        }
+        users.push(user.clone());
+        Ok(())
+    }
+
+    async fn update(
+        &self,
+        id: Uuid,
+        patch: UserPatch,
+        now: DateTime<Utc>,
+    ) -> Result<User, DomainError> {
+        let mut users = self
+            .users
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let user = users
+            .iter_mut()
+            .find(|u| u.id == id)
+            .ok_or(DomainError::NotFound)?;
+        if let Some(role) = patch.role {
+            user.role = role;
+        }
+        if let Some(is_active) = patch.is_active {
+            user.is_active = is_active;
+        }
+        if let Some(perms) = patch.root_permissions {
+            user.root_permissions = perms;
+        }
+        user.updated_at = now;
+        Ok(user.clone())
+    }
+
+    async fn update_password(
+        &self,
+        id: Uuid,
+        new_password_hash: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        let mut users = self
+            .users
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let user = users
+            .iter_mut()
+            .find(|u| u.id == id)
+            .ok_or(DomainError::NotFound)?;
+        user.password_hash = new_password_hash.to_string();
+        user.updated_at = now;
+        Ok(())
+    }
+
+    async fn delete(&self, id: Uuid) -> Result<(), DomainError> {
+        let mut users = self
+            .users
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let before = users.len();
+        users.retain(|u| u.id != id);
+        if users.len() == before {
+            return Err(DomainError::NotFound);
+        }
+        Ok(())
+    }
+}
+
+#[allow(dead_code)]
+#[derive(Default)]
+pub struct FakeInviteRepository {
+    pub invites: Mutex<Vec<UserInvite>>,
+}
+
+#[async_trait]
+impl InviteRepository for FakeInviteRepository {
+    async fn create(&self, invite: &UserInvite) -> Result<(), DomainError> {
+        let mut invites = self
+            .invites
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        invites.push(invite.clone());
+        Ok(())
+    }
+
+    async fn find_by_token_hash(
+        &self,
+        token_hash: &str,
+    ) -> Result<Option<UserInvite>, DomainError> {
+        let invites = self
+            .invites
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(invites.iter().find(|i| i.token_hash == token_hash).cloned())
+    }
+
+    async fn list_pending(&self, now: DateTime<Utc>) -> Result<Vec<UserInvite>, DomainError> {
+        let invites = self
+            .invites
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(invites
+            .iter()
+            .filter(|i| !i.is_used() && !i.is_expired(now))
+            .cloned()
+            .collect())
+    }
+
+    async fn mark_used(
+        &self,
+        id: Uuid,
+        used_by_user_id: Uuid,
+        now: DateTime<Utc>,
+    ) -> Result<bool, DomainError> {
+        let mut invites = self
+            .invites
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let Some(inv) = invites.iter_mut().find(|i| i.id == id) else {
+            return Ok(false);
+        };
+        if inv.is_used() || inv.is_expired(now) {
+            return Ok(false);
+        }
+        inv.used_at = Some(now);
+        inv.used_by_user_id = Some(used_by_user_id);
+        Ok(true)
+    }
+
+    async fn delete(&self, id: Uuid) -> Result<bool, DomainError> {
+        let mut invites = self
+            .invites
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let before = invites.len();
+        invites.retain(|i| i.id != id);
+        Ok(invites.len() < before)
+    }
+}
+
+pub struct FakeRootRegistry {
+    pub roots: Mutex<Vec<RootFolder>>,
+}
+
+impl Default for FakeRootRegistry {
+    fn default() -> Self {
+        Self {
+            roots: Mutex::new(vec![RootFolder {
+                id: None,
+                name: RootName::from_trusted("data"),
+                path: "/data".to_string(),
+                is_static: true,
+                is_read_only: false,
+                is_os_read_only: false,
+                created_at: None,
+            }]),
+        }
+    }
+}
+
+impl RootRegistryPort for FakeRootRegistry {
+    fn canonicalize_directory(&self, raw_path: &str) -> Result<String, DomainError> {
+        Ok(raw_path.to_string())
+    }
+
+    fn is_path_os_read_only(&self, _canonical_path: &str) -> bool {
+        false
+    }
+
+    fn list_all_roots(&self) -> Vec<RootFolder> {
+        self.roots.lock().map(|r| r.clone()).unwrap_or_default()
+    }
+
+    fn set_dynamic_roots(&self, roots: Vec<RootFolder>) -> Result<(), DomainError> {
+        let mut guard = self
+            .roots
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        *guard = roots;
+        Ok(())
     }
 }
 

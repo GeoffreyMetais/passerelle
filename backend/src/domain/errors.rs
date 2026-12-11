@@ -3,7 +3,7 @@ use thiserror::Error;
 /// Pure business errors of the Domain layer.
 #[derive(Debug, Error, Clone, PartialEq, Eq)]
 pub enum DomainError {
-    #[error("Invalid administrator credentials.")]
+    #[error("Invalid credentials.")]
     InvalidCredentials,
 
     #[error("Authentication required.")]
@@ -11,6 +11,9 @@ pub enum DomainError {
 
     #[error("Token expired.")]
     TokenExpired,
+
+    #[error("Access forbidden.")]
+    Forbidden,
 
     #[error("Forbidden or invalid path.")]
     ForbiddenPath,
@@ -38,6 +41,27 @@ pub enum DomainError {
 
     #[error("A root folder with this name or path already exists.")]
     RootAlreadyExists,
+
+    #[error("A user with this username already exists.")]
+    UserAlreadyExists,
+
+    #[error("Initial administrator setup has already been completed.")]
+    SetupAlreadyCompleted,
+
+    #[error("Invalid invitation token.")]
+    InvalidInvite,
+
+    #[error("This invitation has expired.")]
+    InviteExpired,
+
+    #[error("This invitation has already been used.")]
+    InviteAlreadyUsed,
+
+    #[error("This user account has been disabled.")]
+    AccountDisabled,
+
+    #[error("Cannot modify or remove the last active administrator.")]
+    LastAdminProtected,
 
     #[error("Folder size exceeds the allowed limit for ZIP export.")]
     PayloadTooLarge,

@@ -1,6 +1,7 @@
 use super::*;
 use crate::application::fakes::{
-    FakeFileMutationPort, FakeFileSystem, FakeShareRepository, FakeThumbnailer,
+    FakeFileMutationPort, FakeFileSystem, FakeRootRegistry, FakeShareRepository, FakeThumbnailer,
+    test_admin_actor,
 };
 use crate::domain::entities::ShareLink;
 use crate::domain::value_objects::Slug;
@@ -19,6 +20,7 @@ fn setup_fs() -> (
     let mutations = Arc::new(FakeFileMutationPort::default());
     let shares = Arc::new(FakeShareRepository::default());
     let thumb = Arc::new(FakeThumbnailer::default());
+    let roots = Arc::new(FakeRootRegistry::default());
 
     let entries = vec![
         FileEntry {
@@ -98,7 +100,7 @@ fn setup_fs() -> (
     }
 
     (
-        FileUseCases::new(fs, mutations.clone(), shares.clone(), thumb.clone()),
+        FileUseCases::new(fs, mutations.clone(), shares.clone(), thumb.clone(), roots),
         shares,
         mutations,
         thumb,
@@ -108,6 +110,7 @@ fn setup_fs() -> (
 #[tokio::test]
 async fn list_directory_groups_folders_first_builds_breadcrumbs_and_enriches_shares() {
     let (uc, shares, _, _) = setup_fs();
+    let admin = test_admin_actor();
     shares
         .create(&ShareLink {
             id: Uuid::now_v7(),
@@ -122,13 +125,21 @@ async fn list_directory_groups_folders_first_builds_breadcrumbs_and_enriches_sha
             is_revoked: false,
             created_at: Utc::now(),
             last_accessed_at: None,
+            created_by_user_id: Some(admin.user_id),
+            created_by_username: Some(admin.username.clone()),
             ..ShareLink::default()
         })
         .await
         .unwrap();
 
     let listing = uc
-        .list_directory("Photos/Vacances", SortBy::Name, SortOrder::Desc, false)
+        .list_directory(
+            &admin,
+            "Photos/Vacances",
+            SortBy::Name,
+            SortOrder::Desc,
+            false,
+        )
         .await
         .unwrap();
 
@@ -150,17 +161,21 @@ async fn list_directory_groups_folders_first_builds_breadcrumbs_and_enriches_sha
 #[tokio::test]
 async fn search_files_rejects_empty_query_and_returns_matches() {
     let (uc, _, _, _) = setup_fs();
+    let admin = test_admin_actor();
     assert_eq!(
-        uc.search_files(SearchOptions {
-            query: "   ".to_string(),
-            base_path: String::new(),
-            show_hidden: false,
-            category: None,
-            sort_by: SortBy::Name,
-            sort_order: SortOrder::Asc,
-            limit: None,
-            refresh: false,
-        })
+        uc.search_files(
+            &admin,
+            SearchOptions {
+                query: "   ".to_string(),
+                base_path: String::new(),
+                show_hidden: false,
+                category: None,
+                sort_by: SortBy::Name,
+                sort_order: SortOrder::Asc,
+                limit: None,
+                refresh: false,
+            }
+        )
         .await,
         Err(DomainError::ValidationError(
             "Search parameter 'q' is required.".to_string()
@@ -168,16 +183,19 @@ async fn search_files_rejects_empty_query_and_returns_matches() {
     );
 
     let res = uc
-        .search_files(SearchOptions {
-            query: "ALPHA".to_string(),
-            base_path: String::new(),
-            show_hidden: false,
-            category: Some(crate::domain::entities::FileCategory::Image),
-            sort_by: SortBy::Name,
-            sort_order: SortOrder::Asc,
-            limit: Some(10),
-            refresh: false,
-        })
+        .search_files(
+            &admin,
+            SearchOptions {
+                query: "ALPHA".to_string(),
+                base_path: String::new(),
+                show_hidden: false,
+                category: Some(crate::domain::entities::FileCategory::Image),
+                sort_by: SortBy::Name,
+                sort_order: SortOrder::Asc,
+                limit: Some(10),
+                refresh: false,
+            },
+        )
         .await
         .unwrap();
     assert_eq!(res.total_count, 1);
@@ -189,17 +207,24 @@ async fn search_files_rejects_empty_query_and_returns_matches() {
 #[tokio::test]
 async fn thumbnail_only_allowed_for_supported_files() {
     let (uc, _, _, _) = setup_fs();
+    let admin = test_admin_actor();
     assert_eq!(
-        uc.get_thumbnail("Photos/Vacances").await.unwrap_err(),
+        uc.get_thumbnail(&admin, "Photos/Vacances")
+            .await
+            .unwrap_err(),
         DomainError::NotFound
     );
-    let payload = uc.get_thumbnail("Photos/Vacances/alpha.jpg").await.unwrap();
+    let payload = uc
+        .get_thumbnail(&admin, "Photos/Vacances/alpha.jpg")
+        .await
+        .unwrap();
     assert!(!payload.bytes.is_empty());
 }
 
 #[tokio::test]
 async fn mutations_sync_shares_and_invalidate_thumbnails() {
     let (uc, shares, _, thumb) = setup_fs();
+    let admin = test_admin_actor();
     shares
         .create(&ShareLink {
             id: Uuid::now_v7(),
@@ -214,13 +239,15 @@ async fn mutations_sync_shares_and_invalidate_thumbnails() {
             is_revoked: false,
             created_at: Utc::now(),
             last_accessed_at: None,
+            created_by_user_id: Some(admin.user_id),
+            created_by_username: Some(admin.username.clone()),
             ..ShareLink::default()
         })
         .await
         .unwrap();
 
     let renamed = uc
-        .rename_file("Photos/Vacances", "Trips", false)
+        .rename_file(&admin, "Photos/Vacances", "Trips", false)
         .await
         .unwrap();
     assert_eq!(renamed.entry.path, "Photos/Trips");
@@ -228,13 +255,13 @@ async fn mutations_sync_shares_and_invalidate_thumbnails() {
     assert_eq!(thumb.invalidations.load(Ordering::Relaxed), 1);
 
     let preview = uc
-        .delete_preview(&["Photos/Trips".to_string()])
+        .delete_preview(&admin, &["Photos/Trips".to_string()])
         .await
         .unwrap();
     assert_eq!(preview.affected_share_count, 1);
 
     let deleted = uc
-        .delete_files(&["Photos/Trips".to_string()])
+        .delete_files(&admin, &["Photos/Trips".to_string()])
         .await
         .unwrap();
     assert_eq!(deleted.deleted_count, 1);

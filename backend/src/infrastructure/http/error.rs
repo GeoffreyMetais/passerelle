@@ -26,6 +26,7 @@ impl ApiError {
             DomainError::InvalidCredentials => (StatusCode::UNAUTHORIZED, "INVALID_CREDENTIALS"),
             DomainError::Unauthorized => (StatusCode::UNAUTHORIZED, "UNAUTHORIZED"),
             DomainError::TokenExpired => (StatusCode::UNAUTHORIZED, "TOKEN_EXPIRED"),
+            DomainError::Forbidden => (StatusCode::FORBIDDEN, "FORBIDDEN"),
             DomainError::ForbiddenPath => (StatusCode::FORBIDDEN, "FORBIDDEN_PATH"),
             DomainError::ReadOnly => (StatusCode::FORBIDDEN, "READ_ONLY"),
             DomainError::NotFound => (StatusCode::NOT_FOUND, "NOT_FOUND"),
@@ -35,6 +36,13 @@ impl ApiError {
             DomainError::ReservedSlug => (StatusCode::BAD_REQUEST, "RESERVED_SLUG"),
             DomainError::InvalidSlug => (StatusCode::BAD_REQUEST, "RESERVED_SLUG"),
             DomainError::RootAlreadyExists => (StatusCode::CONFLICT, "ROOT_ALREADY_EXISTS"),
+            DomainError::UserAlreadyExists => (StatusCode::CONFLICT, "USER_ALREADY_EXISTS"),
+            DomainError::SetupAlreadyCompleted => (StatusCode::CONFLICT, "SETUP_ALREADY_COMPLETED"),
+            DomainError::InvalidInvite => (StatusCode::BAD_REQUEST, "INVALID_INVITE"),
+            DomainError::InviteExpired => (StatusCode::GONE, "INVITE_EXPIRED"),
+            DomainError::InviteAlreadyUsed => (StatusCode::GONE, "INVITE_ALREADY_USED"),
+            DomainError::AccountDisabled => (StatusCode::FORBIDDEN, "ACCOUNT_DISABLED"),
+            DomainError::LastAdminProtected => (StatusCode::CONFLICT, "LAST_ADMIN_PROTECTED"),
             DomainError::PayloadTooLarge => (StatusCode::PAYLOAD_TOO_LARGE, "PAYLOAD_TOO_LARGE"),
             DomainError::ShareExpired => (StatusCode::GONE, "SHARE_EXPIRED"),
             DomainError::ShareRevoked => (StatusCode::GONE, "SHARE_REVOKED"),
@@ -52,6 +60,24 @@ impl IntoResponse for ApiError {
         let (status, code) = self.status_and_code();
         let message = match &self.0 {
             DomainError::ReadOnly => "Ce dossier racine est en lecture seule.".to_string(),
+            DomainError::Forbidden => {
+                "Vous n'avez pas l'autorisation pour cette action.".to_string()
+            }
+            DomainError::AccountDisabled => "Ce compte utilisateur a été désactivé.".to_string(),
+            DomainError::UserAlreadyExists => {
+                "Un utilisateur portant ce nom existe déjà.".to_string()
+            }
+            DomainError::SetupAlreadyCompleted => {
+                "La configuration initiale de l'administrateur a déjà été effectuée.".to_string()
+            }
+            DomainError::InvalidInvite => "Lien d'invitation invalide.".to_string(),
+            DomainError::InviteExpired => "Ce lien d'invitation a expiré.".to_string(),
+            DomainError::InviteAlreadyUsed => {
+                "Ce lien d'invitation a déjà été utilisé.".to_string()
+            }
+            DomainError::LastAdminProtected => {
+                "Impossible de modifier ou supprimer le dernier administrateur actif.".to_string()
+            }
             DomainError::AlreadyExists(_) => {
                 "Un élément portant ce nom existe déjà à cet emplacement.".to_string()
             }
