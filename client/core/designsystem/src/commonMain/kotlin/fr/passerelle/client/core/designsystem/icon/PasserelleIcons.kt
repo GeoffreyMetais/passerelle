@@ -714,6 +714,52 @@ object PasserelleIcons {
             return icon
         }
 
+    private var _group: ImageVector? = null
+
+    val Group: ImageVector
+        get() {
+            _group?.let { return it }
+            val icon = ImageVector.Builder(
+                name = "Group",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            ).apply {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(16.0f, 11.0f)
+                    curveToRelative(1.66f, 0.0f, 2.99f, -1.34f, 2.99f, -3.0f)
+                    reflectiveCurveTo(17.66f, 5.0f, 16.0f, 5.0f)
+                    curveToRelative(-1.66f, 0.0f, -3.0f, 1.34f, -3.0f, 3.0f)
+                    reflectiveCurveToRelative(1.34f, 3.0f, 3.0f, 3.0f)
+                    close()
+                    moveTo(8.0f, 11.0f)
+                    curveToRelative(1.66f, 0.0f, 2.99f, -1.34f, 2.99f, -3.0f)
+                    reflectiveCurveTo(9.66f, 5.0f, 8.0f, 5.0f)
+                    curveTo(6.34f, 5.0f, 5.0f, 6.34f, 5.0f, 8.0f)
+                    reflectiveCurveToRelative(1.34f, 3.0f, 3.0f, 3.0f)
+                    close()
+                    moveTo(8.0f, 13.0f)
+                    curveToRelative(-2.33f, 0.0f, -7.0f, 1.17f, -7.0f, 3.5f)
+                    verticalLineTo(19.0f)
+                    horizontalLineToRelative(14.0f)
+                    verticalLineToRelative(-2.5f)
+                    curveToRelative(0.0f, -2.33f, -4.67f, -3.5f, -7.0f, -3.5f)
+                    close()
+                    moveTo(16.0f, 13.0f)
+                    curveToRelative(-0.29f, 0.0f, -0.62f, 0.02f, -0.97f, 0.05f)
+                    curveToRelative(1.16f, 0.84f, 1.97f, 1.97f, 1.97f, 3.45f)
+                    verticalLineTo(19.0f)
+                    horizontalLineToRelative(6.0f)
+                    verticalLineToRelative(-2.5f)
+                    curveToRelative(0.0f, -2.33f, -4.67f, -3.5f, -7.0f, -3.5f)
+                    close()
+                }
+            }.build()
+            _group = icon
+            return icon
+        }
+
     private var _image: ImageVector? = null
 
     val Image: ImageVector

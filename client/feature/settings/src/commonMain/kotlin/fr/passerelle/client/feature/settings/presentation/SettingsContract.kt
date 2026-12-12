@@ -14,7 +14,21 @@ import fr.passerelle.client.core.domain.model.UserInvite
 import fr.passerelle.client.core.domain.model.UserRole
 import fr.passerelle.client.core.domain.model.UserSessionInfo
 
+enum class SettingsSection {
+    CONNECTION,
+    FOLDERS,
+    USERS,
+}
+
+fun availableSettingsSections(isAdmin: Boolean): List<SettingsSection> = if (isAdmin) {
+    listOf(SettingsSection.CONNECTION, SettingsSection.FOLDERS, SettingsSection.USERS)
+} else {
+    listOf(SettingsSection.CONNECTION)
+}
+
 data class SettingsUiState(
+    val selectedSection: SettingsSection = SettingsSection.CONNECTION,
+    val isCompactDetailOpen: Boolean = false,
     val currentUser: CurrentUser? = null,
     val sessions: List<UserSessionInfo> = emptyList(),
     val isLoadingSessions: Boolean = false,
@@ -59,6 +73,7 @@ data class SettingsUiState(
     val isLoggingOut: Boolean = false,
 ) {
     val isAdmin: Boolean get() = currentUser?.role == UserRole.ADMIN
+    val availableSections: List<SettingsSection> get() = availableSettingsSections(isAdmin)
 }
 
 sealed interface SettingsUiEvent {

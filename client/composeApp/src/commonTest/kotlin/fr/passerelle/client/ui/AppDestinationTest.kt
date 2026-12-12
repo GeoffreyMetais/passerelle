@@ -38,6 +38,13 @@ class AppDestinationTest {
     }
 
     @Test
+    fun usesTwoPaneSettingsLayoutActivatesOnlyForExpandedWidth() {
+        assertFalse(usesTwoPaneSettingsLayout(WindowWidthSizeClass.COMPACT))
+        assertFalse(usesTwoPaneSettingsLayout(WindowWidthSizeClass.MEDIUM))
+        assertTrue(usesTwoPaneSettingsLayout(WindowWidthSizeClass.EXPANDED))
+    }
+
+    @Test
     fun appDestinationsRoundTripWithJsonSerialization() {
         val rootFiles = AppDestination.Files()
         val nestedFiles = AppDestination.Files(path = "Photos/2025")

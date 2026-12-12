@@ -130,7 +130,24 @@
     <string name="shares_qr_title">Share QR Code</string>
 
     <string name="settings_title">Settings</string>
-    <string name="settings_subtitle">Manage accessible folders and your session</string>
+    <string name="settings_subtitle">Manage your connection, accessible folders, and users</string>
+    <string name="settings_subtitle_user">Manage your account, two-factor authentication, and devices</string>
+    <string name="settings_back_to_sections">Back to settings</string>
+    <string name="settings_section_connection_title">Connection</string>
+    <string name="settings_section_connection_subtitle">Account, two-factor authentication, and connected devices.</string>
+    <string name="settings_section_folders_title">Accessible folders</string>
+    <string name="settings_section_users_title">Users</string>
+    <string name="settings_summary_2fa_enabled">2FA enabled</string>
+    <string name="settings_summary_2fa_disabled">2FA disabled</string>
+    <string name="settings_summary_session_one">1 device</string>
+    <string name="settings_summary_session_many">%1$d devices</string>
+    <string name="settings_summary_folder_none">No folders</string>
+    <string name="settings_summary_folder_one">1 folder</string>
+    <string name="settings_summary_folder_many">%1$d folders</string>
+    <string name="settings_summary_user_one">1 user</string>
+    <string name="settings_summary_user_many">%1$d users</string>
+    <string name="settings_summary_invite_one">1 invite</string>
+    <string name="settings_summary_invite_many">%1$d invites</string>
     <string name="settings_roots_section_title">Accessible folders</string>
     <string name="settings_roots_section_subtitle">Configure folders exposed by Passerelle and their access mode.</string>
     <string name="settings_root_readonly_toggle">Read-only</string>
@@ -140,7 +157,7 @@
     <string name="settings_root_os_readonly_hint">The underlying filesystem is mounted read-only.</string>
     <string name="settings_root_static_hint">Configured via server environment</string>
     <string name="settings_session_section_title">Session</string>
-    <string name="settings_session_section_subtitle">Sign out of your administrator session on this device.</string>
+    <string name="settings_session_section_subtitle">Sign out of your session on this device.</string>
 
     <string name="logout_confirm_title">Sign out?</string>
     <string name="logout_confirm_message">You will need to sign in again to manage your files and share links.</string>

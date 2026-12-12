@@ -122,6 +122,10 @@ internal fun navigationSuiteTypeFor(
     NavigationSuiteType.NavigationRail
 }
 
+internal fun usesTwoPaneSettingsLayout(
+    widthSizeClass: WindowWidthSizeClass,
+): Boolean = widthSizeClass == WindowWidthSizeClass.EXPANDED
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun PasserelleAppRoot(
@@ -154,9 +158,9 @@ fun PasserelleAppRoot(
         }
     }
 
-    val navigationLayoutType = navigationSuiteTypeFor(
-        widthSizeClass = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass,
-    )
+    val widthSizeClass = currentWindowAdaptiveInfo().windowSizeClass.windowWidthSizeClass
+    val navigationLayoutType = navigationSuiteTypeFor(widthSizeClass = widthSizeClass)
+    val useTwoPaneSettings = usesTwoPaneSettingsLayout(widthSizeClass = widthSizeClass)
     val isRailLayout = navigationLayoutType == NavigationSuiteType.NavigationRail
 
     PasserelleTheme(darkTheme = useDarkTheme) {
@@ -392,7 +396,10 @@ fun PasserelleAppRoot(
                                 }
                                 composable<AppDestination.Settings> {
                                     val settingsViewModel: SettingsViewModel = koinViewModel()
-                                    SettingsRoute(viewModel = settingsViewModel)
+                                    SettingsRoute(
+                                        viewModel = settingsViewModel,
+                                        useTwoPaneLayout = useTwoPaneSettings,
+                                    )
                                 }
                             }
                         }

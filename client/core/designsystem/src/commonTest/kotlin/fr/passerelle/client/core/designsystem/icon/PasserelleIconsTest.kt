@@ -29,6 +29,7 @@ class PasserelleIconsTest {
         Triple("Folder", { PasserelleIcons.Folder }, false),
         Triple("FolderZip", { PasserelleIcons.FolderZip }, false),
         Triple("GridView", { PasserelleIcons.GridView }, false),
+        Triple("Group", { PasserelleIcons.Group }, false),
         Triple("Image", { PasserelleIcons.Image }, false),
         Triple("InsertDriveFile", { PasserelleIcons.InsertDriveFile }, true),
         Triple("LightMode", { PasserelleIcons.LightMode }, false),
@@ -50,8 +51,8 @@ class PasserelleIconsTest {
     )
 
     @Test
-    fun `all 36 PasserelleIcons have valid 24dp dimensions, viewport, paths, and autoMirror flags`() {
-        assertEquals(36, expectedIcons.size)
+    fun `all 37 PasserelleIcons have valid 24dp dimensions, viewport, paths, and autoMirror flags`() {
+        assertEquals(37, expectedIcons.size)
 
         expectedIcons.forEach { (name, provider, expectedAutoMirror) ->
             val icon = provider()
