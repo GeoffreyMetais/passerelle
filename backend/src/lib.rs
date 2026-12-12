@@ -69,6 +69,7 @@ pub async fn build_app_with_limits(
         "Passerelle",
         config.public_base_url.clone(),
         config.allowed_origins.clone(),
+        config.allow_localhost_webauthn_origins,
     ));
     let root_registry: Arc<dyn RootRegistryPort> = Arc::new(path_guard.clone());
 

@@ -176,10 +176,12 @@ pub enum TwoFactorTokenKind {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TwoFactorTokenClaims {
+    pub jti: Uuid,
     pub user_id: Uuid,
     pub username: String,
     pub device_name: Option<String>,
     pub kind: TwoFactorTokenKind,
+    pub expires_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

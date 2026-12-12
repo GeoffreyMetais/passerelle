@@ -186,6 +186,11 @@ Revokes all active sessions belonging to the current user except the current ses
 
 ### Login Verification (Public, Rate-limited, using `challengeToken` from `twoFactorRequired`)
 
+> **Security notes**:
+> - `challengeToken` JWTs carry a unique `jti` and are **single-use** on successful completion (failed verification attempts do not consume the token so the user can retry until TTL expiry).
+> - WebAuthn ceremonies are used strictly as a **second factor** after password verification: the server requests `userVerification: "preferred"` and enforces the **User Present (`UP`)** flag rather than `UV`, so basic U2F/FIDO2 keys without PIN or biometrics remain usable (known trade-off: an attacker with both the user's password and physical possession of an unlocked key does not face an additional on-key PIN/biometric gate).
+> - WebAuthn `Origin` headers must match `PUBLIC_BASE_URL` or `ALLOWED_ORIGINS` (arbitrary `localhost` / `127.0.0.1` origins are rejected in production unless `WEBAUTHN_ALLOW_LOCALHOST_ORIGINS=true` is explicitly set for local development).
+
 #### `POST /api/v1/auth/2fa/verify`
 Verifies a TOTP 6-digit code or single-use recovery code (`XXXXX-XXXXX`) and issues full session tokens.
 Request:

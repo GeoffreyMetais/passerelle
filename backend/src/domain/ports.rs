@@ -94,12 +94,14 @@ pub trait UserRepository: Send + Sync {
 pub trait TwoFactorRepository: Send + Sync {
     async fn get_totp(&self, user_id: Uuid) -> Result<Option<UserTotpConfig>, DomainError>;
     async fn upsert_pending_totp(&self, config: &UserTotpConfig) -> Result<(), DomainError>;
+    /// Atomically transitions a pending TOTP configuration (`is_enabled = 0`) to enabled.
+    /// Returns `Ok(true)` if the transition occurred, or `Ok(false)` if already enabled or missing.
     async fn enable_totp(
         &self,
         user_id: Uuid,
         last_used_step: i64,
         now: DateTime<Utc>,
-    ) -> Result<(), DomainError>;
+    ) -> Result<bool, DomainError>;
     /// Atomically advances `last_used_step` only if it is NULL or strictly less than `step`.
     async fn update_totp_last_used_step(
         &self,
@@ -159,6 +161,17 @@ pub trait TwoFactorRepository: Send + Sync {
         purpose: WebAuthnChallengePurpose,
         now: DateTime<Utc>,
     ) -> Result<Option<WebAuthnChallenge>, DomainError>;
+
+    /// Returns whether a 2FA challenge/setup JWT (`jti`) has already been consumed.
+    async fn is_two_factor_token_consumed(&self, jti: Uuid) -> Result<bool, DomainError>;
+    /// Atomically marks a 2FA challenge/setup JWT (`jti`) as consumed.
+    /// Returns `Ok(true)` if newly consumed, or `Ok(false)` if already consumed.
+    async fn consume_two_factor_token(
+        &self,
+        jti: Uuid,
+        expires_at: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> Result<bool, DomainError>;
 
     async fn reset_all_for_user(&self, user_id: Uuid) -> Result<(), DomainError>;
     async fn get_summary(&self, user_id: Uuid) -> Result<UserTwoFactorSummary, DomainError>;

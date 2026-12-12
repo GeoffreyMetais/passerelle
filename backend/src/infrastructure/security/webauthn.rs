@@ -40,6 +40,7 @@ pub fn resolve_rp_id_and_origin(
     origin_header: Option<&str>,
     public_base_url: &str,
     allowed_origins: &[String],
+    allow_localhost: bool,
 ) -> Result<(String, String), DomainError> {
     let public_origin = normalize_origin(public_base_url);
     let candidate = match origin_header
@@ -47,14 +48,17 @@ pub fn resolve_rp_id_and_origin(
         .filter(|s| !s.is_empty())
     {
         Some(orig) => {
-            let is_localhost = orig.starts_with("http://localhost")
-                || orig.starts_with("https://localhost")
-                || orig.starts_with("http://127.0.0.1");
+            let is_localhost_origin = allow_localhost
+                && (orig.starts_with("http://") || orig.starts_with("https://"))
+                && matches!(
+                    extract_hostname(&orig).as_deref(),
+                    Some("localhost" | "127.0.0.1" | "::1")
+                );
             let is_allowed = orig.eq_ignore_ascii_case(&public_origin)
                 || allowed_origins
                     .iter()
                     .any(|a| normalize_origin(a).eq_ignore_ascii_case(&orig))
-                || is_localhost;
+                || is_localhost_origin;
             if !is_allowed {
                 return Err(DomainError::ValidationError(
                     "Untrusted WebAuthn origin.".to_string(),
@@ -82,9 +86,23 @@ fn extract_hostname(origin: &str) -> Option<String> {
     let after_scheme = origin.split_once("://").map(|(_, r)| r).unwrap_or(origin);
     let authority = after_scheme.split(['/', '?', '#']).next()?;
     let host = if authority.starts_with('[') {
-        authority.split(']').next()?.trim_start_matches('[')
+        let rest = authority.strip_prefix('[')?;
+        let (ipv6, after_bracket) = rest.split_once(']')?;
+        if !after_bracket.is_empty() {
+            let port = after_bracket.strip_prefix(':')?;
+            if port.is_empty() || !port.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+        }
+        ipv6
     } else {
-        authority.split(':').next()?
+        match authority.split_once(':') {
+            // Multiple colons without brackets (e.g. an unbracketed IPv6 literal) is invalid.
+            Some((_, after_colon)) if after_colon.contains(':') => return None,
+            Some((h, port)) if !port.is_empty() && port.bytes().all(|b| b.is_ascii_digit()) => h,
+            Some(_) => return None,
+            None => authority,
+        }
     };
     if host.is_empty() {
         None
@@ -216,6 +234,11 @@ pub fn verify_assertion(
     }
     verify_rp_id_hash(&auth_data[0..32], expected_rp_id)?;
 
+    // Passerelle uses WebAuthn strictly as a second factor after password verification
+    // (`userVerification: "preferred"`), so we enforce User Present (UP, bit 0) rather than
+    // User Verified (UV, bit 2) to keep basic U2F/FIDO2 keys without PIN/biometrics usable.
+    // Trade-off: if an attacker already has the user's password AND physical possession of an
+    // unlocked key, the key can satisfy the second factor without a device PIN/biometric.
     let flags = auth_data[32];
     if (flags & 0x01) == 0 {
         return Err(DomainError::InvalidTwoFactorCode);
@@ -716,25 +739,87 @@ mod tests {
             Some("https://passerelle.example.com"),
             "https://s.example.com",
             &allowed,
+            false,
         )
         .unwrap();
         assert_eq!(rp, "passerelle.example.com");
         assert_eq!(origin, "https://passerelle.example.com");
 
-        let (rp_local, origin_local) =
-            resolve_rp_id_and_origin(Some("http://localhost:8081"), "http://localhost:8080", &[])
-                .unwrap();
+        // Unlisted localhost origin is rejected by default (production safe)
+        assert!(
+            resolve_rp_id_and_origin(
+                Some("http://localhost:8081"),
+                "https://s.example.com",
+                &allowed,
+                false,
+            )
+            .is_err()
+        );
+
+        // Explicitly allowed localhost origin works even when allow_localhost is false
+        let (rp_explicit, origin_explicit) = resolve_rp_id_and_origin(
+            Some("http://localhost:8081"),
+            "https://s.example.com",
+            &["http://localhost:8081".to_string()],
+            false,
+        )
+        .unwrap();
+        assert_eq!(rp_explicit, "localhost");
+        assert_eq!(origin_explicit, "http://localhost:8081");
+
+        // Unlisted localhost origin is accepted only when allow_localhost is true
+        let (rp_local, origin_local) = resolve_rp_id_and_origin(
+            Some("http://localhost:8081"),
+            "https://s.example.com",
+            &allowed,
+            true,
+        )
+        .unwrap();
         assert_eq!(rp_local, "localhost");
         assert_eq!(origin_local, "http://localhost:8081");
+
+        // Lookalike localhost domain must be rejected even when allow_localhost is true
+        assert!(
+            resolve_rp_id_and_origin(
+                Some("http://localhost.evil.com"),
+                "https://s.example.com",
+                &allowed,
+                true,
+            )
+            .is_err()
+        );
 
         assert!(
             resolve_rp_id_and_origin(
                 Some("https://evil.attacker.com"),
                 "https://s.example.com",
                 &allowed,
+                true,
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn extract_hostname_handles_ipv6_and_rejects_malformed_authorities() {
+        assert_eq!(
+            extract_hostname("https://files.example.com:8443"),
+            Some("files.example.com".to_string())
+        );
+        assert_eq!(
+            extract_hostname("http://[::1]:8080"),
+            Some("::1".to_string())
+        );
+        assert_eq!(
+            extract_hostname("http://[2001:db8::1]"),
+            Some("2001:db8::1".to_string())
+        );
+        // Unbracketed IPv6 literals and malformed authorities must be rejected
+        assert_eq!(extract_hostname("http://::1"), None);
+        assert_eq!(extract_hostname("http://2001:db8::1"), None);
+        assert_eq!(extract_hostname("http://[::1"), None);
+        assert_eq!(extract_hostname("http://[::1]extra"), None);
+        assert_eq!(extract_hostname("http://example.com:notaport"), None);
     }
 
     #[test]

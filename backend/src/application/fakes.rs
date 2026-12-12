@@ -728,14 +728,16 @@ impl TokenService for FakeTokenService {
         username: &str,
         device_name: Option<&str>,
         kind: TwoFactorTokenKind,
-        _ttl_seconds: i64,
+        ttl_seconds: i64,
     ) -> Result<String, DomainError> {
         let k = match kind {
             TwoFactorTokenKind::Verify => "verify",
             TwoFactorTokenKind::Setup => "setup",
         };
+        let jti = Uuid::now_v7();
+        let exp = (Utc::now() + Duration::seconds(ttl_seconds)).timestamp();
         Ok(format!(
-            "2fa:{k}:{user_id}:{username}:{}",
+            "2fa:{k}:{jti}:{exp}:{user_id}:{username}:{}",
             device_name.unwrap_or("")
         ))
     }
@@ -745,23 +747,32 @@ impl TokenService for FakeTokenService {
         token: &str,
         expected_kind: TwoFactorTokenKind,
     ) -> Result<TwoFactorTokenClaims, DomainError> {
-        let parts: Vec<&str> = token.splitn(5, ':').collect();
+        let parts: Vec<&str> = token.splitn(7, ':').collect();
         let exp_k = match expected_kind {
             TwoFactorTokenKind::Verify => "verify",
             TwoFactorTokenKind::Setup => "setup",
         };
-        if parts.len() == 5 && parts[0] == "2fa" && parts[1] == exp_k {
-            let user_id =
+        if parts.len() == 7 && parts[0] == "2fa" && parts[1] == exp_k {
+            let jti =
                 Uuid::parse_str(parts[2]).map_err(|_| DomainError::TwoFactorChallengeExpired)?;
+            let exp_ts = parts[3]
+                .parse::<i64>()
+                .map_err(|_| DomainError::TwoFactorChallengeExpired)?;
+            let expires_at = DateTime::from_timestamp(exp_ts, 0)
+                .ok_or(DomainError::TwoFactorChallengeExpired)?;
+            let user_id =
+                Uuid::parse_str(parts[4]).map_err(|_| DomainError::TwoFactorChallengeExpired)?;
             return Ok(TwoFactorTokenClaims {
+                jti,
                 user_id,
-                username: parts[3].to_string(),
-                device_name: if parts[4].is_empty() {
+                username: parts[5].to_string(),
+                device_name: if parts[6].is_empty() {
                     None
                 } else {
-                    Some(parts[4].to_string())
+                    Some(parts[6].to_string())
                 },
                 kind: expected_kind,
+                expires_at,
             });
         }
         Err(DomainError::TwoFactorChallengeExpired)
@@ -1143,6 +1154,7 @@ pub struct FakeTwoFactorRepository {
     pub recovery_codes: Mutex<HashMap<Uuid, Vec<(String, bool)>>>,
     pub webauthn_creds: Mutex<Vec<WebAuthnCredential>>,
     pub challenges: Mutex<Vec<WebAuthnChallenge>>,
+    pub consumed_tokens: Mutex<HashMap<Uuid, DateTime<Utc>>>,
     pub global_require_2fa: Mutex<bool>,
 }
 
@@ -1170,16 +1182,21 @@ impl TwoFactorRepository for FakeTwoFactorRepository {
         user_id: Uuid,
         last_used_step: i64,
         now: DateTime<Utc>,
-    ) -> Result<(), DomainError> {
+    ) -> Result<bool, DomainError> {
         let mut map = self
             .totps
             .lock()
             .map_err(|e| DomainError::Internal(e.to_string()))?;
-        let entry = map.get_mut(&user_id).ok_or(DomainError::NotFound)?;
+        let Some(entry) = map.get_mut(&user_id) else {
+            return Ok(false);
+        };
+        if entry.is_enabled {
+            return Ok(false);
+        }
         entry.is_enabled = true;
         entry.last_used_step = Some(last_used_step);
         entry.confirmed_at = Some(now);
-        Ok(())
+        Ok(true)
     }
 
     async fn update_totp_last_used_step(
@@ -1357,6 +1374,7 @@ impl TwoFactorRepository for FakeTwoFactorRepository {
             .challenges
             .lock()
             .map_err(|e| DomainError::Internal(e.to_string()))?;
+        list.retain(|c| c.expires_at >= challenge.created_at);
         list.push(challenge.clone());
         Ok(())
     }
@@ -1383,6 +1401,32 @@ impl TwoFactorRepository for FakeTwoFactorRepository {
             return Ok(None);
         }
         Ok(Some(item))
+    }
+
+    async fn is_two_factor_token_consumed(&self, jti: Uuid) -> Result<bool, DomainError> {
+        let map = self
+            .consumed_tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(map.contains_key(&jti))
+    }
+
+    async fn consume_two_factor_token(
+        &self,
+        jti: Uuid,
+        expires_at: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> Result<bool, DomainError> {
+        let mut map = self
+            .consumed_tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        map.retain(|_, exp| *exp >= now);
+        if map.contains_key(&jti) {
+            return Ok(false);
+        }
+        map.insert(jti, expires_at);
+        Ok(true)
     }
 
     async fn reset_all_for_user(&self, user_id: Uuid) -> Result<(), DomainError> {

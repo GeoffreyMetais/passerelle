@@ -198,7 +198,7 @@ async fn totp_enrollment_login_replay_protection_recovery_codes_and_disable() {
     let verified: Value = serde_json::from_slice(&bytes).unwrap();
     assert!(verified["accessToken"].as_str().is_some());
 
-    // 8. Recovery code works once, fails on second use
+    // 7b. Reusing the already-consumed challengeToken must fail without consuming recovery_codes[0]
     let (status, _, bytes) = env
         .send(public_post(
             "/api/v1/auth/2fa/verify",
@@ -209,15 +209,58 @@ async fn totp_enrollment_login_replay_protection_recovery_codes_and_disable() {
             }),
         ))
         .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let replay_err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(replay_err["code"], "TWO_FACTOR_CHALLENGE_EXPIRED");
+
+    // 8. Recovery code works once on a fresh challengeToken, fails on second use
+    let (status, _, bytes) = env
+        .send(public_post(
+            "/api/v1/auth/login",
+            json!({
+                "username": "admin",
+                "password": "super-admin-password",
+                "deviceName": "TestBrowser2"
+            }),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let login_res2: Value = serde_json::from_slice(&bytes).unwrap();
+    let challenge_token_2 = login_res2["challengeToken"].as_str().unwrap().to_string();
+
+    let (status, _, bytes) = env
+        .send(public_post(
+            "/api/v1/auth/2fa/verify",
+            json!({
+                "challengeToken": challenge_token_2,
+                "method": "recoveryCode",
+                "code": recovery_codes[0].to_lowercase()
+            }),
+        ))
+        .await;
     assert_eq!(status, StatusCode::OK);
     let verified2: Value = serde_json::from_slice(&bytes).unwrap();
     assert!(verified2["accessToken"].as_str().is_some());
+
+    let (status, _, bytes) = env
+        .send(public_post(
+            "/api/v1/auth/login",
+            json!({
+                "username": "admin",
+                "password": "super-admin-password",
+                "deviceName": "TestBrowser3"
+            }),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let login_res3: Value = serde_json::from_slice(&bytes).unwrap();
+    let challenge_token_3 = login_res3["challengeToken"].as_str().unwrap().to_string();
 
     let (status, _, _) = env
         .send(public_post(
             "/api/v1/auth/2fa/verify",
             json!({
-                "challengeToken": challenge_token,
+                "challengeToken": challenge_token_3,
                 "method": "recoveryCode",
                 "code": recovery_codes[0]
             }),
@@ -393,6 +436,17 @@ async fn webauthn_security_key_register_login_and_delete() {
     let tokens: Value = serde_json::from_slice(&bytes).unwrap();
     assert!(tokens["accessToken"].as_str().is_some());
 
+    // 5b. Reusing the WebAuthn login challengeToken to start another ceremony must fail
+    let (status, _, bytes) = env
+        .send(public_post(
+            "/api/v1/auth/2fa/webauthn/authenticate/start",
+            json!({ "challengeToken": challenge_token }),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(err["code"], "TWO_FACTOR_CHALLENGE_EXPIRED");
+
     // 6. Delete security key
     let (status, _, _) = env
         .send(auth_req(
@@ -494,6 +548,17 @@ async fn admin_policy_enforcement_mandatory_onboarding_and_admin_reset() {
         onboarding_done["recoveryCodes"].as_array().unwrap().len(),
         8
     );
+
+    // 4b. Reusing the onboarding setup_token after completion must fail
+    let (status, _, bytes) = env
+        .send(public_post(
+            "/api/v1/auth/2fa/onboarding/totp/setup",
+            json!({ "challengeToken": setup_token }),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(err["code"], "TWO_FACTOR_CHALLENGE_EXPIRED");
 
     // 5. Bob cannot disable TOTP while requireTwoFactor is true and he has no security keys
     let (status, _, bytes) = env

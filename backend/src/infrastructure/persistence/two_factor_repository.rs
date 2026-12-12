@@ -164,12 +164,12 @@ impl TwoFactorRepository for SqliteTwoFactorRepository {
         user_id: Uuid,
         last_used_step: i64,
         now: DateTime<Utc>,
-    ) -> Result<(), DomainError> {
+    ) -> Result<bool, DomainError> {
         let res = sqlx::query(
             r#"
             UPDATE user_totp
             SET is_enabled = 1, last_used_step = ?, confirmed_at = ?
-            WHERE user_id = ?
+            WHERE user_id = ? AND is_enabled = 0
             "#,
         )
         .bind(last_used_step)
@@ -179,10 +179,7 @@ impl TwoFactorRepository for SqliteTwoFactorRepository {
         .await
         .map_err(|e| DomainError::Internal(format!("DB enable totp error: {e}")))?;
 
-        if res.rows_affected() == 0 {
-            return Err(DomainError::NotFound);
-        }
-        Ok(())
+        Ok(res.rows_affected() > 0)
     }
 
     async fn update_totp_last_used_step(
@@ -494,6 +491,45 @@ impl TwoFactorRepository for SqliteTwoFactorRepository {
         Ok(Some(parsed))
     }
 
+    async fn is_two_factor_token_consumed(&self, jti: Uuid) -> Result<bool, DomainError> {
+        let count: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM consumed_two_factor_tokens WHERE jti = ?")
+                .bind(jti.to_string())
+                .fetch_one(&self.pool)
+                .await
+                .map_err(|e| {
+                    DomainError::Internal(format!("DB check consumed 2fa token error: {e}"))
+                })?;
+        Ok(count > 0)
+    }
+
+    async fn consume_two_factor_token(
+        &self,
+        jti: Uuid,
+        expires_at: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> Result<bool, DomainError> {
+        // Opportunistically purge expired token markers so the table stays bounded.
+        let _ = sqlx::query("DELETE FROM consumed_two_factor_tokens WHERE expires_at < ?")
+            .bind(fmt_dt(now))
+            .execute(&self.pool)
+            .await;
+
+        let res = sqlx::query(
+            r#"
+            INSERT OR IGNORE INTO consumed_two_factor_tokens (jti, expires_at)
+            VALUES (?, ?)
+            "#,
+        )
+        .bind(jti.to_string())
+        .bind(fmt_dt(expires_at))
+        .execute(&self.pool)
+        .await
+        .map_err(|e| DomainError::Internal(format!("DB consume 2fa token error: {e}")))?;
+
+        Ok(res.rows_affected() > 0)
+    }
+
     async fn reset_all_for_user(&self, user_id: Uuid) -> Result<(), DomainError> {
         let mut tx = self
             .pool
@@ -605,5 +641,132 @@ impl TwoFactorRepository for SqliteTwoFactorRepository {
         .await
         .map_err(|e| DomainError::Internal(format!("DB set app_setting error: {e}")))?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::infrastructure::persistence::db::init_sqlite_pool;
+    use chrono::Duration;
+    use tempfile::TempDir;
+
+    async fn setup_repo_with_user() -> (TempDir, SqlitePool, SqliteTwoFactorRepository, Uuid) {
+        let dir = TempDir::new().unwrap();
+        let pool = init_sqlite_pool(dir.path()).await.unwrap();
+        let user_id = Uuid::now_v7();
+        let now = fmt_dt(Utc::now());
+        sqlx::query(
+            r#"
+            INSERT INTO users (id, username, password_hash, role, is_active, require_2fa, created_at, updated_at)
+            VALUES (?, 'alice', 'hash', 'user', 1, 0, ?, ?)
+            "#,
+        )
+        .bind(user_id.to_string())
+        .bind(&now)
+        .bind(&now)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let repo = SqliteTwoFactorRepository::new(pool.clone());
+        (dir, pool, repo, user_id)
+    }
+
+    #[tokio::test]
+    async fn enable_totp_is_atomic_and_rejects_second_enable() {
+        let (_dir, _pool, repo, user_id) = setup_repo_with_user().await;
+        let now = Utc::now();
+        repo.upsert_pending_totp(&UserTotpConfig {
+            user_id,
+            secret_encrypted: "enc".to_string(),
+            is_enabled: false,
+            last_used_step: None,
+            created_at: now,
+            confirmed_at: None,
+        })
+        .await
+        .unwrap();
+
+        let first = repo.enable_totp(user_id, 42, now).await.unwrap();
+        let second = repo.enable_totp(user_id, 42, now).await.unwrap();
+        assert!(first);
+        assert!(!second);
+    }
+
+    #[tokio::test]
+    async fn create_webauthn_challenge_purges_expired_rows() {
+        let (_dir, pool, repo, user_id) = setup_repo_with_user().await;
+        let now = Utc::now();
+        let expired_id = Uuid::now_v7();
+        let fresh_id = Uuid::now_v7();
+
+        repo.create_webauthn_challenge(&WebAuthnChallenge {
+            id: expired_id,
+            user_id,
+            purpose: WebAuthnChallengePurpose::Register,
+            challenge: "old".to_string(),
+            rp_id: "localhost".to_string(),
+            origin: "http://localhost:3000".to_string(),
+            expires_at: now - Duration::seconds(60),
+            created_at: now - Duration::seconds(360),
+        })
+        .await
+        .unwrap();
+
+        repo.create_webauthn_challenge(&WebAuthnChallenge {
+            id: fresh_id,
+            user_id,
+            purpose: WebAuthnChallengePurpose::Register,
+            challenge: "fresh".to_string(),
+            rp_id: "localhost".to_string(),
+            origin: "http://localhost:3000".to_string(),
+            expires_at: now + Duration::seconds(300),
+            created_at: now,
+        })
+        .await
+        .unwrap();
+
+        let remaining: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM webauthn_challenges")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(remaining, 1);
+    }
+
+    #[tokio::test]
+    async fn consume_two_factor_token_is_single_use_and_purges_expired() {
+        let (_dir, pool, repo, _user_id) = setup_repo_with_user().await;
+        let now = Utc::now();
+        let expired_jti = Uuid::now_v7();
+        let active_jti = Uuid::now_v7();
+
+        assert!(
+            repo.consume_two_factor_token(
+                expired_jti,
+                now - Duration::seconds(10),
+                now - Duration::seconds(20)
+            )
+            .await
+            .unwrap()
+        );
+        assert!(
+            repo.consume_two_factor_token(active_jti, now + Duration::seconds(300), now)
+                .await
+                .unwrap()
+        );
+        assert!(repo.is_two_factor_token_consumed(active_jti).await.unwrap());
+        // Second consumption of same jti must fail
+        assert!(
+            !repo
+                .consume_two_factor_token(active_jti, now + Duration::seconds(300), now)
+                .await
+                .unwrap()
+        );
+
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM consumed_two_factor_tokens")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 1);
     }
 }

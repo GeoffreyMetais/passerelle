@@ -28,6 +28,7 @@ pub struct Config {
     pub max_upload_size_bytes: u64,
     pub max_text_size_bytes: u64,
     pub search_index_refresh_secs: u64,
+    pub allow_localhost_webauthn_origins: bool,
 }
 
 fn split_mode_suffix(raw: &str) -> (&str, bool) {
@@ -217,6 +218,13 @@ impl Config {
             Err(_) => DEFAULT_SEARCH_INDEX_REFRESH_SECS,
         };
 
+        let allow_localhost_webauthn_origins = std::env::var("WEBAUTHN_ALLOW_LOCALHOST_ORIGINS")
+            .ok()
+            .is_some_and(|v| {
+                let t = v.trim();
+                t == "1" || t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("yes")
+            });
+
         Ok(Self {
             bind_addr,
             data_dirs,
@@ -231,6 +239,7 @@ impl Config {
             max_upload_size_bytes,
             max_text_size_bytes,
             search_index_refresh_secs,
+            allow_localhost_webauthn_origins,
         })
     }
 }
@@ -251,6 +260,7 @@ impl Default for Config {
             max_upload_size_bytes: 1_073_741_824,
             max_text_size_bytes: 1_048_576,
             search_index_refresh_secs: DEFAULT_SEARCH_INDEX_REFRESH_SECS,
+            allow_localhost_webauthn_origins: false,
         }
     }
 }

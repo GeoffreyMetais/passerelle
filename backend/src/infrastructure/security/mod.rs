@@ -62,6 +62,7 @@ fn default_access_typ() -> String {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct TwoFactorClaims {
+    jti: String,
     typ: String,
     sub: String,
     uid: String,
@@ -160,6 +161,7 @@ impl TokenService for JwtTokenService {
         let now = Utc::now().timestamp();
         let exp = now + ttl_seconds;
         let claims = TwoFactorClaims {
+            jti: Uuid::now_v7().to_string(),
             typ: two_factor_typ(kind).to_string(),
             sub: username.to_string(),
             uid: user_id.to_string(),
@@ -190,13 +192,21 @@ impl TokenService for JwtTokenService {
             return Err(DomainError::TwoFactorChallengeExpired);
         }
 
+        let jti = Uuid::parse_str(&data.claims.jti)
+            .map_err(|_| DomainError::TwoFactorChallengeExpired)?;
         let user_id = Uuid::parse_str(&data.claims.uid)
             .map_err(|_| DomainError::TwoFactorChallengeExpired)?;
+        let exp_ts =
+            i64::try_from(data.claims.exp).map_err(|_| DomainError::TwoFactorChallengeExpired)?;
+        let expires_at = chrono::DateTime::from_timestamp(exp_ts, 0)
+            .ok_or(DomainError::TwoFactorChallengeExpired)?;
         Ok(TwoFactorTokenClaims {
+            jti,
             user_id,
             username: data.claims.sub,
             device_name: data.claims.dev,
             kind: expected_kind,
+            expires_at,
         })
     }
 
@@ -277,6 +287,7 @@ pub struct TwoFactorCryptoAdapter {
     totp: TotpService,
     public_base_url: String,
     allowed_origins: Vec<String>,
+    allow_localhost_webauthn_origins: bool,
 }
 
 impl TwoFactorCryptoAdapter {
@@ -285,11 +296,13 @@ impl TwoFactorCryptoAdapter {
         issuer: impl Into<String>,
         public_base_url: String,
         allowed_origins: Vec<String>,
+        allow_localhost_webauthn_origins: bool,
     ) -> Self {
         Self {
             totp: TotpService::new(master_secret, issuer),
             public_base_url,
             allowed_origins,
+            allow_localhost_webauthn_origins,
         }
     }
 }
@@ -338,6 +351,7 @@ impl TwoFactorCryptoPort for TwoFactorCryptoAdapter {
             origin_header,
             &self.public_base_url,
             &self.allowed_origins,
+            self.allow_localhost_webauthn_origins,
         )
     }
 

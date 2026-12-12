@@ -363,9 +363,15 @@ impl TwoFactorUseCases {
             .await?
             > 0;
 
-        self.two_factor_repo
+        let enabled = self
+            .two_factor_repo
             .enable_totp(user_id, matched_step, now)
             .await?;
+        if !enabled {
+            return Err(DomainError::InvalidOperation(
+                "TOTP is already enabled.".to_string(),
+            ));
+        }
 
         let recovery_codes = if had_recovery_codes {
             Vec::new()
@@ -630,8 +636,8 @@ impl TwoFactorUseCases {
         cmd: VerifyTwoFactorCommand,
     ) -> Result<AuthTokensResult, DomainError> {
         let claims = self
-            .token_service
-            .verify_two_factor_token(&cmd.challenge_token, TwoFactorTokenKind::Verify)?;
+            .verify_unconsumed_token(&cmd.challenge_token, TwoFactorTokenKind::Verify)
+            .await?;
         let user = self
             .user_repo
             .find_by_id(claims.user_id)
@@ -684,6 +690,7 @@ impl TwoFactorUseCases {
             }
         }
 
+        self.consume_token(&claims, now).await?;
         self.auth
             .issue_session_for_user(&user, claims.device_name)
             .await
@@ -695,8 +702,8 @@ impl TwoFactorUseCases {
         origin_header: Option<&str>,
     ) -> Result<WebAuthnAuthenticateStartDto, DomainError> {
         let claims = self
-            .token_service
-            .verify_two_factor_token(challenge_token, TwoFactorTokenKind::Verify)?;
+            .verify_unconsumed_token(challenge_token, TwoFactorTokenKind::Verify)
+            .await?;
         let user = self
             .user_repo
             .find_by_id(claims.user_id)
@@ -748,6 +755,8 @@ impl TwoFactorUseCases {
                 rp_id,
                 allow_credentials,
                 timeout: 60_000,
+                // Second-factor ceremony after password login: prefer UV when available,
+                // while enforcing UP on the server so basic U2F/FIDO2 keys remain usable.
                 user_verification: "preferred".to_string(),
             },
         })
@@ -758,8 +767,8 @@ impl TwoFactorUseCases {
         cmd: WebAuthnAuthenticateFinishCommand,
     ) -> Result<AuthTokensResult, DomainError> {
         let claims = self
-            .token_service
-            .verify_two_factor_token(&cmd.challenge_token, TwoFactorTokenKind::Verify)?;
+            .verify_unconsumed_token(&cmd.challenge_token, TwoFactorTokenKind::Verify)
+            .await?;
         let user = self
             .user_repo
             .find_by_id(claims.user_id)
@@ -803,6 +812,7 @@ impl TwoFactorUseCases {
             .update_webauthn_usage(cred.id, verified.new_sign_count, now)
             .await?;
 
+        self.consume_token(&claims, now).await?;
         self.auth
             .issue_session_for_user(&user, claims.device_name)
             .await
@@ -813,8 +823,8 @@ impl TwoFactorUseCases {
         challenge_token: &str,
     ) -> Result<TotpSetupDto, DomainError> {
         let claims = self
-            .token_service
-            .verify_two_factor_token(challenge_token, TwoFactorTokenKind::Setup)?;
+            .verify_unconsumed_token(challenge_token, TwoFactorTokenKind::Setup)
+            .await?;
         self.setup_totp(claims.user_id).await
     }
 
@@ -823,8 +833,8 @@ impl TwoFactorUseCases {
         cmd: OnboardingTotpConfirmCommand,
     ) -> Result<OnboardingCompleteDto, DomainError> {
         let claims = self
-            .token_service
-            .verify_two_factor_token(&cmd.challenge_token, TwoFactorTokenKind::Setup)?;
+            .verify_unconsumed_token(&cmd.challenge_token, TwoFactorTokenKind::Setup)
+            .await?;
         let user = self
             .user_repo
             .find_by_id(claims.user_id)
@@ -835,6 +845,7 @@ impl TwoFactorUseCases {
         }
 
         let codes = self.confirm_totp(user.id, &cmd.code).await?;
+        self.consume_token(&claims, Utc::now()).await?;
         let auth = self
             .auth
             .issue_session_for_user(&user, claims.device_name)
@@ -852,8 +863,8 @@ impl TwoFactorUseCases {
         origin_header: Option<&str>,
     ) -> Result<WebAuthnRegisterStartDto, DomainError> {
         let claims = self
-            .token_service
-            .verify_two_factor_token(challenge_token, TwoFactorTokenKind::Setup)?;
+            .verify_unconsumed_token(challenge_token, TwoFactorTokenKind::Setup)
+            .await?;
         self.start_webauthn_registration(claims.user_id, origin_header)
             .await
     }
@@ -863,8 +874,8 @@ impl TwoFactorUseCases {
         cmd: OnboardingWebAuthnFinishCommand,
     ) -> Result<OnboardingCompleteDto, DomainError> {
         let claims = self
-            .token_service
-            .verify_two_factor_token(&cmd.challenge_token, TwoFactorTokenKind::Setup)?;
+            .verify_unconsumed_token(&cmd.challenge_token, TwoFactorTokenKind::Setup)
+            .await?;
         let user = self
             .user_repo
             .find_by_id(claims.user_id)
@@ -888,6 +899,7 @@ impl TwoFactorUseCases {
             )
             .await?;
 
+        self.consume_token(&claims, Utc::now()).await?;
         let auth = self
             .auth
             .issue_session_for_user(&user, claims.device_name)
@@ -923,6 +935,39 @@ impl TwoFactorUseCases {
         Ok(SecurityPolicyDto {
             require_two_factor_global,
         })
+    }
+
+    async fn verify_unconsumed_token(
+        &self,
+        token: &str,
+        expected_kind: TwoFactorTokenKind,
+    ) -> Result<crate::domain::entities::TwoFactorTokenClaims, DomainError> {
+        let claims = self
+            .token_service
+            .verify_two_factor_token(token, expected_kind)?;
+        if self
+            .two_factor_repo
+            .is_two_factor_token_consumed(claims.jti)
+            .await?
+        {
+            return Err(DomainError::TwoFactorChallengeExpired);
+        }
+        Ok(claims)
+    }
+
+    async fn consume_token(
+        &self,
+        claims: &crate::domain::entities::TwoFactorTokenClaims,
+        now: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        let consumed = self
+            .two_factor_repo
+            .consume_two_factor_token(claims.jti, claims.expires_at, now)
+            .await?;
+        if !consumed {
+            return Err(DomainError::TwoFactorChallengeExpired);
+        }
+        Ok(())
     }
 
     async fn issue_fresh_recovery_codes(
