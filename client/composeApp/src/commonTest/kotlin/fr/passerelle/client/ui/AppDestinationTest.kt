@@ -90,4 +90,79 @@ class AppDestinationTest {
             )
         )
     }
+
+    @Test
+    fun resolveTopLevelTabActionPopsFilesToRootWhenInSubfolderAndSwitchesBetweenTabs() {
+        assertEquals(
+            TopLevelTabAction.POP_FILES_TO_ROOT,
+            resolveTopLevelTabAction(
+                currentDestination = AppDestination.Files(path = "Photos"),
+                targetDestination = AppDestination.Files(),
+            ),
+        )
+        assertEquals(
+            TopLevelTabAction.POP_FILES_TO_ROOT,
+            resolveTopLevelTabAction(
+                currentDestination = AppDestination.Files(path = "Photos/2025/Summer"),
+                targetDestination = AppDestination.Files(),
+            ),
+        )
+        assertEquals(
+            TopLevelTabAction.NO_OP,
+            resolveTopLevelTabAction(
+                currentDestination = AppDestination.Files(),
+                targetDestination = AppDestination.Files(),
+            ),
+        )
+        assertEquals(
+            TopLevelTabAction.NO_OP,
+            resolveTopLevelTabAction(
+                currentDestination = AppDestination.Files(path = "/"),
+                targetDestination = AppDestination.Files(),
+            ),
+        )
+        assertEquals(
+            TopLevelTabAction.SWITCH_TAB,
+            resolveTopLevelTabAction(
+                currentDestination = AppDestination.Shares,
+                targetDestination = AppDestination.Files(),
+            ),
+        )
+        assertEquals(
+            TopLevelTabAction.SWITCH_TAB,
+            resolveTopLevelTabAction(
+                currentDestination = AppDestination.Settings,
+                targetDestination = AppDestination.Files(),
+            ),
+        )
+        assertEquals(
+            TopLevelTabAction.SWITCH_TAB,
+            resolveTopLevelTabAction(
+                currentDestination = null,
+                targetDestination = AppDestination.Files(),
+            ),
+        )
+        assertEquals(
+            TopLevelTabAction.SWITCH_TAB,
+            resolveTopLevelTabAction(
+                currentDestination = AppDestination.Files(path = "Photos"),
+                targetDestination = AppDestination.Shares,
+            ),
+        )
+        assertEquals(
+            TopLevelTabAction.NO_OP,
+            resolveTopLevelTabAction(
+                currentDestination = AppDestination.Shares,
+                targetDestination = AppDestination.Shares,
+            ),
+        )
+        assertEquals(
+            TopLevelTabAction.NO_OP,
+            resolveTopLevelTabAction(
+                currentDestination = AppDestination.Settings,
+                targetDestination = AppDestination.Settings,
+            ),
+        )
+    }
 }
+
