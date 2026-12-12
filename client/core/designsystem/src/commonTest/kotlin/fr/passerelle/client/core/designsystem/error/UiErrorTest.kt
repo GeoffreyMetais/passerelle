@@ -11,4 +11,15 @@ class UiErrorTest {
         assertEquals(ErrorMessageKey.ALREADY_EXISTS, mapErrorCodeToUiError("AlreadyExists").key)
         assertEquals(ErrorMessageKey.INVALID_OPERATION, mapErrorCodeToUiError("InvalidOperation").key)
     }
+
+    @Test
+    fun `mapErrorCodeToUiError maps 2FA and security key error codes`() {
+        assertEquals(ErrorMessageKey.INVALID_TWO_FACTOR_CODE, mapErrorCodeToUiError("InvalidTwoFactorCode").key)
+        assertEquals(ErrorMessageKey.TWO_FACTOR_REQUIRED, mapErrorCodeToUiError("TwoFactorRequired").key)
+        assertEquals(ErrorMessageKey.TWO_FACTOR_CHALLENGE_EXPIRED, mapErrorCodeToUiError("TwoFactorChallengeExpired").key)
+        assertEquals(ErrorMessageKey.SECURITY_KEY_NOT_FOUND, mapErrorCodeToUiError("SecurityKeyNotFound").key)
+        assertEquals(ErrorMessageKey.SECURITY_KEY_CANCELLED, mapErrorCodeToUiError("SecurityKeyCancelled").key)
+        assertEquals(ErrorMessageKey.SECURITY_KEY_UNSUPPORTED, mapErrorCodeToUiError("SecurityKeyUnsupported").key)
+        assertEquals(ErrorMessageKey.SECURITY_KEY_FAILED, mapErrorCodeToUiError("SecurityKeyFailed").key)
+    }
 }

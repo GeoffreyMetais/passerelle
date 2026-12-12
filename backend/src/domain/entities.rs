@@ -155,6 +155,7 @@ pub struct User {
     pub password_hash: String,
     pub role: UserRole,
     pub is_active: bool,
+    pub require_2fa: bool,
     pub root_permissions: Vec<UserRootPermission>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -163,6 +164,86 @@ pub struct User {
 impl User {
     pub fn access_scope(&self) -> AccessScope {
         AccessScope::from_permissions(self.role, &self.root_permissions)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TwoFactorTokenKind {
+    Verify,
+    Setup,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TwoFactorTokenClaims {
+    pub jti: Uuid,
+    pub user_id: Uuid,
+    pub username: String,
+    pub device_name: Option<String>,
+    pub kind: TwoFactorTokenKind,
+    pub expires_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserTotpConfig {
+    pub user_id: Uuid,
+    pub secret_encrypted: String,
+    pub is_enabled: bool,
+    pub last_used_step: Option<i64>,
+    pub created_at: DateTime<Utc>,
+    pub confirmed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebAuthnCredential {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub credential_id: String,
+    pub name: String,
+    pub public_key_cose: Vec<u8>,
+    pub sign_count: u32,
+    pub transports: Vec<String>,
+    pub created_at: DateTime<Utc>,
+    pub last_used_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WebAuthnChallengePurpose {
+    Register,
+    Authenticate,
+}
+
+impl WebAuthnChallengePurpose {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Register => "register",
+            Self::Authenticate => "authenticate",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WebAuthnChallenge {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub purpose: WebAuthnChallengePurpose,
+    pub challenge: String,
+    pub rp_id: String,
+    pub origin: String,
+    pub expires_at: DateTime<Utc>,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct UserTwoFactorSummary {
+    pub totp_enabled: bool,
+    pub security_key_count: u32,
+    pub recovery_codes_remaining: u32,
+}
+
+impl UserTwoFactorSummary {
+    pub fn is_enabled(self) -> bool {
+        self.totp_enabled || self.security_key_count > 0
     }
 }
 

@@ -220,6 +220,13 @@
     <string name="error_password_too_short">Le mot de passe doit contenir au moins 8 caractères.</string>
     <string name="error_password_mismatch">Les mots de passe ne correspondent pas.</string>
     <string name="error_invalid_username">Le nom d’utilisateur doit contenir 3 à 32 caractères (lettres, chiffres, ., _ ou -).</string>
+    <string name="error_invalid_two_factor_code">Code de vérification invalide.</string>
+    <string name="error_two_factor_required">L’authentification à deux facteurs est requise.</string>
+    <string name="error_two_factor_challenge_expired">La vérification 2FA a expiré. Veuillez vous reconnecter.</string>
+    <string name="error_security_key_not_found">Clé de sécurité introuvable.</string>
+    <string name="error_security_key_cancelled">Authentification par clé de sécurité annulée.</string>
+    <string name="error_security_key_unsupported">Les clés de sécurité ne sont pas prises en charge sur cet appareil.</string>
+    <string name="error_security_key_failed">Échec de l’opération avec la clé de sécurité.</string>
     <string name="error_generic">Une erreur inattendue est survenue.</string>
 
     <!-- Multi-user Auth & Setup -->
@@ -284,4 +291,69 @@
     <string name="settings_invite_expiry_7d">7 jours</string>
     <string name="settings_invite_expiry_30d">30 jours</string>
     <string name="share_created_by">Par %1$s</string>
+
+    <!-- 2FA Auth Verification & Onboarding -->
+    <string name="auth_2fa_title">Vérification en deux étapes</string>
+    <string name="auth_2fa_subtitle">Confirmez votre identité pour terminer la connexion.</string>
+    <string name="auth_2fa_totp_label">Code à 6 chiffres</string>
+    <string name="auth_2fa_recovery_label">Code de récupération</string>
+    <string name="auth_2fa_recovery_placeholder">XXXXX-XXXXX</string>
+    <string name="auth_2fa_verify_button">Vérifier</string>
+    <string name="auth_2fa_use_recovery">Utiliser un code de récupération</string>
+    <string name="auth_2fa_use_totp">Utiliser l’application d’authentification</string>
+    <string name="auth_2fa_use_security_key">Utiliser une clé de sécurité</string>
+    <string name="auth_2fa_security_key_web_only">Les clés de sécurité WebAuthn sont disponibles sur la version Web. Utilisez un code TOTP ou un code de récupération.</string>
+    <string name="auth_2fa_setup_required_title">Configuration 2FA requise</string>
+    <string name="auth_2fa_setup_required_subtitle">Votre administrateur exige la double authentification pour votre compte.</string>
+    <string name="auth_2fa_setup_totp_tab">Application TOTP</string>
+    <string name="auth_2fa_setup_key_tab">Clé de sécurité</string>
+    <string name="auth_2fa_continue_button">Continuer vers Passerelle</string>
+
+    <!-- 2FA Settings & Security Policy -->
+    <string name="settings_2fa_section">Double authentification (2FA)</string>
+    <string name="settings_2fa_subtitle">Protégez votre compte avec une application TOTP et des clés de sécurité.</string>
+    <string name="settings_2fa_status_enabled">Activée</string>
+    <string name="settings_2fa_status_disabled">Désactivée</string>
+    <string name="settings_2fa_badge_enforced">Requise</string>
+    <string name="settings_2fa_totp_title">Application d’authentification (TOTP)</string>
+    <string name="settings_2fa_totp_enable">Activer TOTP</string>
+    <string name="settings_2fa_totp_disable">Désactiver TOTP</string>
+    <string name="settings_2fa_totp_setup_title">Configurer l’application TOTP</string>
+    <string name="settings_2fa_totp_setup_instructions">Scannez ce QR code avec votre application d’authentification (Aegis, Google Authenticator, 1Password…) ou saisissez la clé manuellement, puis confirmez avec le code à 6 chiffres.</string>
+    <string name="settings_2fa_totp_manual_key">Clé manuelle</string>
+    <string name="settings_2fa_totp_copy_key">Copier la clé</string>
+    <string name="settings_2fa_totp_key_copied">Clé secrète copiée.</string>
+    <string name="settings_2fa_totp_confirm_button">Confirmer et activer</string>
+    <string name="settings_2fa_totp_enabled_snackbar">Authentification TOTP activée.</string>
+    <string name="settings_2fa_totp_disabled_snackbar">Authentification TOTP désactivée.</string>
+    <string name="settings_2fa_totp_disable_title">Désactiver TOTP ?</string>
+    <string name="settings_2fa_totp_disable_body">Confirmez votre mot de passe actuel pour désactiver l’authentification TOTP.</string>
+    <string name="settings_2fa_recovery_title">Codes de récupération</string>
+    <string name="settings_2fa_recovery_remaining">%1$d codes restants</string>
+    <string name="settings_2fa_recovery_regenerate">Régénérer</string>
+    <string name="settings_2fa_recovery_regenerate_title">Régénérer les codes de récupération ?</string>
+    <string name="settings_2fa_recovery_regenerate_body">Les anciens codes seront invalidés. Confirmez votre mot de passe actuel.</string>
+    <string name="settings_2fa_recovery_dialog_title">Vos codes de récupération</string>
+    <string name="settings_2fa_recovery_dialog_body">Conservez ces codes à usage unique en lieu sûr. Ils ne seront plus affichés après fermeture.</string>
+    <string name="settings_2fa_recovery_copy_all">Tout copier</string>
+    <string name="settings_2fa_recovery_copied">Codes de récupération copiés.</string>
+    <string name="settings_2fa_keys_title">Clés de sécurité (WebAuthn)</string>
+    <string name="settings_2fa_keys_empty">Aucune clé de sécurité enregistrée.</string>
+    <string name="settings_2fa_keys_web_only_hint">L’enregistrement et la connexion par clé de sécurité WebAuthn sont disponibles depuis la PWA Web.</string>
+    <string name="settings_2fa_key_add">Ajouter une clé</string>
+    <string name="settings_2fa_key_name_label">Nom de la clé</string>
+    <string name="settings_2fa_key_name_placeholder">YubiKey 5, Touch ID…</string>
+    <string name="settings_2fa_key_register_action">Enregistrer la clé</string>
+    <string name="settings_2fa_key_added_snackbar">Clé de sécurité ajoutée.</string>
+    <string name="settings_2fa_key_deleted_snackbar">Clé de sécurité supprimée.</string>
+    <string name="settings_2fa_policy_global_label">Exiger la 2FA pour tous les utilisateurs</string>
+    <string name="settings_2fa_policy_global_hint">Les utilisateurs sans 2FA devront la configurer à leur prochaine connexion.</string>
+    <string name="settings_2fa_policy_updated_snackbar">Politique 2FA mise à jour.</string>
+    <string name="settings_user_2fa_enabled">2FA</string>
+    <string name="settings_user_2fa_required">2FA requise</string>
+    <string name="settings_user_require_2fa_toggle">Exiger la 2FA</string>
+    <string name="settings_user_reset_2fa">Réinitialiser la 2FA</string>
+    <string name="settings_user_reset_2fa_confirm_title">Réinitialiser la 2FA de %1$s ?</string>
+    <string name="settings_user_reset_2fa_confirm_body">TOTP, clés de sécurité, codes de récupération et sessions actives de cet utilisateur seront réinitialisés.</string>
+    <string name="settings_user_2fa_reset_snackbar">2FA réinitialisée et sessions révoquées.</string>
 </resources>

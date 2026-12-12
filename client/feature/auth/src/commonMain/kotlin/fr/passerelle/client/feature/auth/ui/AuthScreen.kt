@@ -67,6 +67,12 @@ import fr.passerelle.client.core.designsystem.error.resolveMessage
 import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.app_tagline
+import fr.passerelle.client.core.designsystem.resources.auth_2fa_continue_button
+import fr.passerelle.client.core.designsystem.resources.auth_2fa_setup_required_subtitle
+import fr.passerelle.client.core.designsystem.resources.auth_2fa_setup_required_title
+import fr.passerelle.client.core.designsystem.resources.auth_2fa_subtitle
+import fr.passerelle.client.core.designsystem.resources.auth_2fa_title
+import fr.passerelle.client.core.designsystem.resources.auth_2fa_verify_button
 import fr.passerelle.client.core.designsystem.resources.auth_back_to_login
 import fr.passerelle.client.core.designsystem.resources.auth_confirm_password_label
 import fr.passerelle.client.core.designsystem.resources.auth_connecting
@@ -90,12 +96,15 @@ import fr.passerelle.client.core.designsystem.resources.auth_show_password
 import fr.passerelle.client.core.designsystem.resources.auth_subtitle
 import fr.passerelle.client.core.designsystem.resources.auth_title
 import fr.passerelle.client.core.designsystem.resources.auth_username_label
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_key_register_action
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_totp_confirm_button
 import fr.passerelle.client.core.designsystem.resources.settings_role_admin
 import fr.passerelle.client.core.designsystem.resources.settings_role_user
 import fr.passerelle.client.core.designsystem.resources.settings_user_all_folders
 import fr.passerelle.client.core.designsystem.resources.settings_user_no_folders
 import fr.passerelle.client.core.designsystem.theme.Layout
 import fr.passerelle.client.core.designsystem.theme.Spacing
+import fr.passerelle.client.core.domain.model.TwoFactorMethod
 import fr.passerelle.client.core.domain.model.UserRole
 import fr.passerelle.client.feature.auth.presentation.AuthEvent
 import fr.passerelle.client.feature.auth.presentation.AuthMode
@@ -133,6 +142,15 @@ fun AuthRoute(
         onTogglePasswordVisibility = viewModel::onTogglePasswordVisibility,
         onSwitchToInviteMode = viewModel::switchToInviteMode,
         onSwitchToLoginMode = viewModel::switchToLoginMode,
+        onTwoFactorCodeChanged = viewModel::onTwoFactorCodeChanged,
+        onToggleRecoveryCodeMode = viewModel::onToggleRecoveryCodeMode,
+        onAuthenticateWithSecurityKey = viewModel::authenticateWithSecurityKey,
+        onOnboardingTabChanged = viewModel::onOnboardingTabChanged,
+        onOnboardingKeyNameChanged = viewModel::onOnboardingKeyNameChanged,
+        onCopyOnboardingSecret = viewModel::copyOnboardingSecret,
+        onCopyOnboardingRecoveryCodes = viewModel::copyOnboardingRecoveryCodes,
+        onFinishOnboarding = viewModel::finishOnboarding,
+        onCancelTwoFactor = viewModel::cancelTwoFactor,
         onSubmit = viewModel::submit,
         loginSucceededSignal = loginSucceededSignal,
         modifier = modifier,
@@ -151,11 +169,22 @@ fun AuthScreenContent(
     onSwitchToInviteMode: () -> Unit,
     onSwitchToLoginMode: () -> Unit,
     onSubmit: () -> Unit,
+    onTwoFactorCodeChanged: (String) -> Unit = {},
+    onToggleRecoveryCodeMode: () -> Unit = {},
+    onAuthenticateWithSecurityKey: () -> Unit = {},
+    onOnboardingTabChanged: (Boolean) -> Unit = {},
+    onOnboardingKeyNameChanged: (String) -> Unit = {},
+    onCopyOnboardingSecret: () -> Unit = {},
+    onCopyOnboardingRecoveryCodes: () -> Unit = {},
+    onFinishOnboarding: () -> Unit = {},
+    onCancelTwoFactor: () -> Unit = {},
     loginSucceededSignal: Int = 0,
     modifier: Modifier = Modifier,
 ) {
+    val isTwoFactorMode =
+        uiState.mode == AuthMode.TWO_FACTOR_VERIFY || uiState.mode == AuthMode.TWO_FACTOR_SETUP_REQUIRED
     val showCredentialsFields =
-        uiState.mode != AuthMode.INVITE || uiState.invitePreview != null
+        !isTwoFactorMode && (uiState.mode != AuthMode.INVITE || uiState.invitePreview != null)
     val autofillSpec = remember(uiState.mode) { authAutofillSpecFor(uiState.mode) }
     val usernameInteractionSource = remember { MutableInteractionSource() }
     val passwordInteractionSource = remember { MutableInteractionSource() }
@@ -254,11 +283,15 @@ fun AuthScreenContent(
                         AuthMode.LOGIN -> stringResource(Res.string.auth_title)
                         AuthMode.SETUP -> stringResource(Res.string.auth_setup_title)
                         AuthMode.INVITE -> stringResource(Res.string.auth_invite_title)
+                        AuthMode.TWO_FACTOR_VERIFY -> stringResource(Res.string.auth_2fa_title)
+                        AuthMode.TWO_FACTOR_SETUP_REQUIRED -> stringResource(Res.string.auth_2fa_setup_required_title)
                     }
                     val headerSubtitle = when (uiState.mode) {
                         AuthMode.LOGIN -> stringResource(Res.string.auth_subtitle)
                         AuthMode.SETUP -> stringResource(Res.string.auth_setup_subtitle)
                         AuthMode.INVITE -> stringResource(Res.string.auth_invite_subtitle)
+                        AuthMode.TWO_FACTOR_VERIFY -> stringResource(Res.string.auth_2fa_subtitle)
+                        AuthMode.TWO_FACTOR_SETUP_REQUIRED -> stringResource(Res.string.auth_2fa_setup_required_subtitle)
                     }
 
                     Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
@@ -274,7 +307,7 @@ fun AuthScreenContent(
                         )
                     }
 
-                    if (uiState.isServerUrlEditable) {
+                    if (uiState.isServerUrlEditable && !isTwoFactorMode) {
                         OutlinedTextField(
                             value = uiState.serverUrl,
                             onValueChange = onServerUrlChanged,
@@ -464,6 +497,30 @@ fun AuthScreenContent(
                         }
                     }
 
+                    when (uiState.mode) {
+                        AuthMode.TWO_FACTOR_VERIFY -> {
+                            TwoFactorVerifyBody(
+                                uiState = uiState,
+                                onTwoFactorCodeChanged = onTwoFactorCodeChanged,
+                                onToggleRecoveryCodeMode = onToggleRecoveryCodeMode,
+                                onAuthenticateWithSecurityKey = onAuthenticateWithSecurityKey,
+                                onSubmit = submitForm,
+                            )
+                        }
+                        AuthMode.TWO_FACTOR_SETUP_REQUIRED -> {
+                            TwoFactorSetupBody(
+                                uiState = uiState,
+                                onOnboardingTabChanged = onOnboardingTabChanged,
+                                onTwoFactorCodeChanged = onTwoFactorCodeChanged,
+                                onOnboardingKeyNameChanged = onOnboardingKeyNameChanged,
+                                onCopyOnboardingSecret = onCopyOnboardingSecret,
+                                onCopyOnboardingRecoveryCodes = onCopyOnboardingRecoveryCodes,
+                                onSubmit = submitForm,
+                            )
+                        }
+                        AuthMode.LOGIN, AuthMode.SETUP, AuthMode.INVITE -> Unit
+                    }
+
                     uiState.error?.let { uiError ->
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer,
@@ -481,6 +538,23 @@ fun AuthScreenContent(
 
                     Spacer(modifier = Modifier.height(Spacing.xs))
 
+                    val showPrimaryActionButton = when (uiState.mode) {
+                        AuthMode.TWO_FACTOR_VERIFY ->
+                            TwoFactorMethod.TOTP in uiState.twoFactorAvailableMethods || uiState.useRecoveryCode
+                        AuthMode.LOGIN,
+                        AuthMode.SETUP,
+                        AuthMode.INVITE,
+                        AuthMode.TWO_FACTOR_SETUP_REQUIRED,
+                        -> true
+                    }
+
+                    val primaryActionEnabled = !uiState.isLoading && !(
+                        uiState.mode == AuthMode.TWO_FACTOR_SETUP_REQUIRED &&
+                            uiState.onboardingResult == null &&
+                            !uiState.onboardingUseSecurityKey &&
+                            uiState.onboardingTotpSetup == null
+                        )
+
                     val actionLabel = when (uiState.mode) {
                         AuthMode.LOGIN -> stringResource(Res.string.auth_login_button)
                         AuthMode.SETUP -> stringResource(Res.string.auth_setup_action)
@@ -489,54 +563,90 @@ fun AuthScreenContent(
                         } else {
                             stringResource(Res.string.auth_invite_accept)
                         }
+                        AuthMode.TWO_FACTOR_VERIFY -> stringResource(Res.string.auth_2fa_verify_button)
+                        AuthMode.TWO_FACTOR_SETUP_REQUIRED -> when {
+                            uiState.onboardingResult != null ->
+                                stringResource(Res.string.auth_2fa_continue_button)
+                            uiState.onboardingUseSecurityKey ->
+                                stringResource(Res.string.settings_2fa_key_register_action)
+                            else ->
+                                stringResource(Res.string.settings_2fa_totp_confirm_button)
+                        }
                     }
 
-                    Button(
-                        onClick = submitForm,
-                        enabled = !uiState.isLoading,
-                        shape = CircleShape,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .pointerHoverIcon(if (uiState.isLoading) PointerIcon.Default else PointerIcon.Hand),
-                    ) {
-                        if (uiState.isLoading) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(18.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                                Text(text = stringResource(Res.string.auth_connecting))
+                    if (showPrimaryActionButton) {
+                        Button(
+                            onClick = {
+                                if (uiState.mode == AuthMode.TWO_FACTOR_SETUP_REQUIRED &&
+                                    uiState.onboardingResult != null
+                                ) {
+                                    onFinishOnboarding()
+                                } else {
+                                    submitForm()
+                                }
+                            },
+                            enabled = primaryActionEnabled,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .pointerHoverIcon(if (primaryActionEnabled) PointerIcon.Hand else PointerIcon.Default),
+                        ) {
+                            if (uiState.isLoading) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        strokeWidth = 2.dp,
+                                        color = MaterialTheme.colorScheme.onPrimary,
+                                    )
+                                    Text(text = stringResource(Res.string.auth_connecting))
+                                }
+                            } else {
+                                Text(text = actionLabel)
                             }
-                        } else {
-                            Text(text = actionLabel)
                         }
                     }
 
-                    if (uiState.mode == AuthMode.LOGIN) {
-                        TextButton(
-                            onClick = onSwitchToInviteMode,
-                            enabled = !uiState.isLoading,
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .pointerHoverIcon(PointerIcon.Hand),
-                        ) {
-                            Text(text = stringResource(Res.string.auth_have_invite))
+                    when (uiState.mode) {
+                        AuthMode.LOGIN -> {
+                            TextButton(
+                                onClick = onSwitchToInviteMode,
+                                enabled = !uiState.isLoading,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .pointerHoverIcon(PointerIcon.Hand),
+                            ) {
+                                Text(text = stringResource(Res.string.auth_have_invite))
+                            }
                         }
-                    } else if (uiState.mode == AuthMode.INVITE) {
-                        TextButton(
-                            onClick = onSwitchToLoginMode,
-                            enabled = !uiState.isLoading,
-                            modifier = Modifier
-                                .align(Alignment.CenterHorizontally)
-                                .pointerHoverIcon(PointerIcon.Hand),
-                        ) {
-                            Text(text = stringResource(Res.string.auth_back_to_login))
+                        AuthMode.INVITE -> {
+                            TextButton(
+                                onClick = onSwitchToLoginMode,
+                                enabled = !uiState.isLoading,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .pointerHoverIcon(PointerIcon.Hand),
+                            ) {
+                                Text(text = stringResource(Res.string.auth_back_to_login))
+                            }
                         }
+                        AuthMode.TWO_FACTOR_VERIFY,
+                        AuthMode.TWO_FACTOR_SETUP_REQUIRED,
+                        -> {
+                            TextButton(
+                                onClick = onCancelTwoFactor,
+                                enabled = !uiState.isLoading,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .pointerHoverIcon(PointerIcon.Hand),
+                            ) {
+                                Text(text = stringResource(Res.string.auth_back_to_login))
+                            }
+                        }
+                        AuthMode.SETUP -> Unit
                     }
                 }
             }

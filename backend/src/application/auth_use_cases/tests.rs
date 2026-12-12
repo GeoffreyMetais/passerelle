@@ -1,17 +1,19 @@
 use super::*;
 use crate::application::fakes::{
     FakePasswordHasher, FakeSessionRepository, FakeShareRepository, FakeTokenService,
-    FakeUserRepository,
+    FakeTwoFactorRepository, FakeUserRepository,
 };
 
 async fn make_auth() -> (
     AuthUseCases,
     Arc<FakeSessionRepository>,
     Arc<FakeUserRepository>,
+    Arc<FakeTwoFactorRepository>,
 ) {
     let user_repo = Arc::new(FakeUserRepository::default());
     let session_repo = Arc::new(FakeSessionRepository::default());
     let share_repo = Arc::new(FakeShareRepository::default());
+    let two_factor_repo = Arc::new(FakeTwoFactorRepository::default());
     let hasher = Arc::new(FakePasswordHasher);
     let token_svc = Arc::new(FakeTokenService::default());
     let uc = AuthUseCases::new(
@@ -19,26 +21,35 @@ async fn make_auth() -> (
         user_repo.clone(),
         session_repo.clone(),
         share_repo,
+        two_factor_repo.clone(),
         hasher,
         token_svc,
     );
     uc.seed_initial_admin_if_empty("admin", "secret-pass")
         .await
         .unwrap();
-    (uc, session_repo, user_repo)
+    (uc, session_repo, user_repo, two_factor_repo)
+}
+
+fn unwrap_authenticated(outcome: LoginOutcome) -> AuthTokensResult {
+    match outcome {
+        LoginOutcome::Authenticated(tokens) => tokens,
+        other => panic!("Expected Authenticated, got {other:?}"),
+    }
 }
 
 #[tokio::test]
 async fn login_succeeds_and_creates_session() {
-    let (uc, repo, _) = make_auth().await;
-    let res = uc
-        .login(LoginCommand {
+    let (uc, repo, _, _) = make_auth().await;
+    let res = unwrap_authenticated(
+        uc.login(LoginCommand {
             username: "admin".to_string(),
             password: "secret-pass".to_string(),
             device_name: Some("PWA Web".to_string()),
         })
         .await
-        .expect("login succeeds");
+        .expect("login succeeds"),
+    );
 
     assert_eq!(res.expires_in_seconds, 900);
     assert_eq!(res.public_base_url, "https://s.domaine.fr");
@@ -50,7 +61,7 @@ async fn login_succeeds_and_creates_session() {
 
 #[tokio::test]
 async fn login_rejects_invalid_credentials() {
-    let (uc, _, _) = make_auth().await;
+    let (uc, _, _, _) = make_auth().await;
     let err = uc
         .login(LoginCommand {
             username: "admin".to_string(),
@@ -74,15 +85,16 @@ async fn login_rejects_invalid_credentials() {
 
 #[tokio::test]
 async fn refresh_rotates_token_and_invalidates_old_one() {
-    let (uc, _, _) = make_auth().await;
-    let first = uc
-        .login(LoginCommand {
+    let (uc, _, _, _) = make_auth().await;
+    let first = unwrap_authenticated(
+        uc.login(LoginCommand {
             username: "admin".to_string(),
             password: "secret-pass".to_string(),
             device_name: None,
         })
         .await
-        .unwrap();
+        .unwrap(),
+    );
 
     let second = uc.refresh(&first.refresh_token).await.expect("refresh ok");
     assert_ne!(second.refresh_token, first.refresh_token);
@@ -94,15 +106,16 @@ async fn refresh_rotates_token_and_invalidates_old_one() {
 
 #[tokio::test]
 async fn logout_deletes_session_and_invalidates_access_token_immediately() {
-    let (uc, repo, _) = make_auth().await;
-    let tokens = uc
-        .login(LoginCommand {
+    let (uc, repo, _, _) = make_auth().await;
+    let tokens = unwrap_authenticated(
+        uc.login(LoginCommand {
             username: "admin".to_string(),
             password: "secret-pass".to_string(),
             device_name: None,
         })
         .await
-        .unwrap();
+        .unwrap(),
+    );
 
     let actor = uc.authenticate_token(&tokens.access_token).await.unwrap();
     uc.logout(actor.session_id).await.unwrap();

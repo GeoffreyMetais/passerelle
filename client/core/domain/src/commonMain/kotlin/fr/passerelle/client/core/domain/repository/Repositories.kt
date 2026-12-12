@@ -11,11 +11,20 @@ import fr.passerelle.client.core.domain.model.FileItem
 import fr.passerelle.client.core.domain.model.FileMoveResult
 import fr.passerelle.client.core.domain.model.EncryptionMode
 import fr.passerelle.client.core.domain.model.FileRenameResult
+import fr.passerelle.client.core.domain.model.LoginResult
+import fr.passerelle.client.core.domain.model.OnboardingTwoFactorResult
+import fr.passerelle.client.core.domain.model.RegisterSecurityKeyResult
+import fr.passerelle.client.core.domain.model.SecurityPolicy
 import fr.passerelle.client.core.domain.model.Share
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.SortDirection
 import fr.passerelle.client.core.domain.model.SortOption
+import fr.passerelle.client.core.domain.model.TotpSetupData
+import fr.passerelle.client.core.domain.model.TwoFactorMethod
+import fr.passerelle.client.core.domain.model.TwoFactorStatus
 import fr.passerelle.client.core.domain.model.UpdateShareParams
+import fr.passerelle.client.core.domain.model.WebAuthnAssertionChallenge
+import fr.passerelle.client.core.domain.model.WebAuthnCreationChallenge
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -39,7 +48,7 @@ interface AuthRepository {
         username: String,
         password: String,
         deviceName: String,
-    ): Resource<AuthSession>
+    ): Resource<LoginResult>
 
     suspend fun logout(): Resource<Unit>
 
@@ -72,7 +81,82 @@ interface AuthRepository {
         username: String,
         password: String,
         deviceName: String,
-    ): Resource<AuthSession> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+    ): Resource<LoginResult> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+}
+
+interface TwoFactorRepository {
+    fun observeTwoFactorStatus(): StateFlow<TwoFactorStatus?>
+    fun observeSecurityPolicy(): StateFlow<SecurityPolicy?>
+
+    suspend fun verifyLoginCode(
+        serverUrl: String,
+        challengeToken: String,
+        method: TwoFactorMethod,
+        code: String,
+    ): Resource<AuthSession>
+
+    suspend fun startLoginWebAuthn(
+        serverUrl: String,
+        challengeToken: String,
+    ): Resource<WebAuthnAssertionChallenge>
+
+    suspend fun finishLoginWebAuthn(
+        serverUrl: String,
+        challengeToken: String,
+        challengeId: String,
+        credentialId: String,
+        clientDataJson: String,
+        authenticatorData: String,
+        signature: String,
+    ): Resource<AuthSession>
+
+    suspend fun onboardingSetupTotp(
+        serverUrl: String,
+        challengeToken: String,
+    ): Resource<TotpSetupData>
+
+    suspend fun onboardingConfirmTotp(
+        serverUrl: String,
+        challengeToken: String,
+        code: String,
+    ): Resource<OnboardingTwoFactorResult>
+
+    suspend fun onboardingStartWebAuthn(
+        serverUrl: String,
+        challengeToken: String,
+    ): Resource<WebAuthnCreationChallenge>
+
+    suspend fun onboardingFinishWebAuthn(
+        serverUrl: String,
+        challengeToken: String,
+        challengeId: String,
+        name: String,
+        credentialId: String,
+        clientDataJson: String,
+        attestationObject: String,
+        transports: List<String>,
+    ): Resource<OnboardingTwoFactorResult>
+
+    suspend fun completeOnboardingSession(session: AuthSession)
+
+    suspend fun getTwoFactorStatus(): Resource<TwoFactorStatus>
+    suspend fun setupTotp(): Resource<TotpSetupData>
+    suspend fun confirmTotp(code: String): Resource<List<String>>
+    suspend fun disableTotp(currentPassword: String): Resource<Unit>
+    suspend fun regenerateRecoveryCodes(currentPassword: String): Resource<List<String>>
+    suspend fun startWebAuthnRegistration(): Resource<WebAuthnCreationChallenge>
+    suspend fun finishWebAuthnRegistration(
+        challengeId: String,
+        name: String,
+        credentialId: String,
+        clientDataJson: String,
+        attestationObject: String,
+        transports: List<String>,
+    ): Resource<RegisterSecurityKeyResult>
+
+    suspend fun deleteSecurityKey(id: String): Resource<Unit>
+    suspend fun getSecurityPolicy(): Resource<SecurityPolicy>
+    suspend fun updateSecurityPolicy(requireTwoFactorGlobal: Boolean): Resource<SecurityPolicy>
 }
 
 interface UserManagementRepository {
@@ -85,6 +169,7 @@ interface UserManagementRepository {
         password: String,
         role: fr.passerelle.client.core.domain.model.UserRole,
         rootPermissions: List<fr.passerelle.client.core.domain.model.UserRootPermission>,
+        requireTwoFactor: Boolean = false,
     ): Resource<fr.passerelle.client.core.domain.model.UserAccount>
 
     suspend fun updateUser(
@@ -92,9 +177,12 @@ interface UserManagementRepository {
         role: fr.passerelle.client.core.domain.model.UserRole? = null,
         isActive: Boolean? = null,
         rootPermissions: List<fr.passerelle.client.core.domain.model.UserRootPermission>? = null,
+        requireTwoFactor: Boolean? = null,
     ): Resource<fr.passerelle.client.core.domain.model.UserAccount>
 
     suspend fun resetUserPassword(id: String, newPassword: String): Resource<Unit>
+    suspend fun resetUserTwoFactor(id: String): Resource<Unit> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
     suspend fun deleteUser(id: String): Resource<Unit>
 
     suspend fun getInvites(): Resource<List<fr.passerelle.client.core.domain.model.UserInvite>>

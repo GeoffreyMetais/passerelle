@@ -140,7 +140,7 @@ internal class AuthRepositoryImpl(
         username: String,
         password: String,
         deviceName: String,
-    ): Resource<AuthSession> {
+    ): Resource<fr.passerelle.client.core.domain.model.LoginResult> {
         val normalizedUrl = serverUrl.trim().trimEnd('/')
         serverUrlProvider.setServerUrl(normalizedUrl)
         return safeApiCall {
@@ -153,9 +153,11 @@ internal class AuthRepositoryImpl(
                         deviceName = deviceName,
                     )
                 )
-            }.body<AuthSessionDto>().toDomain()
-        }.onSuccess { session ->
-            persistSession(session)
+            }.body<fr.passerelle.client.core.data.remote.dto.LoginResponseDto>().toDomain()
+        }.onSuccess { result ->
+            if (result is fr.passerelle.client.core.domain.model.LoginResult.Authenticated) {
+                persistSession(result.session)
+            }
         }
     }
 
@@ -256,7 +258,7 @@ internal class AuthRepositoryImpl(
         username: String,
         password: String,
         deviceName: String,
-    ): Resource<AuthSession> {
+    ): Resource<fr.passerelle.client.core.domain.model.LoginResult> {
         val normalizedUrl = serverUrl.trim().trimEnd('/')
         serverUrlProvider.setServerUrl(normalizedUrl)
         return safeApiCall {
@@ -269,9 +271,11 @@ internal class AuthRepositoryImpl(
                         deviceName = deviceName,
                     )
                 )
-            }.body<AuthSessionDto>().toDomain()
-        }.onSuccess { session ->
-            persistSession(session)
+            }.body<fr.passerelle.client.core.data.remote.dto.LoginResponseDto>().toDomain()
+        }.onSuccess { result ->
+            if (result is fr.passerelle.client.core.domain.model.LoginResult.Authenticated) {
+                persistSession(result.session)
+            }
         }
     }
 

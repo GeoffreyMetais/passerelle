@@ -56,6 +56,9 @@ val coreDataModule = module {
     single<fr.passerelle.client.core.domain.repository.UserManagementRepository> {
         fr.passerelle.client.core.data.repository.UserManagementRepositoryImpl(get(), get())
     }
+    single<fr.passerelle.client.core.domain.repository.TwoFactorRepository> {
+        fr.passerelle.client.core.data.repository.TwoFactorRepositoryImpl(get(), get(), get())
+    }
 
     factory { LoginUseCase(get()) }
     factory { LogoutUseCase(get()) }
@@ -75,11 +78,32 @@ val coreDataModule = module {
     factory { fr.passerelle.client.core.domain.usecase.CreateUserUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.UpdateUserUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.ResetUserPasswordUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.ResetUserTwoFactorUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.DeleteUserUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.ObserveInvitesUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.GetInvitesUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.CreateInviteUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.DeleteInviteUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.ObserveTwoFactorStatusUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.GetTwoFactorStatusUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.ObserveSecurityPolicyUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.GetSecurityPolicyUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.UpdateSecurityPolicyUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.VerifyTwoFactorLoginUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.StartWebAuthnLoginUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.FinishWebAuthnLoginUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.OnboardingSetupTotpUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.OnboardingConfirmTotpUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.OnboardingStartWebAuthnUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.OnboardingFinishWebAuthnUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.CompleteOnboardingSessionUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.SetupTotpUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.ConfirmTotpUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.DisableTotpUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.RegenerateRecoveryCodesUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.StartWebAuthnRegistrationUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.FinishWebAuthnRegistrationUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.DeleteSecurityKeyUseCase(get()) }
     factory { GetCachedRootDirectoryUseCase(get()) }
     factory { GetCachedDirectoryUseCase(get()) }
     factory { BrowseDirectoryUseCase(get()) }

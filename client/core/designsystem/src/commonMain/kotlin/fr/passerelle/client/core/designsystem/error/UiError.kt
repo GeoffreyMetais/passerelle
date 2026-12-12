@@ -13,6 +13,7 @@ import fr.passerelle.client.core.designsystem.resources.error_invalid_operation
 import fr.passerelle.client.core.designsystem.resources.error_invalid_password
 import fr.passerelle.client.core.designsystem.resources.error_invalid_server_url
 import fr.passerelle.client.core.designsystem.resources.error_invalid_slug
+import fr.passerelle.client.core.designsystem.resources.error_invalid_two_factor_code
 import fr.passerelle.client.core.designsystem.resources.error_invalid_username
 import fr.passerelle.client.core.designsystem.resources.error_invite_already_used
 import fr.passerelle.client.core.designsystem.resources.error_invite_expired
@@ -26,10 +27,16 @@ import fr.passerelle.client.core.designsystem.resources.error_read_only
 import fr.passerelle.client.core.designsystem.resources.error_required_fields
 import fr.passerelle.client.core.designsystem.resources.error_reserved_slug
 import fr.passerelle.client.core.designsystem.resources.error_root_already_exists
+import fr.passerelle.client.core.designsystem.resources.error_security_key_cancelled
+import fr.passerelle.client.core.designsystem.resources.error_security_key_failed
+import fr.passerelle.client.core.designsystem.resources.error_security_key_not_found
+import fr.passerelle.client.core.designsystem.resources.error_security_key_unsupported
 import fr.passerelle.client.core.designsystem.resources.error_server
 import fr.passerelle.client.core.designsystem.resources.error_setup_already_completed
 import fr.passerelle.client.core.designsystem.resources.error_slug_exists
 import fr.passerelle.client.core.designsystem.resources.error_timeout
+import fr.passerelle.client.core.designsystem.resources.error_two_factor_challenge_expired
+import fr.passerelle.client.core.designsystem.resources.error_two_factor_required
 import fr.passerelle.client.core.designsystem.resources.error_unauthorized
 import fr.passerelle.client.core.designsystem.resources.error_user_already_exists
 import org.jetbrains.compose.resources.stringResource
@@ -58,6 +65,13 @@ enum class ErrorMessageKey {
     PASSWORD_TOO_SHORT,
     PASSWORD_MISMATCH,
     INVALID_USERNAME,
+    INVALID_TWO_FACTOR_CODE,
+    TWO_FACTOR_REQUIRED,
+    TWO_FACTOR_CHALLENGE_EXPIRED,
+    SECURITY_KEY_NOT_FOUND,
+    SECURITY_KEY_CANCELLED,
+    SECURITY_KEY_UNSUPPORTED,
+    SECURITY_KEY_FAILED,
     RATE_LIMITED,
     NETWORK_ERROR,
     TIMEOUT_ERROR,
@@ -97,6 +111,13 @@ fun mapErrorCodeToUiError(
     "AccountDisabled" -> UiError(ErrorMessageKey.ACCOUNT_DISABLED)
     "LastAdminProtected" -> UiError(ErrorMessageKey.LAST_ADMIN_PROTECTED)
     "InvalidPassword" -> UiError(ErrorMessageKey.INVALID_PASSWORD)
+    "InvalidTwoFactorCode" -> UiError(ErrorMessageKey.INVALID_TWO_FACTOR_CODE)
+    "TwoFactorRequired" -> UiError(ErrorMessageKey.TWO_FACTOR_REQUIRED)
+    "TwoFactorChallengeExpired" -> UiError(ErrorMessageKey.TWO_FACTOR_CHALLENGE_EXPIRED)
+    "SecurityKeyNotFound" -> UiError(ErrorMessageKey.SECURITY_KEY_NOT_FOUND)
+    "SecurityKeyCancelled" -> UiError(ErrorMessageKey.SECURITY_KEY_CANCELLED)
+    "SecurityKeyUnsupported" -> UiError(ErrorMessageKey.SECURITY_KEY_UNSUPPORTED)
+    "SecurityKeyFailed" -> UiError(ErrorMessageKey.SECURITY_KEY_FAILED)
     "RateLimited" -> UiError(ErrorMessageKey.RATE_LIMITED)
     "NetworkError" -> UiError(ErrorMessageKey.NETWORK_ERROR)
     "TimeoutError" -> UiError(ErrorMessageKey.TIMEOUT_ERROR)
@@ -138,6 +159,13 @@ fun UiError.resolveMessage(): String = when (key) {
     ErrorMessageKey.PASSWORD_TOO_SHORT -> stringResource(Res.string.error_password_too_short)
     ErrorMessageKey.PASSWORD_MISMATCH -> stringResource(Res.string.error_password_mismatch)
     ErrorMessageKey.INVALID_USERNAME -> stringResource(Res.string.error_invalid_username)
+    ErrorMessageKey.INVALID_TWO_FACTOR_CODE -> stringResource(Res.string.error_invalid_two_factor_code)
+    ErrorMessageKey.TWO_FACTOR_REQUIRED -> stringResource(Res.string.error_two_factor_required)
+    ErrorMessageKey.TWO_FACTOR_CHALLENGE_EXPIRED -> stringResource(Res.string.error_two_factor_challenge_expired)
+    ErrorMessageKey.SECURITY_KEY_NOT_FOUND -> stringResource(Res.string.error_security_key_not_found)
+    ErrorMessageKey.SECURITY_KEY_CANCELLED -> stringResource(Res.string.error_security_key_cancelled)
+    ErrorMessageKey.SECURITY_KEY_UNSUPPORTED -> stringResource(Res.string.error_security_key_unsupported)
+    ErrorMessageKey.SECURITY_KEY_FAILED -> stringResource(Res.string.error_security_key_failed)
     ErrorMessageKey.RATE_LIMITED -> stringResource(Res.string.error_rate_limited)
     ErrorMessageKey.NETWORK_ERROR -> stringResource(Res.string.error_network)
     ErrorMessageKey.TIMEOUT_ERROR -> stringResource(Res.string.error_timeout)

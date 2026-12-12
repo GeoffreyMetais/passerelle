@@ -59,6 +59,7 @@ internal class UserManagementRepositoryImpl(
         password: String,
         role: UserRole,
         rootPermissions: List<UserRootPermission>,
+        requireTwoFactor: Boolean,
     ): Resource<UserAccount> {
         val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
         return safeApiCall {
@@ -69,6 +70,7 @@ internal class UserManagementRepositoryImpl(
                         username = username,
                         password = password,
                         role = role.apiValue,
+                        requireTwoFactor = requireTwoFactor,
                         rootPermissions = rootPermissions.map { it.toDto() },
                     )
                 )
@@ -83,6 +85,7 @@ internal class UserManagementRepositoryImpl(
         role: UserRole?,
         isActive: Boolean?,
         rootPermissions: List<UserRootPermission>?,
+        requireTwoFactor: Boolean?,
     ): Resource<UserAccount> {
         val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
         return safeApiCall {
@@ -92,6 +95,7 @@ internal class UserManagementRepositoryImpl(
                     UpdateUserRequestDto(
                         role = role?.apiValue,
                         isActive = isActive,
+                        requireTwoFactor = requireTwoFactor,
                         rootPermissions = rootPermissions?.map { it.toDto() },
                     )
                 )
@@ -109,6 +113,20 @@ internal class UserManagementRepositoryImpl(
                 setBody(ResetPasswordRequestDto(newPassword = newPassword))
             }
             Unit
+        }
+    }
+
+    override suspend fun resetUserTwoFactor(id: String): Resource<Unit> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.post("$baseUrl/api/v1/users/$id/reset-2fa")
+            Unit
+        }.onSuccess {
+            _users.update { current ->
+                current.map { user ->
+                    if (user.id == id) user.copy(twoFactorEnabled = false) else user
+                }
+            }
         }
     }
 

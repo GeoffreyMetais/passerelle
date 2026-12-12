@@ -1,13 +1,16 @@
 use crate::application::auth_use_cases::AuthenticatedActor;
 use crate::domain::entities::{
     AccessScope, AccessTokenClaims, DirectoryListing, FileEntry, RootFolder, ShareLink, SortBy,
-    SortOrder, User, UserInvite, UserRole, UserSession,
+    SortOrder, TwoFactorTokenClaims, TwoFactorTokenKind, User, UserInvite, UserRole, UserSession,
+    UserTotpConfig, UserTwoFactorSummary, WebAuthnChallenge, WebAuthnChallengePurpose,
+    WebAuthnCredential,
 };
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
     DirectoryContents, FileMetadata, FileMutationPort, FileSystemPort, InviteRepository,
     PasswordHasher, RootRegistryPort, SessionRepository, SharePatch, ShareRepository,
-    ThumbnailPayload, ThumbnailPort, TokenService, UploadStoragePort, UserPatch, UserRepository,
+    ThumbnailPayload, ThumbnailPort, TokenService, TwoFactorRepository, UploadStoragePort,
+    UserPatch, UserRepository,
 };
 use crate::domain::value_objects::{EntryName, RelativeFilePath, RootName, Slug};
 use async_trait::async_trait;
@@ -719,6 +722,62 @@ impl TokenService for FakeTokenService {
         Err(DomainError::Unauthorized)
     }
 
+    fn issue_two_factor_token(
+        &self,
+        user_id: Uuid,
+        username: &str,
+        device_name: Option<&str>,
+        kind: TwoFactorTokenKind,
+        ttl_seconds: i64,
+    ) -> Result<String, DomainError> {
+        let k = match kind {
+            TwoFactorTokenKind::Verify => "verify",
+            TwoFactorTokenKind::Setup => "setup",
+        };
+        let jti = Uuid::now_v7();
+        let exp = (Utc::now() + Duration::seconds(ttl_seconds)).timestamp();
+        Ok(format!(
+            "2fa:{k}:{jti}:{exp}:{user_id}:{username}:{}",
+            device_name.unwrap_or("")
+        ))
+    }
+
+    fn verify_two_factor_token(
+        &self,
+        token: &str,
+        expected_kind: TwoFactorTokenKind,
+    ) -> Result<TwoFactorTokenClaims, DomainError> {
+        let parts: Vec<&str> = token.splitn(7, ':').collect();
+        let exp_k = match expected_kind {
+            TwoFactorTokenKind::Verify => "verify",
+            TwoFactorTokenKind::Setup => "setup",
+        };
+        if parts.len() == 7 && parts[0] == "2fa" && parts[1] == exp_k {
+            let jti =
+                Uuid::parse_str(parts[2]).map_err(|_| DomainError::TwoFactorChallengeExpired)?;
+            let exp_ts = parts[3]
+                .parse::<i64>()
+                .map_err(|_| DomainError::TwoFactorChallengeExpired)?;
+            let expires_at = DateTime::from_timestamp(exp_ts, 0)
+                .ok_or(DomainError::TwoFactorChallengeExpired)?;
+            let user_id =
+                Uuid::parse_str(parts[4]).map_err(|_| DomainError::TwoFactorChallengeExpired)?;
+            return Ok(TwoFactorTokenClaims {
+                jti,
+                user_id,
+                username: parts[5].to_string(),
+                device_name: if parts[6].is_empty() {
+                    None
+                } else {
+                    Some(parts[6].to_string())
+                },
+                kind: expected_kind,
+                expires_at,
+            });
+        }
+        Err(DomainError::TwoFactorChallengeExpired)
+    }
+
     fn generate_refresh_token(&self) -> String {
         let mut c = self.counter.lock().unwrap_or_else(|e| e.into_inner());
         *c += 1;
@@ -858,6 +917,9 @@ impl UserRepository for FakeUserRepository {
         }
         if let Some(is_active) = patch.is_active {
             user.is_active = is_active;
+        }
+        if let Some(require_2fa) = patch.require_2fa {
+            user.require_2fa = require_2fa;
         }
         if let Some(perms) = patch.root_permissions {
             user.root_permissions = perms;
@@ -1082,6 +1144,361 @@ impl UploadStoragePort for FakeUploadStorage {
 
     async fn delete_upload(&self, share_id: Uuid) -> Result<(), DomainError> {
         let _ = share_id;
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub struct FakeTwoFactorRepository {
+    pub totps: Mutex<HashMap<Uuid, UserTotpConfig>>,
+    pub recovery_codes: Mutex<HashMap<Uuid, Vec<(String, bool)>>>,
+    pub webauthn_creds: Mutex<Vec<WebAuthnCredential>>,
+    pub challenges: Mutex<Vec<WebAuthnChallenge>>,
+    pub consumed_tokens: Mutex<HashMap<Uuid, DateTime<Utc>>>,
+    pub global_require_2fa: Mutex<bool>,
+}
+
+#[async_trait]
+impl TwoFactorRepository for FakeTwoFactorRepository {
+    async fn get_totp(&self, user_id: Uuid) -> Result<Option<UserTotpConfig>, DomainError> {
+        let map = self
+            .totps
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(map.get(&user_id).cloned())
+    }
+
+    async fn upsert_pending_totp(&self, config: &UserTotpConfig) -> Result<(), DomainError> {
+        let mut map = self
+            .totps
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        map.insert(config.user_id, config.clone());
+        Ok(())
+    }
+
+    async fn enable_totp(
+        &self,
+        user_id: Uuid,
+        last_used_step: i64,
+        now: DateTime<Utc>,
+    ) -> Result<bool, DomainError> {
+        let mut map = self
+            .totps
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let Some(entry) = map.get_mut(&user_id) else {
+            return Ok(false);
+        };
+        if entry.is_enabled {
+            return Ok(false);
+        }
+        entry.is_enabled = true;
+        entry.last_used_step = Some(last_used_step);
+        entry.confirmed_at = Some(now);
+        Ok(true)
+    }
+
+    async fn update_totp_last_used_step(
+        &self,
+        user_id: Uuid,
+        step: i64,
+    ) -> Result<bool, DomainError> {
+        let mut map = self
+            .totps
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let Some(entry) = map.get_mut(&user_id) else {
+            return Ok(false);
+        };
+        if !entry.is_enabled || entry.last_used_step.is_some_and(|last| step <= last) {
+            return Ok(false);
+        }
+        entry.last_used_step = Some(step);
+        Ok(true)
+    }
+
+    async fn delete_totp(&self, user_id: Uuid) -> Result<(), DomainError> {
+        let mut map = self
+            .totps
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        map.remove(&user_id);
+        Ok(())
+    }
+
+    async fn replace_recovery_codes(
+        &self,
+        user_id: Uuid,
+        code_hashes: &[String],
+        _now: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        let mut map = self
+            .recovery_codes
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        map.insert(
+            user_id,
+            code_hashes.iter().map(|h| (h.clone(), false)).collect(),
+        );
+        Ok(())
+    }
+
+    async fn count_unused_recovery_codes(&self, user_id: Uuid) -> Result<u32, DomainError> {
+        let map = self
+            .recovery_codes
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(map
+            .get(&user_id)
+            .map(|v| v.iter().filter(|(_, used)| !used).count() as u32)
+            .unwrap_or(0))
+    }
+
+    async fn consume_recovery_code(
+        &self,
+        user_id: Uuid,
+        code_hash: &str,
+        _now: DateTime<Utc>,
+    ) -> Result<bool, DomainError> {
+        let mut map = self
+            .recovery_codes
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        if let Some(list) = map.get_mut(&user_id) {
+            for (h, used) in list.iter_mut() {
+                if !*used && h == code_hash {
+                    *used = true;
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    async fn delete_recovery_codes(&self, user_id: Uuid) -> Result<(), DomainError> {
+        let mut map = self
+            .recovery_codes
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        map.remove(&user_id);
+        Ok(())
+    }
+
+    async fn list_webauthn_credentials(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<WebAuthnCredential>, DomainError> {
+        let creds = self
+            .webauthn_creds
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(creds
+            .iter()
+            .filter(|c| c.user_id == user_id)
+            .cloned()
+            .collect())
+    }
+
+    async fn find_webauthn_by_credential_id(
+        &self,
+        user_id: Uuid,
+        credential_id: &str,
+    ) -> Result<Option<WebAuthnCredential>, DomainError> {
+        let creds = self
+            .webauthn_creds
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(creds
+            .iter()
+            .find(|c| c.user_id == user_id && c.credential_id == credential_id)
+            .cloned())
+    }
+
+    async fn create_webauthn_credential(
+        &self,
+        credential: &WebAuthnCredential,
+    ) -> Result<(), DomainError> {
+        let mut creds = self
+            .webauthn_creds
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        if creds
+            .iter()
+            .any(|c| c.credential_id == credential.credential_id)
+        {
+            return Err(DomainError::AlreadyExists(
+                "Duplicate credential".to_string(),
+            ));
+        }
+        creds.push(credential.clone());
+        Ok(())
+    }
+
+    async fn update_webauthn_usage(
+        &self,
+        id: Uuid,
+        new_sign_count: u32,
+        now: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        let mut creds = self
+            .webauthn_creds
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        if let Some(c) = creds.iter_mut().find(|c| c.id == id) {
+            c.sign_count = new_sign_count;
+            c.last_used_at = Some(now);
+        }
+        Ok(())
+    }
+
+    async fn delete_webauthn_credential(
+        &self,
+        user_id: Uuid,
+        id: Uuid,
+    ) -> Result<bool, DomainError> {
+        let mut creds = self
+            .webauthn_creds
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let before = creds.len();
+        creds.retain(|c| !(c.id == id && c.user_id == user_id));
+        Ok(creds.len() < before)
+    }
+
+    async fn create_webauthn_challenge(
+        &self,
+        challenge: &WebAuthnChallenge,
+    ) -> Result<(), DomainError> {
+        let mut list = self
+            .challenges
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        list.retain(|c| c.expires_at >= challenge.created_at);
+        list.push(challenge.clone());
+        Ok(())
+    }
+
+    async fn consume_webauthn_challenge(
+        &self,
+        id: Uuid,
+        user_id: Uuid,
+        purpose: WebAuthnChallengePurpose,
+        now: DateTime<Utc>,
+    ) -> Result<Option<WebAuthnChallenge>, DomainError> {
+        let mut list = self
+            .challenges
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let pos = list
+            .iter()
+            .position(|c| c.id == id && c.user_id == user_id && c.purpose == purpose);
+        let Some(idx) = pos else {
+            return Ok(None);
+        };
+        let item = list.remove(idx);
+        if now >= item.expires_at {
+            return Ok(None);
+        }
+        Ok(Some(item))
+    }
+
+    async fn is_two_factor_token_consumed(&self, jti: Uuid) -> Result<bool, DomainError> {
+        let map = self
+            .consumed_tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(map.contains_key(&jti))
+    }
+
+    async fn consume_two_factor_token(
+        &self,
+        jti: Uuid,
+        expires_at: DateTime<Utc>,
+        now: DateTime<Utc>,
+    ) -> Result<bool, DomainError> {
+        let mut map = self
+            .consumed_tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        map.retain(|_, exp| *exp >= now);
+        if map.contains_key(&jti) {
+            return Ok(false);
+        }
+        map.insert(jti, expires_at);
+        Ok(true)
+    }
+
+    async fn reset_all_for_user(&self, user_id: Uuid) -> Result<(), DomainError> {
+        self.delete_totp(user_id).await?;
+        self.delete_recovery_codes(user_id).await?;
+        let mut creds = self
+            .webauthn_creds
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        creds.retain(|c| c.user_id != user_id);
+        let mut ch = self
+            .challenges
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        ch.retain(|c| c.user_id != user_id);
+        Ok(())
+    }
+
+    async fn get_summary(&self, user_id: Uuid) -> Result<UserTwoFactorSummary, DomainError> {
+        let totp_enabled = self.get_totp(user_id).await?.is_some_and(|t| t.is_enabled);
+        let security_key_count = self.list_webauthn_credentials(user_id).await?.len() as u32;
+        let recovery_codes_remaining = self.count_unused_recovery_codes(user_id).await?;
+        Ok(UserTwoFactorSummary {
+            totp_enabled,
+            security_key_count,
+            recovery_codes_remaining,
+        })
+    }
+
+    async fn list_enabled_user_ids(&self) -> Result<HashSet<Uuid>, DomainError> {
+        let mut ids = HashSet::new();
+        {
+            let totps = self
+                .totps
+                .lock()
+                .map_err(|e| DomainError::Internal(e.to_string()))?;
+            for (uid, cfg) in totps.iter() {
+                if cfg.is_enabled {
+                    ids.insert(*uid);
+                }
+            }
+        }
+        {
+            let creds = self
+                .webauthn_creds
+                .lock()
+                .map_err(|e| DomainError::Internal(e.to_string()))?;
+            for c in creds.iter() {
+                ids.insert(c.user_id);
+            }
+        }
+        Ok(ids)
+    }
+
+    async fn get_global_require_2fa(&self) -> Result<bool, DomainError> {
+        let guard = self
+            .global_require_2fa
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(*guard)
+    }
+
+    async fn set_global_require_2fa(
+        &self,
+        enabled: bool,
+        _now: DateTime<Utc>,
+    ) -> Result<(), DomainError> {
+        let mut guard = self
+            .global_require_2fa
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        *guard = enabled;
         Ok(())
     }
 }

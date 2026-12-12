@@ -78,6 +78,18 @@ pub enum DomainError {
     #[error("Invalid password.")]
     InvalidPassword,
 
+    #[error("Invalid two-factor authentication code.")]
+    InvalidTwoFactorCode,
+
+    #[error("Two-factor authentication is required.")]
+    TwoFactorRequired,
+
+    #[error("Two-factor authentication challenge has expired.")]
+    TwoFactorChallengeExpired,
+
+    #[error("Security key not found.")]
+    SecurityKeyNotFound,
+
     #[error("Invalid parameter: {0}")]
     ValidationError(String),
 

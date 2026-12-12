@@ -2,11 +2,11 @@ package fr.passerelle.client.core.domain.usecase
 
 import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.error.Resource
-import fr.passerelle.client.core.domain.model.AuthSession
 import fr.passerelle.client.core.domain.model.CreateShareParams
 import fr.passerelle.client.core.domain.model.DirectoryContent
 import fr.passerelle.client.core.domain.model.FileItem
 import fr.passerelle.client.core.domain.model.EncryptionMode
+import fr.passerelle.client.core.domain.model.LoginResult
 import fr.passerelle.client.core.domain.model.Share
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.SortDirection
@@ -26,7 +26,7 @@ class LoginUseCase(
         username: String,
         password: String,
         deviceName: String,
-    ): Resource<AuthSession> {
+    ): Resource<LoginResult> {
         val normalizedUrl = normalizeServerUrl(serverUrl)
             ?: return Resource.Error(AppError.ValidationError("serverUrl", "Invalid URL scheme"))
         val normalizedUser = username.trim()

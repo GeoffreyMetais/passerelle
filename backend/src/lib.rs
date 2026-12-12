@@ -8,6 +8,7 @@ use crate::application::auth_use_cases::{ACCESS_TOKEN_TTL_SECONDS, AuthUseCases}
 use crate::application::file_use_cases::FileUseCases;
 use crate::application::root_use_cases::RootUseCases;
 use crate::application::share_use_cases::ShareUseCases;
+use crate::application::two_factor_use_cases::TwoFactorUseCases;
 use crate::application::user_use_cases::UserUseCases;
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{RootFolderRepository, RootRegistryPort};
@@ -18,9 +19,9 @@ use crate::infrastructure::http::rate_limit::RateLimiter;
 use crate::infrastructure::http::state::AppState;
 use crate::infrastructure::persistence::{
     SqliteInviteRepository, SqliteRootFolderRepository, SqliteSessionRepository,
-    SqliteShareRepository, SqliteUserRepository, init_sqlite_pool,
+    SqliteShareRepository, SqliteTwoFactorRepository, SqliteUserRepository, init_sqlite_pool,
 };
-use crate::infrastructure::security::{Argon2Hasher, JwtTokenService};
+use crate::infrastructure::security::{Argon2Hasher, JwtTokenService, TwoFactorCryptoAdapter};
 use axum::Router;
 use std::sync::Arc;
 use std::time::Duration;
@@ -56,11 +57,19 @@ pub async fn build_app_with_limits(
     let user_repo = Arc::new(SqliteUserRepository::new(pool.clone()));
     let invite_repo = Arc::new(SqliteInviteRepository::new(pool.clone()));
     let share_repo = Arc::new(SqliteShareRepository::new(pool.clone()));
-    let session_repo = Arc::new(SqliteSessionRepository::new(pool));
+    let session_repo = Arc::new(SqliteSessionRepository::new(pool.clone()));
+    let two_factor_repo = Arc::new(SqliteTwoFactorRepository::new(pool));
     let hasher = Arc::new(Argon2Hasher);
     let token_service = Arc::new(JwtTokenService::new(
         config.jwt_secret.as_bytes().to_vec(),
         ACCESS_TOKEN_TTL_SECONDS,
+    ));
+    let two_factor_crypto = Arc::new(TwoFactorCryptoAdapter::new(
+        config.jwt_secret.as_bytes(),
+        "Passerelle",
+        config.public_base_url.clone(),
+        config.allowed_origins.clone(),
+        config.allow_localhost_webauthn_origins,
     ));
     let root_registry: Arc<dyn RootRegistryPort> = Arc::new(path_guard.clone());
 
@@ -69,6 +78,7 @@ pub async fn build_app_with_limits(
         user_repo.clone(),
         session_repo.clone(),
         share_repo.clone(),
+        two_factor_repo.clone(),
         hasher.clone(),
         token_service.clone(),
     );
@@ -86,11 +96,21 @@ pub async fn build_app_with_limits(
         }
     }
 
+    let two_factor = TwoFactorUseCases::new(
+        user_repo.clone(),
+        two_factor_repo.clone(),
+        hasher.clone(),
+        token_service.clone(),
+        two_factor_crypto,
+        auth.clone(),
+    );
+
     let users = UserUseCases::new(
         user_repo,
         invite_repo,
         session_repo,
         share_repo.clone(),
+        two_factor_repo,
         hasher.clone(),
         token_service.clone(),
         auth.clone(),
@@ -121,6 +141,7 @@ pub async fn build_app_with_limits(
 
     let state = AppState {
         auth,
+        two_factor,
         users,
         files,
         shares,

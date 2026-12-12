@@ -7,6 +7,7 @@ import fr.passerelle.client.core.domain.model.AuthStatus
 import fr.passerelle.client.core.domain.model.CreatedInvite
 import fr.passerelle.client.core.domain.model.CurrentUser
 import fr.passerelle.client.core.domain.model.InvitePreview
+import fr.passerelle.client.core.domain.model.LoginResult
 import fr.passerelle.client.core.domain.model.UserAccount
 import fr.passerelle.client.core.domain.model.UserInvite
 import fr.passerelle.client.core.domain.model.UserRole
@@ -131,7 +132,7 @@ class AcceptInviteUseCase(
         username: String,
         password: String,
         deviceName: String,
-    ): Resource<AuthSession> {
+    ): Resource<LoginResult> {
         val normalizedUrl = LoginUseCase.normalizeServerUrl(serverUrl)
             ?: return Resource.Error(AppError.ValidationError("serverUrl", "Invalid URL"))
         val token = extractInviteToken(rawTokenOrUrl)
@@ -185,13 +186,20 @@ class CreateUserUseCase(
         password: String,
         role: UserRole,
         rootPermissions: List<UserRootPermission>,
+        requireTwoFactor: Boolean = false,
     ): Resource<UserAccount> {
         val validUsername = validateUsernameField(username)
             ?: return Resource.Error(AppError.ValidationError("username", "Invalid username"))
         if (!isValidPasswordLength(password)) {
             return Resource.Error(AppError.ValidationError("password", "Password too short"))
         }
-        return userManagementRepository.createUser(validUsername, password, role, rootPermissions)
+        return userManagementRepository.createUser(
+            username = validUsername,
+            password = password,
+            role = role,
+            rootPermissions = rootPermissions,
+            requireTwoFactor = requireTwoFactor,
+        )
     }
 }
 
@@ -203,7 +211,14 @@ class UpdateUserUseCase(
         role: UserRole? = null,
         isActive: Boolean? = null,
         rootPermissions: List<UserRootPermission>? = null,
-    ): Resource<UserAccount> = userManagementRepository.updateUser(id, role, isActive, rootPermissions)
+        requireTwoFactor: Boolean? = null,
+    ): Resource<UserAccount> = userManagementRepository.updateUser(
+        id = id,
+        role = role,
+        isActive = isActive,
+        rootPermissions = rootPermissions,
+        requireTwoFactor = requireTwoFactor,
+    )
 }
 
 class ResetUserPasswordUseCase(
@@ -214,6 +229,18 @@ class ResetUserPasswordUseCase(
             return Resource.Error(AppError.ValidationError("newPassword", "Password too short"))
         }
         return userManagementRepository.resetUserPassword(id, newPassword)
+    }
+}
+
+class ResetUserTwoFactorUseCase(
+    private val userManagementRepository: UserManagementRepository,
+) {
+    suspend operator fun invoke(id: String): Resource<Unit> {
+        val trimmedId = id.trim()
+        if (trimmedId.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("id", "User ID is required"))
+        }
+        return userManagementRepository.resetUserTwoFactor(trimmedId)
     }
 }
 

@@ -1,4 +1,4 @@
-use crate::application::auth_use_cases::AuthTokensResult;
+use crate::application::auth_use_cases::LoginOutcome;
 use crate::application::user_use_cases::{
     AcceptInviteCommand, CreateInviteCommand, CreateUserCommand, CreatedInviteDto, InviteDto,
     InvitePreviewDto, ResetPasswordCommand, UpdateUserCommand, UserDto,
@@ -61,6 +61,15 @@ pub async fn reset_user_password(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub async fn reset_user_two_factor(
+    State(state): State<AppState>,
+    AdminOnly(actor): AdminOnly,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, ApiError> {
+    state.users.reset_two_factor(actor.user_id, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn delete_user(
     State(state): State<AppState>,
     AdminOnly(actor): AdminOnly,
@@ -110,12 +119,12 @@ pub async fn accept_invite(
     extensions: Extensions,
     Path(token): Path<String>,
     Json(payload): Json<AcceptInviteCommand>,
-) -> Result<(StatusCode, Json<AuthTokensResult>), ApiError> {
+) -> Result<(StatusCode, Json<LoginOutcome>), ApiError> {
     let ip = extract_client_ip(&headers, &extensions);
     if !state.login_limiter.check_and_record(ip) {
         return Err(ApiError(DomainError::RateLimited));
     }
 
-    let tokens = state.users.accept_invite(&token, payload).await?;
-    Ok((StatusCode::CREATED, Json(tokens)))
+    let outcome = state.users.accept_invite(&token, payload).await?;
+    Ok((StatusCode::CREATED, Json(outcome)))
 }

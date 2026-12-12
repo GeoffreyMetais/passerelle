@@ -27,7 +27,7 @@ Any API error (`4xx` / `5xx`) returns:
   "message": "Identifiants administrateur invalides."
 }
 ```
-Standard codes: `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `TOKEN_EXPIRED`, `FORBIDDEN`, `FORBIDDEN_PATH`, `READ_ONLY`, `NOT_FOUND`, `ALREADY_EXISTS`, `INVALID_OPERATION`, `SLUG_ALREADY_EXISTS`, `RESERVED_SLUG`, `ROOT_ALREADY_EXISTS`, `USER_ALREADY_EXISTS`, `SETUP_ALREADY_COMPLETED`, `INVALID_INVITE`, `INVITE_EXPIRED`, `INVITE_ALREADY_USED`, `ACCOUNT_DISABLED`, `LAST_ADMIN_PROTECTED`, `PAYLOAD_TOO_LARGE`, `SHARE_EXPIRED`, `SHARE_REVOKED`, `QUOTA_EXCEEDED`, `INVALID_PASSWORD`, `VALIDATION_ERROR`, `RATE_LIMITED`, `INTERNAL_ERROR`.
+Standard codes: `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `TOKEN_EXPIRED`, `FORBIDDEN`, `FORBIDDEN_PATH`, `READ_ONLY`, `NOT_FOUND`, `ALREADY_EXISTS`, `INVALID_OPERATION`, `SLUG_ALREADY_EXISTS`, `RESERVED_SLUG`, `ROOT_ALREADY_EXISTS`, `USER_ALREADY_EXISTS`, `SETUP_ALREADY_COMPLETED`, `INVALID_INVITE`, `INVITE_EXPIRED`, `INVITE_ALREADY_USED`, `ACCOUNT_DISABLED`, `LAST_ADMIN_PROTECTED`, `PAYLOAD_TOO_LARGE`, `SHARE_EXPIRED`, `SHARE_REVOKED`, `QUOTA_EXCEEDED`, `INVALID_PASSWORD`, `INVALID_TWO_FACTOR_CODE`, `TWO_FACTOR_REQUIRED`, `TWO_FACTOR_CHALLENGE_EXPIRED`, `SECURITY_KEY_NOT_FOUND`, `VALIDATION_ERROR`, `RATE_LIMITED`, `INTERNAL_ERROR`.
 
 > Note: `message` is the literal human-readable string returned by the server (currently in French); only `code` is part of the machine-readable contract.
 
@@ -79,9 +79,10 @@ Request:
   "deviceName": "PWA Web"
 }
 ```
-`200 OK` response:
+`200 OK` response when 2FA is not enabled and not enforced (`status: "authenticated"`):
 ```json
 {
+  "status": "authenticated",
   "accessToken": "eyJ...",
   "refreshToken": "rt_...",
   "expiresInSeconds": 900,
@@ -93,6 +94,21 @@ Request:
   }
 }
 ```
+`200 OK` response when the user has 2FA enabled:
+```json
+{
+  "status": "twoFactorRequired",
+  "challengeToken": "eyJ...",
+  "availableMethods": ["totp", "webauthn", "recoveryCode"]
+}
+```
+`200 OK` response when the user has no 2FA enabled yet, but 2FA is enforced (per-user or globally):
+```json
+{
+  "status": "twoFactorSetupRequired",
+  "challengeToken": "eyJ..."
+}
+```
 *(Returns `403 Forbidden` (`ACCOUNT_DISABLED`) if the user account has been disabled.)*
 
 ### `POST /api/v1/auth/refresh` (Public)
@@ -102,7 +118,7 @@ Request:
   "refreshToken": "rt_..."
 }
 ```
-`200 OK` response: same structure as `/api/v1/auth/login`.
+`200 OK` response: same authenticated structure as `/api/v1/auth/login`.
 
 ### `DELETE /api/v1/auth/logout` (Authenticated — Header `Authorization: Bearer <accessToken>`)
 `204 No Content` response.
@@ -118,6 +134,12 @@ Request:
     { "rootName": "Photos", "canWrite": false },
     { "rootName": "Shared", "canWrite": true }
   ],
+  "twoFactorEnabled": true,
+  "totpEnabled": true,
+  "securityKeyCount": 1,
+  "recoveryCodesRemaining": 8,
+  "requireTwoFactor": false,
+  "twoFactorEnforced": false,
   "createdAt": "2026-11-27T09:30:00Z"
 }
 ```
@@ -160,6 +182,100 @@ Revokes all active sessions belonging to the current user except the current ses
 
 ---
 
+## 3a. Two-Factor Authentication (TOTP, Recovery Codes & WebAuthn Security Keys)
+
+### Login Verification (Public, Rate-limited, using `challengeToken` from `twoFactorRequired`)
+
+> **Security notes**:
+> - `challengeToken` JWTs carry a unique `jti` and are **single-use** on successful completion (failed verification attempts do not consume the token so the user can retry until TTL expiry).
+> - WebAuthn ceremonies are used strictly as a **second factor** after password verification: the server requests `userVerification: "preferred"` and enforces the **User Present (`UP`)** flag rather than `UV`, so basic U2F/FIDO2 keys without PIN or biometrics remain usable (known trade-off: an attacker with both the user's password and physical possession of an unlocked key does not face an additional on-key PIN/biometric gate).
+> - WebAuthn `Origin` headers must match `PUBLIC_BASE_URL` or `ALLOWED_ORIGINS` (arbitrary `localhost` / `127.0.0.1` origins are rejected in production unless `WEBAUTHN_ALLOW_LOCALHOST_ORIGINS=true` is explicitly set for local development).
+
+#### `POST /api/v1/auth/2fa/verify`
+Verifies a TOTP 6-digit code or single-use recovery code (`XXXXX-XXXXX`) and issues full session tokens.
+Request:
+```json
+{
+  "challengeToken": "eyJ...",
+  "method": "totp",
+  "code": "123456"
+}
+```
+*(Supported `method`: `"totp"` | `"recoveryCode"`.)*
+`200 OK` response: authenticated `AuthTokensResult`. Returns `401` (`INVALID_TWO_FACTOR_CODE` or `TWO_FACTOR_CHALLENGE_EXPIRED`) on failure.
+
+#### `POST /api/v1/auth/2fa/webauthn/authenticate/start`
+Generates a WebAuthn assertion challenge for the user's registered security keys.
+Request: `{ "challengeToken": "eyJ..." }`
+`200 OK` response:
+```json
+{
+  "challengeId": "01936d8a-...",
+  "options": {
+    "challenge": "base64url...",
+    "rpId": "partage.exemple.fr",
+    "timeout": 60000,
+    "userVerification": "preferred",
+    "allowCredentials": [
+      { "type": "public-key", "id": "base64url...", "transports": ["usb", "nfc"] }
+    ]
+  }
+}
+```
+
+#### `POST /api/v1/auth/2fa/webauthn/authenticate/finish`
+Verifies a WebAuthn assertion signature and issues full session tokens.
+Request:
+```json
+{
+  "challengeToken": "eyJ...",
+  "challengeId": "01936d8a-...",
+  "credentialId": "base64url...",
+  "clientDataJson": "base64url...",
+  "authenticatorData": "base64url...",
+  "signature": "base64url..."
+}
+```
+`200 OK` response: authenticated `AuthTokensResult`.
+
+### Mandatory 2FA Onboarding (Public, Rate-limited, using `challengeToken` from `twoFactorSetupRequired`)
+
+- **`POST /api/v1/auth/2fa/onboarding/totp/setup`**: `{ "challengeToken": "..." }` → `200 OK` `{ "secret": "...", "otpauthUri": "otpauth://...", "qrSvg": "<svg...>" }`.
+- **`POST /api/v1/auth/2fa/onboarding/totp/confirm`**: `{ "challengeToken": "...", "code": "123456" }` → `200 OK` `{ "auth": { /* AuthTokensResult */ }, "recoveryCodes": ["XXXXX-XXXXX", ...] }`.
+- **`POST /api/v1/auth/2fa/onboarding/webauthn/register/start`**: `{ "challengeToken": "..." }` → `200 OK` `{ "challengeId": "...", "options": { /* PublicKeyCredentialCreationOptions */ } }`.
+- **`POST /api/v1/auth/2fa/onboarding/webauthn/register/finish`**: `{ "challengeToken": "...", "challengeId": "...", "name": "YubiKey 5", "credentialId": "...", "clientDataJson": "...", "attestationObject": "...", "transports": [...] }` → `200 OK` `{ "auth": { /* AuthTokensResult */ }, "recoveryCodes": ["XXXXX-XXXXX", ...] }`.
+
+### Account 2FA Management (Authenticated)
+
+- **`GET /api/v1/auth/2fa/status`**:
+  Returns `{ "twoFactorEnabled": bool, "totpEnabled": bool, "recoveryCodesRemaining": 8, "requireTwoFactor": bool, "globalRequireTwoFactor": bool, "securityKeys": [{ "id": "...", "name": "YubiKey 5", "createdAt": "...", "lastUsedAt": null }] }`.
+- **`POST /api/v1/auth/2fa/totp/setup`**:
+  Initiates TOTP enrollment (generates pending secret). Returns `{ "secret": "BASE32...", "otpauthUri": "otpauth://...", "qrSvg": "<svg...>" }`.
+- **`POST /api/v1/auth/2fa/totp/confirm`**:
+  Request: `{ "code": "123456" }`. Activates TOTP; returns `{ "recoveryCodes": ["XXXXX-XXXXX", ...] }` (generated on first 2FA activation, empty if recovery codes already exist).
+- **`POST /api/v1/auth/2fa/totp/disable`**:
+  Request: `{ "currentPassword": "..." }`. Disables TOTP (`204 No Content`). Returns `403` (`TWO_FACTOR_REQUIRED`) if 2FA is enforced and no security keys remain.
+- **`POST /api/v1/auth/2fa/recovery-codes/regenerate`**:
+  Request: `{ "currentPassword": "..." }`. Replaces recovery codes and returns `{ "recoveryCodes": ["XXXXX-XXXXX", ...] }`.
+- **`POST /api/v1/auth/2fa/webauthn/register/start`**:
+  Returns `{ "challengeId": "...", "options": { /* PublicKeyCredentialCreationOptions */ } }`.
+- **`POST /api/v1/auth/2fa/webauthn/register/finish`**:
+  Request: `{ "challengeId": "...", "name": "YubiKey 5", "credentialId": "...", "clientDataJson": "...", "attestationObject": "...", "transports": [...] }`.
+  Returns `{ "securityKey": { "id", "name", "createdAt", "lastUsedAt" }, "recoveryCodes": [...] }`.
+- **`DELETE /api/v1/auth/2fa/webauthn/{id}`**:
+  Removes a registered security key (`204 No Content`). Returns `403` (`TWO_FACTOR_REQUIRED`) if 2FA is enforced and removing this key would leave 0 active 2FA methods.
+
+### Global 2FA Security Policy (Admin only)
+
+- **`GET /api/v1/security/policy`**:
+  Returns `{ "requireTwoFactorGlobal": bool }`.
+- **`PATCH /api/v1/security/policy`**:
+  Request: `{ "requireTwoFactorGlobal": bool }`.
+  Enabling global 2FA requires the requesting administrator to already have 2FA enabled (otherwise `403 TWO_FACTOR_REQUIRED`).
+  Returns `{ "requireTwoFactorGlobal": bool }`.
+
+---
+
 ## 3b. User Invitations & User Management
 
 ### `GET /api/v1/invites/{token}` (Public)
@@ -198,6 +314,8 @@ Request:
       "username": "admin",
       "role": "admin",
       "isActive": true,
+      "twoFactorEnabled": true,
+      "requireTwoFactor": false,
       "rootPermissions": [],
       "createdAt": "2026-11-27T09:30:00Z"
     }
@@ -213,6 +331,7 @@ Request:
   "username": "bob",
   "password": "temp-password",
   "role": "user",
+  "requireTwoFactor": false,
   "rootPermissions": [
     { "rootName": "Photos", "canWrite": false }
   ]
@@ -221,12 +340,13 @@ Request:
 `201 Created` response: `UserDto`.
 
 ### `PATCH /api/v1/users/{id}` (Admin only)
-Updates a user's role, active status, and/or root folder permissions. Disabling a user (`isActive: false`) immediately revokes all their sessions while keeping their shares active. Demoting or disabling the last active admin returns `409 Conflict` (`LAST_ADMIN_PROTECTED`).
+Updates a user's role, active status, 2FA requirement, and/or root folder permissions. Disabling a user (`isActive: false`) immediately revokes all their sessions while keeping their shares active. Demoting or disabling the last active admin returns `409 Conflict` (`LAST_ADMIN_PROTECTED`).
 Request:
 ```json
 {
   "role": "user",
   "isActive": true,
+  "requireTwoFactor": true,
   "rootPermissions": [
     { "rootName": "Photos", "canWrite": true }
   ]
@@ -242,6 +362,10 @@ Request:
   "newPassword": "new-temp-password"
 }
 ```
+`204 No Content` response.
+
+### `POST /api/v1/users/{id}/reset-2fa` (Admin only)
+Disables TOTP, deletes all WebAuthn security keys and recovery codes for the target user, and revokes all their active sessions so they can log in (and re-enroll if 2FA is enforced).
 `204 No Content` response.
 
 ### `DELETE /api/v1/users/{id}` (Admin only)

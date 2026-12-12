@@ -6,6 +6,9 @@ import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.model.CreatedInvite
 import fr.passerelle.client.core.domain.model.CurrentUser
 import fr.passerelle.client.core.domain.model.RootFolder
+import fr.passerelle.client.core.domain.model.SecurityPolicy
+import fr.passerelle.client.core.domain.model.TotpSetupData
+import fr.passerelle.client.core.domain.model.TwoFactorStatus
 import fr.passerelle.client.core.domain.model.UserAccount
 import fr.passerelle.client.core.domain.model.UserInvite
 import fr.passerelle.client.core.domain.model.UserRole
@@ -19,6 +22,18 @@ data class SettingsUiState(
     val isRevokingOtherSessions: Boolean = false,
     val isChangePasswordOpen: Boolean = false,
     val isChangingPassword: Boolean = false,
+    val twoFactorStatus: TwoFactorStatus? = null,
+    val isLoadingTwoFactor: Boolean = false,
+    val isSecurityKeySupported: Boolean = false,
+    val isSubmittingTwoFactor: Boolean = false,
+    val pendingTotpSetup: TotpSetupData? = null,
+    val isDisableTotpOpen: Boolean = false,
+    val isRegenerateRecoveryOpen: Boolean = false,
+    val generatedRecoveryCodes: List<String>? = null,
+    val isAddSecurityKeyOpen: Boolean = false,
+    val deletingSecurityKeyIds: Set<String> = emptySet(),
+    val securityPolicy: SecurityPolicy? = null,
+    val isUpdatingSecurityPolicy: Boolean = false,
     val rootFolders: List<RootFolder> = emptyList(),
     val isLoadingRoots: Boolean = false,
     val isSubmittingRoot: Boolean = false,
@@ -36,6 +51,7 @@ data class SettingsUiState(
     val isCreateUserOpen: Boolean = false,
     val editingUser: UserAccount? = null,
     val resetPasswordUser: UserAccount? = null,
+    val pendingResetTwoFactorUser: UserAccount? = null,
     val pendingDeleteUser: UserAccount? = null,
     val isCreateInviteOpen: Boolean = false,
     val createdInvite: CreatedInvite? = null,
@@ -52,10 +68,18 @@ sealed interface SettingsUiEvent {
     data object PasswordChanged : SettingsUiEvent
     data object SessionRevoked : SettingsUiEvent
     data object OtherSessionsRevoked : SettingsUiEvent
+    data object TotpEnabled : SettingsUiEvent
+    data object TotpDisabled : SettingsUiEvent
+    data object TotpSecretCopied : SettingsUiEvent
+    data object RecoveryCodesCopied : SettingsUiEvent
+    data object SecurityKeyAdded : SettingsUiEvent
+    data object SecurityKeyDeleted : SettingsUiEvent
+    data object SecurityPolicyUpdated : SettingsUiEvent
     data object UserCreated : SettingsUiEvent
     data object UserUpdated : SettingsUiEvent
     data object UserDeleted : SettingsUiEvent
     data object UserPasswordReset : SettingsUiEvent
+    data object UserTwoFactorReset : SettingsUiEvent
     data object InviteRevoked : SettingsUiEvent
     data object InviteCopied : SettingsUiEvent
     data class Error(val error: UiError) : SettingsUiEvent
@@ -72,14 +96,22 @@ internal fun AppError.toSettingsUiError(): UiError = when (this) {
     AppError.UserAlreadyExists -> UiError(ErrorMessageKey.USER_ALREADY_EXISTS)
     AppError.LastAdminProtected -> UiError(ErrorMessageKey.LAST_ADMIN_PROTECTED)
     AppError.InvalidPassword -> UiError(ErrorMessageKey.INVALID_PASSWORD)
+    AppError.InvalidTwoFactorCode -> UiError(ErrorMessageKey.INVALID_TWO_FACTOR_CODE)
+    AppError.TwoFactorRequired -> UiError(ErrorMessageKey.TWO_FACTOR_REQUIRED)
+    AppError.TwoFactorChallengeExpired -> UiError(ErrorMessageKey.TWO_FACTOR_CHALLENGE_EXPIRED)
+    AppError.SecurityKeyNotFound -> UiError(ErrorMessageKey.SECURITY_KEY_NOT_FOUND)
+    AppError.SecurityKeyCancelled -> UiError(ErrorMessageKey.SECURITY_KEY_CANCELLED)
+    AppError.SecurityKeyUnsupported -> UiError(ErrorMessageKey.SECURITY_KEY_UNSUPPORTED)
+    AppError.SecurityKeyFailed -> UiError(ErrorMessageKey.SECURITY_KEY_FAILED)
     AppError.RateLimited -> UiError(ErrorMessageKey.RATE_LIMITED)
     AppError.NetworkError -> UiError(ErrorMessageKey.NETWORK_ERROR)
     AppError.TimeoutError -> UiError(ErrorMessageKey.TIMEOUT_ERROR)
     is AppError.ServerError -> UiError(ErrorMessageKey.SERVER_ERROR, statusCode)
     is AppError.ValidationError -> when (field) {
-        "path" -> UiError(ErrorMessageKey.REQUIRED_FIELDS)
+        "path", "name" -> UiError(ErrorMessageKey.REQUIRED_FIELDS)
         "username" -> UiError(ErrorMessageKey.INVALID_USERNAME)
         "password", "newPassword" -> UiError(ErrorMessageKey.PASSWORD_TOO_SHORT)
+        "code" -> UiError(ErrorMessageKey.INVALID_TWO_FACTOR_CODE)
         else -> UiError(ErrorMessageKey.GENERIC)
     }
     else -> UiError(ErrorMessageKey.GENERIC)
