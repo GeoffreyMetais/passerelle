@@ -48,6 +48,14 @@ impl ApiError {
             DomainError::ShareRevoked => (StatusCode::GONE, "SHARE_REVOKED"),
             DomainError::QuotaExceeded => (StatusCode::GONE, "QUOTA_EXCEEDED"),
             DomainError::InvalidPassword => (StatusCode::UNAUTHORIZED, "INVALID_PASSWORD"),
+            DomainError::InvalidTwoFactorCode => {
+                (StatusCode::UNAUTHORIZED, "INVALID_TWO_FACTOR_CODE")
+            }
+            DomainError::TwoFactorRequired => (StatusCode::FORBIDDEN, "TWO_FACTOR_REQUIRED"),
+            DomainError::TwoFactorChallengeExpired => {
+                (StatusCode::UNAUTHORIZED, "TWO_FACTOR_CHALLENGE_EXPIRED")
+            }
+            DomainError::SecurityKeyNotFound => (StatusCode::NOT_FOUND, "SECURITY_KEY_NOT_FOUND"),
             DomainError::ValidationError(_) => (StatusCode::BAD_REQUEST, "VALIDATION_ERROR"),
             DomainError::RateLimited => (StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED"),
             DomainError::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"),
@@ -78,6 +86,16 @@ impl IntoResponse for ApiError {
             DomainError::LastAdminProtected => {
                 "Impossible de modifier ou supprimer le dernier administrateur actif.".to_string()
             }
+            DomainError::InvalidTwoFactorCode => {
+                "Code de vérification à deux facteurs invalide.".to_string()
+            }
+            DomainError::TwoFactorRequired => {
+                "L'authentification à deux facteurs est requise.".to_string()
+            }
+            DomainError::TwoFactorChallengeExpired => {
+                "La session de vérification 2FA a expiré. Veuillez vous reconnecter.".to_string()
+            }
+            DomainError::SecurityKeyNotFound => "Clé de sécurité introuvable.".to_string(),
             DomainError::AlreadyExists(_) => {
                 "Un élément portant ce nom existe déjà à cet emplacement.".to_string()
             }

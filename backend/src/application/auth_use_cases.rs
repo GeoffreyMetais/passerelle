@@ -1,7 +1,13 @@
-use crate::domain::entities::{AccessScope, User, UserRole, UserRootPermission, UserSession};
+use crate::application::two_factor_use_cases::{
+    TWO_FACTOR_SETUP_TTL_SECONDS, TWO_FACTOR_VERIFY_TTL_SECONDS, TwoFactorMethod,
+};
+use crate::domain::entities::{
+    AccessScope, TwoFactorTokenKind, User, UserRole, UserRootPermission, UserSession,
+};
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
-    PasswordHasher, SessionRepository, ShareRepository, TokenService, UserRepository,
+    PasswordHasher, SessionRepository, ShareRepository, TokenService, TwoFactorRepository,
+    UserRepository,
 };
 use crate::domain::value_objects::{Username, validate_password};
 use chrono::{DateTime, Duration, Utc};
@@ -51,6 +57,12 @@ pub struct CurrentUserDto {
     pub username: String,
     pub role: UserRole,
     pub root_permissions: Vec<UserRootPermission>,
+    pub two_factor_enabled: bool,
+    pub totp_enabled: bool,
+    pub security_key_count: u32,
+    pub recovery_codes_remaining: u32,
+    pub require_two_factor: bool,
+    pub two_factor_enforced: bool,
     pub created_at: DateTime<Utc>,
 }
 
@@ -72,6 +84,21 @@ pub struct AuthTokensResult {
     pub expires_in_seconds: i64,
     pub public_base_url: String,
     pub user: UserSummaryDto,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(tag = "status", rename_all = "camelCase")]
+pub enum LoginOutcome {
+    Authenticated(AuthTokensResult),
+    #[serde(rename_all = "camelCase")]
+    TwoFactorRequired {
+        challenge_token: String,
+        available_methods: Vec<TwoFactorMethod>,
+    },
+    #[serde(rename_all = "camelCase")]
+    TwoFactorSetupRequired {
+        challenge_token: String,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -99,6 +126,7 @@ pub struct AuthUseCases {
     user_repo: Arc<dyn UserRepository>,
     session_repo: Arc<dyn SessionRepository>,
     share_repo: Arc<dyn ShareRepository>,
+    two_factor_repo: Arc<dyn TwoFactorRepository>,
     hasher: Arc<dyn PasswordHasher>,
     token_service: Arc<dyn TokenService>,
 }
@@ -109,6 +137,7 @@ impl AuthUseCases {
         user_repo: Arc<dyn UserRepository>,
         session_repo: Arc<dyn SessionRepository>,
         share_repo: Arc<dyn ShareRepository>,
+        two_factor_repo: Arc<dyn TwoFactorRepository>,
         hasher: Arc<dyn PasswordHasher>,
         token_service: Arc<dyn TokenService>,
     ) -> Self {
@@ -117,6 +146,7 @@ impl AuthUseCases {
             user_repo,
             session_repo,
             share_repo,
+            two_factor_repo,
             hasher,
             token_service,
         }
@@ -144,6 +174,7 @@ impl AuthUseCases {
             password_hash,
             role: UserRole::Admin,
             is_active: true,
+            require_2fa: false,
             root_permissions: Vec::new(),
             created_at: now,
             updated_at: now,
@@ -173,6 +204,7 @@ impl AuthUseCases {
             password_hash,
             role: UserRole::Admin,
             is_active: true,
+            require_2fa: false,
             root_permissions: Vec::new(),
             created_at: now,
             updated_at: now,
@@ -184,7 +216,7 @@ impl AuthUseCases {
         self.issue_session_for_user(&user, cmd.device_name).await
     }
 
-    pub async fn login(&self, cmd: LoginCommand) -> Result<AuthTokensResult, DomainError> {
+    pub async fn login(&self, cmd: LoginCommand) -> Result<LoginOutcome, DomainError> {
         let user = self
             .user_repo
             .find_by_username(cmd.username.trim())
@@ -202,7 +234,54 @@ impl AuthUseCases {
             return Err(DomainError::AccountDisabled);
         }
 
-        self.issue_session_for_user(&user, cmd.device_name).await
+        self.complete_login_or_challenge(&user, cmd.device_name)
+            .await
+    }
+
+    pub async fn complete_login_or_challenge(
+        &self,
+        user: &User,
+        device_name: Option<String>,
+    ) -> Result<LoginOutcome, DomainError> {
+        let summary = self.two_factor_repo.get_summary(user.id).await?;
+        if summary.is_enabled() {
+            let mut available_methods = Vec::new();
+            if summary.totp_enabled {
+                available_methods.push(TwoFactorMethod::Totp);
+            }
+            if summary.security_key_count > 0 {
+                available_methods.push(TwoFactorMethod::Webauthn);
+            }
+            if summary.recovery_codes_remaining > 0 {
+                available_methods.push(TwoFactorMethod::RecoveryCode);
+            }
+            let challenge_token = self.token_service.issue_two_factor_token(
+                user.id,
+                user.username.as_str(),
+                device_name.as_deref(),
+                TwoFactorTokenKind::Verify,
+                TWO_FACTOR_VERIFY_TTL_SECONDS,
+            )?;
+            return Ok(LoginOutcome::TwoFactorRequired {
+                challenge_token,
+                available_methods,
+            });
+        }
+
+        let enforced = user.require_2fa || self.two_factor_repo.get_global_require_2fa().await?;
+        if enforced {
+            let challenge_token = self.token_service.issue_two_factor_token(
+                user.id,
+                user.username.as_str(),
+                device_name.as_deref(),
+                TwoFactorTokenKind::Setup,
+                TWO_FACTOR_SETUP_TTL_SECONDS,
+            )?;
+            return Ok(LoginOutcome::TwoFactorSetupRequired { challenge_token });
+        }
+
+        let tokens = self.issue_session_for_user(user, device_name).await?;
+        Ok(LoginOutcome::Authenticated(tokens))
     }
 
     pub async fn issue_session_for_user(
@@ -346,11 +425,19 @@ impl AuthUseCases {
             .find_by_id(user_id)
             .await?
             .ok_or(DomainError::NotFound)?;
+        let summary = self.two_factor_repo.get_summary(user_id).await?;
+        let global_req = self.two_factor_repo.get_global_require_2fa().await?;
         Ok(CurrentUserDto {
             id: user.id,
             username: user.username.as_str().to_string(),
             role: user.role,
             root_permissions: user.root_permissions,
+            two_factor_enabled: summary.is_enabled(),
+            totp_enabled: summary.totp_enabled,
+            security_key_count: summary.security_key_count,
+            recovery_codes_remaining: summary.recovery_codes_remaining,
+            require_two_factor: user.require_2fa,
+            two_factor_enforced: user.require_2fa || global_req,
             created_at: user.created_at,
         })
     }

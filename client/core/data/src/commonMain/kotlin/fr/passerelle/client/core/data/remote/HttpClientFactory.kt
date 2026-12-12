@@ -52,8 +52,18 @@ private fun isProtectedApiPath(encodedPath: String): Boolean =
         !encodedPath.endsWith("/api/v1/auth/refresh") &&
         !encodedPath.endsWith("/api/v1/auth/status") &&
         !encodedPath.endsWith("/api/v1/auth/setup") &&
+        !encodedPath.endsWith("/api/v1/auth/2fa/verify") &&
+        !encodedPath.contains("/api/v1/auth/2fa/webauthn/authenticate/") &&
+        !encodedPath.contains("/api/v1/auth/2fa/onboarding/") &&
         !encodedPath.contains("/api/v1/invites/") &&
         !encodedPath.endsWith("/health")
+
+private fun isCredentialCheckEndpoint(encodedPath: String): Boolean =
+    encodedPath.endsWith("/api/v1/auth/password") ||
+        encodedPath.endsWith("/api/v1/auth/2fa/totp/confirm") ||
+        encodedPath.endsWith("/api/v1/auth/2fa/totp/disable") ||
+        encodedPath.endsWith("/api/v1/auth/2fa/recovery-codes/regenerate") ||
+        encodedPath.endsWith("/api/v1/auth/2fa/webauthn/register/finish")
 
 private fun invalidateSession(
     sessionStore: SessionStore,
@@ -163,7 +173,7 @@ internal fun createPasserelleHttpClient(
                     cause is ClientRequestException &&
                     cause.response.status == HttpStatusCode.Unauthorized &&
                     isProtectedApiPath(request.url.encodedPath) &&
-                    !request.url.encodedPath.endsWith("/api/v1/auth/password")
+                    !isCredentialCheckEndpoint(request.url.encodedPath)
                 ) {
                     val requestAccessToken = request.headers[HttpHeaders.Authorization]
                         ?.removePrefix("Bearer ")
@@ -270,6 +280,10 @@ internal fun mapApiError(status: HttpStatusCode, dto: ApiErrorDto?): AppError {
             "SHARE_REVOKED" -> return AppError.ShareRevoked
             "QUOTA_EXCEEDED" -> return AppError.QuotaExceeded
             "INVALID_PASSWORD" -> return AppError.InvalidPassword
+            "INVALID_TWO_FACTOR_CODE" -> return AppError.InvalidTwoFactorCode
+            "TWO_FACTOR_REQUIRED" -> return AppError.TwoFactorRequired
+            "TWO_FACTOR_CHALLENGE_EXPIRED" -> return AppError.TwoFactorChallengeExpired
+            "SECURITY_KEY_NOT_FOUND" -> return AppError.SecurityKeyNotFound
             "RATE_LIMITED" -> return AppError.RateLimited
             "INTERNAL_ERROR" -> return AppError.ServerError(status.value, dto.message)
         }

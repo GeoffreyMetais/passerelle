@@ -4,34 +4,59 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
 import fr.passerelle.client.core.designsystem.error.UiError
+import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.error.onError
 import fr.passerelle.client.core.domain.error.onSuccess
 import fr.passerelle.client.core.domain.model.RootFolder
 import fr.passerelle.client.core.domain.model.UserAccount
 import fr.passerelle.client.core.domain.model.UserRole
 import fr.passerelle.client.core.domain.model.UserRootPermission
+import fr.passerelle.client.core.domain.model.WebAuthnCreationChallenge
 import fr.passerelle.client.core.domain.usecase.AddRootFolderUseCase
 import fr.passerelle.client.core.domain.usecase.ChangePasswordUseCase
+import fr.passerelle.client.core.domain.usecase.ConfirmTotpUseCase
 import fr.passerelle.client.core.domain.usecase.CreateInviteUseCase
 import fr.passerelle.client.core.domain.usecase.CreateUserUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteInviteUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteRootFolderUseCase
+import fr.passerelle.client.core.domain.usecase.DeleteSecurityKeyUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteUserUseCase
+import fr.passerelle.client.core.domain.usecase.DisableTotpUseCase
+import fr.passerelle.client.core.domain.usecase.FinishWebAuthnRegistrationUseCase
 import fr.passerelle.client.core.domain.usecase.GetInvitesUseCase
 import fr.passerelle.client.core.domain.usecase.GetRootFoldersUseCase
+import fr.passerelle.client.core.domain.usecase.GetSecurityPolicyUseCase
 import fr.passerelle.client.core.domain.usecase.GetSessionsUseCase
+import fr.passerelle.client.core.domain.usecase.GetTwoFactorStatusUseCase
 import fr.passerelle.client.core.domain.usecase.GetUsersUseCase
 import fr.passerelle.client.core.domain.usecase.LogoutUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveCurrentUserUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveInvitesUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveRootFoldersUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveSecurityPolicyUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveTwoFactorStatusUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveUsersUseCase
 import fr.passerelle.client.core.domain.usecase.RefreshCurrentUserUseCase
+import fr.passerelle.client.core.domain.usecase.RegenerateRecoveryCodesUseCase
 import fr.passerelle.client.core.domain.usecase.ResetUserPasswordUseCase
+import fr.passerelle.client.core.domain.usecase.ResetUserTwoFactorUseCase
+import fr.passerelle.client.core.domain.usecase.RevokeOtherSessionsUseCase
 import fr.passerelle.client.core.domain.usecase.RevokeSessionUseCase
+import fr.passerelle.client.core.domain.usecase.SetupTotpUseCase
+import fr.passerelle.client.core.domain.usecase.StartWebAuthnRegistrationUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateRootFolderUseCase
+import fr.passerelle.client.core.domain.usecase.UpdateSecurityPolicyUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateUserUseCase
 import fr.passerelle.client.core.platform.PlatformActions
+import fr.passerelle.client.core.platform.SecurityKeyErrorCode
+import fr.passerelle.client.core.platform.SecurityKeyException
+import fr.passerelle.client.core.platform.SecurityKeyProvider
+import fr.passerelle.client.core.platform.WebAuthnAuthenticatorSelection
+import fr.passerelle.client.core.platform.WebAuthnCreationOptions
+import fr.passerelle.client.core.platform.WebAuthnCredentialDescriptor
+import fr.passerelle.client.core.platform.WebAuthnPubKeyCredParam
+import fr.passerelle.client.core.platform.WebAuthnRelyingParty
+import fr.passerelle.client.core.platform.WebAuthnUserEntity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -56,7 +81,7 @@ class SettingsViewModel(
     private val changePasswordUseCase: ChangePasswordUseCase,
     private val getSessionsUseCase: GetSessionsUseCase,
     private val revokeSessionUseCase: RevokeSessionUseCase,
-    private val revokeOtherSessionsUseCase: fr.passerelle.client.core.domain.usecase.RevokeOtherSessionsUseCase,
+    private val revokeOtherSessionsUseCase: RevokeOtherSessionsUseCase,
     private val observeUsersUseCase: ObserveUsersUseCase,
     private val getUsersUseCase: GetUsersUseCase,
     private val createUserUseCase: CreateUserUseCase,
@@ -67,22 +92,51 @@ class SettingsViewModel(
     private val getInvitesUseCase: GetInvitesUseCase,
     private val createInviteUseCase: CreateInviteUseCase,
     private val deleteInviteUseCase: DeleteInviteUseCase,
+    private val observeTwoFactorStatusUseCase: ObserveTwoFactorStatusUseCase,
+    private val getTwoFactorStatusUseCase: GetTwoFactorStatusUseCase,
+    private val observeSecurityPolicyUseCase: ObserveSecurityPolicyUseCase,
+    private val getSecurityPolicyUseCase: GetSecurityPolicyUseCase,
+    private val updateSecurityPolicyUseCase: UpdateSecurityPolicyUseCase,
+    private val setupTotpUseCase: SetupTotpUseCase,
+    private val confirmTotpUseCase: ConfirmTotpUseCase,
+    private val disableTotpUseCase: DisableTotpUseCase,
+    private val regenerateRecoveryCodesUseCase: RegenerateRecoveryCodesUseCase,
+    private val startWebAuthnRegistrationUseCase: StartWebAuthnRegistrationUseCase,
+    private val finishWebAuthnRegistrationUseCase: FinishWebAuthnRegistrationUseCase,
+    private val deleteSecurityKeyUseCase: DeleteSecurityKeyUseCase,
+    private val resetUserTwoFactorUseCase: ResetUserTwoFactorUseCase,
+    private val securityKeyProvider: SecurityKeyProvider,
     private val platformActions: PlatformActions,
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(SettingsUiState())
+    private val _uiState = MutableStateFlow(
+        SettingsUiState(isSecurityKeySupported = securityKeyProvider.isSupported)
+    )
+    private val usersAndInvites = combine(
+        observeUsersUseCase(),
+        observeInvitesUseCase(),
+    ) { users, invites -> users to invites }
+
+    private val twoFactorAndPolicy = combine(
+        observeTwoFactorStatusUseCase(),
+        observeSecurityPolicyUseCase(),
+    ) { status, policy -> status to policy }
+
     val uiState: StateFlow<SettingsUiState> = combine(
         _uiState,
         observeCurrentUserUseCase(),
         observeRootFoldersUseCase(),
-        observeUsersUseCase(),
-        observeInvitesUseCase(),
-    ) { local, currentUser, roots, users, invites ->
+        usersAndInvites,
+        twoFactorAndPolicy,
+    ) { local, currentUser, roots, (users, invites), (twoFactorStatus, securityPolicy) ->
         local.copy(
             currentUser = currentUser,
             rootFolders = roots,
             users = users,
             invites = invites,
+            twoFactorStatus = twoFactorStatus,
+            securityPolicy = securityPolicy,
+            isSecurityKeySupported = securityKeyProvider.isSupported,
         )
     }.stateIn(
         scope = viewModelScope,
@@ -92,6 +146,9 @@ class SettingsViewModel(
             rootFolders = observeRootFoldersUseCase().value,
             users = observeUsersUseCase().value,
             invites = observeInvitesUseCase().value,
+            twoFactorStatus = observeTwoFactorStatusUseCase().value,
+            securityPolicy = observeSecurityPolicyUseCase().value,
+            isSecurityKeySupported = securityKeyProvider.isSupported,
         ),
     )
 
@@ -111,6 +168,7 @@ class SettingsViewModel(
                     loadedAdminData = true
                     refreshRoots()
                     refreshUsersAndInvites()
+                    refreshSecurityPolicy()
                 }
             }
         }
@@ -118,13 +176,30 @@ class SettingsViewModel(
             refreshCurrentUserUseCase()
         }
         refreshSessions()
+        refreshTwoFactorStatus()
     }
 
     fun refreshAll() {
         refreshSessions()
+        refreshTwoFactorStatus()
         if (uiState.value.isAdmin) {
             refreshRoots()
             refreshUsersAndInvites()
+            refreshSecurityPolicy()
+        }
+    }
+
+    fun refreshTwoFactorStatus() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingTwoFactor = true) }
+            getTwoFactorStatusUseCase()
+            _uiState.update { it.copy(isLoadingTwoFactor = false) }
+        }
+    }
+
+    fun refreshSecurityPolicy() {
+        viewModelScope.launch {
+            getSecurityPolicyUseCase()
         }
     }
 
@@ -243,6 +318,225 @@ class SettingsViewModel(
         }
     }
 
+    // --- Two-Factor Authentication ---
+
+    fun openTotpSetup() {
+        if (_uiState.value.isSubmittingTwoFactor) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingTwoFactor = true) }
+            setupTotpUseCase()
+                .onSuccess { data ->
+                    _uiState.update { it.copy(isSubmittingTwoFactor = false, pendingTotpSetup = data) }
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isSubmittingTwoFactor = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun dismissTotpSetup() {
+        if (_uiState.value.isSubmittingTwoFactor) return
+        _uiState.update { it.copy(pendingTotpSetup = null) }
+    }
+
+    fun confirmTotpSetup(code: String) {
+        if (_uiState.value.isSubmittingTwoFactor) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingTwoFactor = true) }
+            confirmTotpUseCase(code)
+                .onSuccess { recoveryCodes ->
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingTwoFactor = false,
+                            pendingTotpSetup = null,
+                            generatedRecoveryCodes = recoveryCodes.takeIf { codes -> codes.isNotEmpty() },
+                        )
+                    }
+                    getTwoFactorStatusUseCase()
+                    refreshCurrentUserUseCase()
+                    _events.emit(SettingsUiEvent.TotpEnabled)
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isSubmittingTwoFactor = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun copyTotpSecret(secret: String) {
+        platformActions.copyToClipboard(secret)
+        viewModelScope.launch {
+            _events.emit(SettingsUiEvent.TotpSecretCopied)
+        }
+    }
+
+    fun openDisableTotp() {
+        _uiState.update { it.copy(isDisableTotpOpen = true) }
+    }
+
+    fun dismissDisableTotp() {
+        if (_uiState.value.isSubmittingTwoFactor) return
+        _uiState.update { it.copy(isDisableTotpOpen = false) }
+    }
+
+    fun submitDisableTotp(currentPassword: String) {
+        if (_uiState.value.isSubmittingTwoFactor) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingTwoFactor = true) }
+            disableTotpUseCase(currentPassword)
+                .onSuccess {
+                    _uiState.update { it.copy(isSubmittingTwoFactor = false, isDisableTotpOpen = false) }
+                    getTwoFactorStatusUseCase()
+                    refreshCurrentUserUseCase()
+                    _events.emit(SettingsUiEvent.TotpDisabled)
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isSubmittingTwoFactor = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun openRegenerateRecoveryCodes() {
+        _uiState.update { it.copy(isRegenerateRecoveryOpen = true) }
+    }
+
+    fun dismissRegenerateRecoveryCodes() {
+        if (_uiState.value.isSubmittingTwoFactor) return
+        _uiState.update { it.copy(isRegenerateRecoveryOpen = false) }
+    }
+
+    fun submitRegenerateRecoveryCodes(currentPassword: String) {
+        if (_uiState.value.isSubmittingTwoFactor) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingTwoFactor = true) }
+            regenerateRecoveryCodesUseCase(currentPassword)
+                .onSuccess { codes ->
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingTwoFactor = false,
+                            isRegenerateRecoveryOpen = false,
+                            generatedRecoveryCodes = codes,
+                        )
+                    }
+                    getTwoFactorStatusUseCase()
+                    refreshCurrentUserUseCase()
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isSubmittingTwoFactor = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun dismissGeneratedRecoveryCodes() {
+        _uiState.update { it.copy(generatedRecoveryCodes = null) }
+    }
+
+    fun copyRecoveryCodes(codes: List<String>) {
+        platformActions.copyToClipboard(codes.joinToString("\n"))
+        viewModelScope.launch {
+            _events.emit(SettingsUiEvent.RecoveryCodesCopied)
+        }
+    }
+
+    fun openAddSecurityKey() {
+        _uiState.update { it.copy(isAddSecurityKeyOpen = true) }
+    }
+
+    fun dismissAddSecurityKey() {
+        if (_uiState.value.isSubmittingTwoFactor) return
+        _uiState.update { it.copy(isAddSecurityKeyOpen = false) }
+    }
+
+    fun submitAddSecurityKey(name: String) {
+        if (_uiState.value.isSubmittingTwoFactor) return
+        val trimmedName = name.trim()
+        if (trimmedName.isEmpty() || trimmedName.length > 64) {
+            viewModelScope.launch {
+                _events.emit(SettingsUiEvent.Error(UiError(ErrorMessageKey.REQUIRED_FIELDS)))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingTwoFactor = true) }
+            startWebAuthnRegistrationUseCase()
+                .onSuccess { challenge ->
+                    val options = challenge.toCreationOptions()
+                    securityKeyProvider.createCredential(options)
+                        .onSuccess { credential ->
+                            finishWebAuthnRegistrationUseCase(
+                                challengeId = challenge.challengeId,
+                                name = trimmedName,
+                                credentialId = credential.credentialId,
+                                clientDataJson = credential.clientDataJson,
+                                attestationObject = credential.attestationObject,
+                                transports = credential.transports,
+                            ).onSuccess { result ->
+                                _uiState.update {
+                                    it.copy(
+                                        isSubmittingTwoFactor = false,
+                                        isAddSecurityKeyOpen = false,
+                                        generatedRecoveryCodes = result.recoveryCodes.takeIf { codes -> codes.isNotEmpty() },
+                                    )
+                                }
+                                getTwoFactorStatusUseCase()
+                                refreshCurrentUserUseCase()
+                                _events.emit(SettingsUiEvent.SecurityKeyAdded)
+                            }.onError { err ->
+                                _uiState.update { it.copy(isSubmittingTwoFactor = false) }
+                                _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                            }
+                        }
+                        .onFailure { throwable ->
+                            _uiState.update { it.copy(isSubmittingTwoFactor = false) }
+                            _events.emit(SettingsUiEvent.Error(throwable.toSecurityKeyAppError().toSettingsUiError()))
+                        }
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isSubmittingTwoFactor = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun deleteSecurityKey(id: String) {
+        if (id in _uiState.value.deletingSecurityKeyIds) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(deletingSecurityKeyIds = it.deletingSecurityKeyIds + id) }
+            deleteSecurityKeyUseCase(id)
+                .onSuccess {
+                    _uiState.update { it.copy(deletingSecurityKeyIds = it.deletingSecurityKeyIds - id) }
+                    getTwoFactorStatusUseCase()
+                    refreshCurrentUserUseCase()
+                    _events.emit(SettingsUiEvent.SecurityKeyDeleted)
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(deletingSecurityKeyIds = it.deletingSecurityKeyIds - id) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun toggleGlobalRequireTwoFactor(enabled: Boolean) {
+        if (_uiState.value.isUpdatingSecurityPolicy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isUpdatingSecurityPolicy = true) }
+            updateSecurityPolicyUseCase(enabled)
+                .onSuccess {
+                    _uiState.update { it.copy(isUpdatingSecurityPolicy = false) }
+                    getTwoFactorStatusUseCase()
+                    refreshCurrentUserUseCase()
+                    _events.emit(SettingsUiEvent.SecurityPolicyUpdated)
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isUpdatingSecurityPolicy = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
     // --- Admin User Management ---
 
     fun openCreateUser() {
@@ -259,11 +553,12 @@ class SettingsViewModel(
         password: String,
         role: UserRole,
         permissions: List<UserRootPermission>,
+        requireTwoFactor: Boolean = false,
     ) {
         if (_uiState.value.isSubmittingUserAction) return
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmittingUserAction = true) }
-            createUserUseCase(username, password, role, permissions)
+            createUserUseCase(username, password, role, permissions, requireTwoFactor = requireTwoFactor)
                 .onSuccess {
                     _uiState.update { it.copy(isSubmittingUserAction = false, isCreateUserOpen = false) }
                     _events.emit(SettingsUiEvent.UserCreated)
@@ -289,11 +584,18 @@ class SettingsViewModel(
         role: UserRole,
         isActive: Boolean,
         permissions: List<UserRootPermission>,
+        requireTwoFactor: Boolean? = null,
     ) {
         if (_uiState.value.isSubmittingUserAction) return
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmittingUserAction = true) }
-            updateUserUseCase(userId, role = role, isActive = isActive, rootPermissions = permissions)
+            updateUserUseCase(
+                id = userId,
+                role = role,
+                isActive = isActive,
+                rootPermissions = permissions,
+                requireTwoFactor = requireTwoFactor,
+            )
                 .onSuccess {
                     _uiState.update { it.copy(isSubmittingUserAction = false, editingUser = null) }
                     _events.emit(SettingsUiEvent.UserUpdated)
@@ -322,6 +624,32 @@ class SettingsViewModel(
                 .onSuccess {
                     _uiState.update { it.copy(isSubmittingUserAction = false, resetPasswordUser = null) }
                     _events.emit(SettingsUiEvent.UserPasswordReset)
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(isSubmittingUserAction = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun requestResetUserTwoFactor(user: UserAccount) {
+        _uiState.update { it.copy(pendingResetTwoFactorUser = user) }
+    }
+
+    fun dismissResetUserTwoFactor() {
+        if (_uiState.value.isSubmittingUserAction) return
+        _uiState.update { it.copy(pendingResetTwoFactorUser = null) }
+    }
+
+    fun confirmResetUserTwoFactor() {
+        val target = _uiState.value.pendingResetTwoFactorUser ?: return
+        if (_uiState.value.isSubmittingUserAction) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingUserAction = true, pendingResetTwoFactorUser = null) }
+            resetUserTwoFactorUseCase(target.id)
+                .onSuccess {
+                    _uiState.update { it.copy(isSubmittingUserAction = false) }
+                    _events.emit(SettingsUiEvent.UserTwoFactorReset)
                 }
                 .onError { err ->
                     _uiState.update { it.copy(isSubmittingUserAction = false) }
@@ -540,4 +868,33 @@ class SettingsViewModel(
                 }
         }
     }
+}
+
+private fun WebAuthnCreationChallenge.toCreationOptions(): WebAuthnCreationOptions =
+    WebAuthnCreationOptions(
+        challenge = challenge,
+        rp = WebAuthnRelyingParty(name = rpName, id = rpId),
+        user = WebAuthnUserEntity(
+            id = userId,
+            name = userName,
+            displayName = userDisplayName,
+        ),
+        pubKeyCredParams = pubKeyCredParams.map {
+            WebAuthnPubKeyCredParam(type = it.type, alg = it.alg)
+        },
+        excludeCredentials = excludeCredentials.map {
+            WebAuthnCredentialDescriptor(type = it.type, id = it.id, transports = it.transports)
+        },
+        authenticatorSelection = WebAuthnAuthenticatorSelection(
+            residentKey = residentKey,
+            userVerification = userVerification,
+        ),
+        timeout = timeout,
+        attestation = attestation,
+    )
+
+private fun Throwable.toSecurityKeyAppError(): AppError = when ((this as? SecurityKeyException)?.code) {
+    SecurityKeyErrorCode.UNSUPPORTED -> AppError.SecurityKeyUnsupported
+    SecurityKeyErrorCode.CANCELLED -> AppError.SecurityKeyCancelled
+    SecurityKeyErrorCode.INVALID_STATE, SecurityKeyErrorCode.FAILED, null -> AppError.SecurityKeyFailed
 }

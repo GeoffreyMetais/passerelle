@@ -2,6 +2,7 @@ use crate::application::auth_use_cases::{AuthUseCases, AuthenticatedActor};
 use crate::application::file_use_cases::FileUseCases;
 use crate::application::root_use_cases::RootUseCases;
 use crate::application::share_use_cases::ShareUseCases;
+use crate::application::two_factor_use_cases::TwoFactorUseCases;
 use crate::application::user_use_cases::UserUseCases;
 use crate::domain::errors::DomainError;
 use crate::domain::ports::UploadStoragePort;
@@ -17,6 +18,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct AppState {
     pub auth: AuthUseCases,
+    pub two_factor: TwoFactorUseCases,
     pub users: UserUseCases,
     pub files: FileUseCases,
     pub shares: ShareUseCases,

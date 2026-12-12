@@ -27,7 +27,10 @@ internal data class OverlayInputCssRect(
 )
 
 internal fun authAutofillSpecFor(mode: AuthMode): AuthAutofillSpec = when (mode) {
-    AuthMode.LOGIN -> AuthAutofillSpec(
+    AuthMode.LOGIN,
+    AuthMode.TWO_FACTOR_VERIFY,
+    AuthMode.TWO_FACTOR_SETUP_REQUIRED,
+    -> AuthAutofillSpec(
         usernameContentType = combineContentTypes(ContentType.Username, ContentType.EmailAddress),
         passwordContentType = ContentType.Password,
         confirmPasswordContentType = null,

@@ -114,20 +114,41 @@ import fr.passerelle.client.core.designsystem.resources.error_account_disabled
 import fr.passerelle.client.core.designsystem.resources.error_forbidden
 import fr.passerelle.client.core.designsystem.resources.error_invalid_invite
 import fr.passerelle.client.core.designsystem.resources.error_invalid_password
+import fr.passerelle.client.core.designsystem.resources.error_invalid_two_factor_code
 import fr.passerelle.client.core.designsystem.resources.error_invalid_username
 import fr.passerelle.client.core.designsystem.resources.error_invite_already_used
 import fr.passerelle.client.core.designsystem.resources.error_invite_expired
 import fr.passerelle.client.core.designsystem.resources.error_last_admin_protected
 import fr.passerelle.client.core.designsystem.resources.error_password_mismatch
 import fr.passerelle.client.core.designsystem.resources.error_password_too_short
+import fr.passerelle.client.core.designsystem.resources.error_security_key_cancelled
+import fr.passerelle.client.core.designsystem.resources.error_security_key_failed
+import fr.passerelle.client.core.designsystem.resources.error_security_key_not_found
+import fr.passerelle.client.core.designsystem.resources.error_security_key_unsupported
 import fr.passerelle.client.core.designsystem.resources.error_setup_already_completed
+import fr.passerelle.client.core.designsystem.resources.error_two_factor_challenge_expired
+import fr.passerelle.client.core.designsystem.resources.error_two_factor_required
 import fr.passerelle.client.core.designsystem.resources.error_user_already_exists
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_key_added_snackbar
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_key_deleted_snackbar
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_policy_updated_snackbar
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_recovery_copied
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_recovery_regenerate
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_recovery_regenerate_body
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_recovery_regenerate_title
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_totp_disable
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_totp_disable_body
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_totp_disable_title
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_totp_disabled_snackbar
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_totp_enabled_snackbar
+import fr.passerelle.client.core.designsystem.resources.settings_2fa_totp_key_copied
 import fr.passerelle.client.core.designsystem.resources.settings_invite_copied
 import fr.passerelle.client.core.designsystem.resources.settings_invite_created_title
 import fr.passerelle.client.core.designsystem.resources.settings_invite_revoked
 import fr.passerelle.client.core.designsystem.resources.settings_password_changed
 import fr.passerelle.client.core.designsystem.resources.settings_session_revoked
 import fr.passerelle.client.core.designsystem.resources.settings_sessions_others_revoked
+import fr.passerelle.client.core.designsystem.resources.settings_user_2fa_reset_snackbar
 import fr.passerelle.client.core.designsystem.resources.settings_user_created
 import fr.passerelle.client.core.designsystem.resources.settings_user_deleted
 import fr.passerelle.client.core.designsystem.resources.settings_user_password_reset
@@ -137,6 +158,9 @@ import fr.passerelle.client.core.designsystem.resources.snackbar_root_deleted
 import fr.passerelle.client.core.designsystem.resources.snackbar_root_updated
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.RootFolder
+import fr.passerelle.client.core.domain.model.UserAccount
+import fr.passerelle.client.core.domain.model.UserRole
+import fr.passerelle.client.core.domain.model.UserRootPermission
 import fr.passerelle.client.feature.settings.presentation.SettingsUiEvent
 import fr.passerelle.client.feature.settings.presentation.SettingsUiState
 import fr.passerelle.client.feature.settings.presentation.SettingsViewModel
@@ -158,10 +182,18 @@ fun SettingsRoute(
     val otherSessionsRevokedMsg = stringResource(
         fr.passerelle.client.core.designsystem.resources.Res.string.settings_sessions_others_revoked,
     )
+    val totpEnabledMsg = stringResource(Res.string.settings_2fa_totp_enabled_snackbar)
+    val totpDisabledMsg = stringResource(Res.string.settings_2fa_totp_disabled_snackbar)
+    val totpSecretCopiedMsg = stringResource(Res.string.settings_2fa_totp_key_copied)
+    val recoveryCodesCopiedMsg = stringResource(Res.string.settings_2fa_recovery_copied)
+    val securityKeyAddedMsg = stringResource(Res.string.settings_2fa_key_added_snackbar)
+    val securityKeyDeletedMsg = stringResource(Res.string.settings_2fa_key_deleted_snackbar)
+    val securityPolicyUpdatedMsg = stringResource(Res.string.settings_2fa_policy_updated_snackbar)
     val userCreatedMsg = stringResource(Res.string.settings_user_created)
     val userUpdatedMsg = stringResource(Res.string.settings_user_updated)
     val userDeletedMsg = stringResource(Res.string.settings_user_deleted)
     val userPasswordResetMsg = stringResource(Res.string.settings_user_password_reset)
+    val userTwoFactorResetMsg = stringResource(Res.string.settings_user_2fa_reset_snackbar)
     val inviteRevokedMsg = stringResource(Res.string.settings_invite_revoked)
     val inviteCopiedMsg = stringResource(Res.string.settings_invite_copied)
     val inviteTitle = stringResource(Res.string.settings_invite_created_title)
@@ -193,10 +225,18 @@ fun SettingsRoute(
                 SettingsUiEvent.PasswordChanged -> passwordChangedMsg
                 SettingsUiEvent.SessionRevoked -> sessionRevokedMsg
                 SettingsUiEvent.OtherSessionsRevoked -> otherSessionsRevokedMsg
+                SettingsUiEvent.TotpEnabled -> totpEnabledMsg
+                SettingsUiEvent.TotpDisabled -> totpDisabledMsg
+                SettingsUiEvent.TotpSecretCopied -> totpSecretCopiedMsg
+                SettingsUiEvent.RecoveryCodesCopied -> recoveryCodesCopiedMsg
+                SettingsUiEvent.SecurityKeyAdded -> securityKeyAddedMsg
+                SettingsUiEvent.SecurityKeyDeleted -> securityKeyDeletedMsg
+                SettingsUiEvent.SecurityPolicyUpdated -> securityPolicyUpdatedMsg
                 SettingsUiEvent.UserCreated -> userCreatedMsg
                 SettingsUiEvent.UserUpdated -> userUpdatedMsg
                 SettingsUiEvent.UserDeleted -> userDeletedMsg
                 SettingsUiEvent.UserPasswordReset -> userPasswordResetMsg
+                SettingsUiEvent.UserTwoFactorReset -> userTwoFactorResetMsg
                 SettingsUiEvent.InviteRevoked -> inviteRevokedMsg
                 SettingsUiEvent.InviteCopied -> inviteCopiedMsg
                 is SettingsUiEvent.Error -> event.error.getResolvedMessage()
@@ -212,6 +252,23 @@ fun SettingsRoute(
         onOpenChangePassword = viewModel::openChangePassword,
         onDismissChangePassword = viewModel::dismissChangePassword,
         onSubmitChangePassword = viewModel::submitChangePassword,
+        onOpenTotpSetup = viewModel::openTotpSetup,
+        onDismissTotpSetup = viewModel::dismissTotpSetup,
+        onConfirmTotpSetup = viewModel::confirmTotpSetup,
+        onCopyTotpSecret = viewModel::copyTotpSecret,
+        onOpenDisableTotp = viewModel::openDisableTotp,
+        onDismissDisableTotp = viewModel::dismissDisableTotp,
+        onSubmitDisableTotp = viewModel::submitDisableTotp,
+        onOpenRegenerateRecoveryCodes = viewModel::openRegenerateRecoveryCodes,
+        onDismissRegenerateRecoveryCodes = viewModel::dismissRegenerateRecoveryCodes,
+        onSubmitRegenerateRecoveryCodes = viewModel::submitRegenerateRecoveryCodes,
+        onDismissGeneratedRecoveryCodes = viewModel::dismissGeneratedRecoveryCodes,
+        onCopyRecoveryCodes = viewModel::copyRecoveryCodes,
+        onOpenAddSecurityKey = viewModel::openAddSecurityKey,
+        onDismissAddSecurityKey = viewModel::dismissAddSecurityKey,
+        onSubmitAddSecurityKey = viewModel::submitAddSecurityKey,
+        onDeleteSecurityKey = viewModel::deleteSecurityKey,
+        onToggleGlobalRequireTwoFactor = viewModel::toggleGlobalRequireTwoFactor,
         onRevokeSession = viewModel::revokeSession,
         onRevokeOtherSessions = viewModel::revokeOtherSessions,
         onOpenCreateUser = viewModel::openCreateUser,
@@ -223,6 +280,9 @@ fun SettingsRoute(
         onOpenResetPassword = viewModel::openResetPassword,
         onDismissResetPassword = viewModel::dismissResetPassword,
         onSubmitResetPassword = viewModel::submitResetPassword,
+        onRequestResetUserTwoFactor = viewModel::requestResetUserTwoFactor,
+        onDismissResetUserTwoFactor = viewModel::dismissResetUserTwoFactor,
+        onConfirmResetUserTwoFactor = viewModel::confirmResetUserTwoFactor,
         onRequestDeleteUser = viewModel::requestDeleteUser,
         onDismissDeleteUser = viewModel::dismissDeleteUser,
         onConfirmDeleteUser = viewModel::confirmDeleteUser,
@@ -257,23 +317,43 @@ fun SettingsScreenContent(
     onOpenChangePassword: () -> Unit,
     onDismissChangePassword: () -> Unit,
     onSubmitChangePassword: (String, String, String) -> Unit,
+    onOpenTotpSetup: () -> Unit,
+    onDismissTotpSetup: () -> Unit,
+    onConfirmTotpSetup: (String) -> Unit,
+    onCopyTotpSecret: (String) -> Unit,
+    onOpenDisableTotp: () -> Unit,
+    onDismissDisableTotp: () -> Unit,
+    onSubmitDisableTotp: (String) -> Unit,
+    onOpenRegenerateRecoveryCodes: () -> Unit,
+    onDismissRegenerateRecoveryCodes: () -> Unit,
+    onSubmitRegenerateRecoveryCodes: (String) -> Unit,
+    onDismissGeneratedRecoveryCodes: () -> Unit,
+    onCopyRecoveryCodes: (List<String>) -> Unit,
+    onOpenAddSecurityKey: () -> Unit,
+    onDismissAddSecurityKey: () -> Unit,
+    onSubmitAddSecurityKey: (String) -> Unit,
+    onDeleteSecurityKey: (String) -> Unit,
+    onToggleGlobalRequireTwoFactor: (Boolean) -> Unit,
     onRevokeSession: (String) -> Unit,
     onRevokeOtherSessions: () -> Unit,
     onOpenCreateUser: () -> Unit,
     onDismissCreateUser: () -> Unit,
-    onSubmitCreateUser: (String, String, fr.passerelle.client.core.domain.model.UserRole, List<fr.passerelle.client.core.domain.model.UserRootPermission>) -> Unit,
-    onEditUser: (fr.passerelle.client.core.domain.model.UserAccount) -> Unit,
+    onSubmitCreateUser: (String, String, UserRole, List<UserRootPermission>, Boolean) -> Unit,
+    onEditUser: (UserAccount) -> Unit,
     onDismissEditUser: () -> Unit,
-    onSubmitEditUser: (String, fr.passerelle.client.core.domain.model.UserRole, Boolean, List<fr.passerelle.client.core.domain.model.UserRootPermission>) -> Unit,
-    onOpenResetPassword: (fr.passerelle.client.core.domain.model.UserAccount) -> Unit,
+    onSubmitEditUser: (String, UserRole, Boolean, List<UserRootPermission>, Boolean) -> Unit,
+    onOpenResetPassword: (UserAccount) -> Unit,
     onDismissResetPassword: () -> Unit,
     onSubmitResetPassword: (String, String) -> Unit,
-    onRequestDeleteUser: (fr.passerelle.client.core.domain.model.UserAccount) -> Unit,
+    onRequestResetUserTwoFactor: (UserAccount) -> Unit,
+    onDismissResetUserTwoFactor: () -> Unit,
+    onConfirmResetUserTwoFactor: () -> Unit,
+    onRequestDeleteUser: (UserAccount) -> Unit,
     onDismissDeleteUser: () -> Unit,
     onConfirmDeleteUser: () -> Unit,
     onOpenCreateInvite: () -> Unit,
     onDismissCreateInvite: () -> Unit,
-    onSubmitCreateInvite: (fr.passerelle.client.core.domain.model.UserRole, List<fr.passerelle.client.core.domain.model.UserRootPermission>, Long) -> Unit,
+    onSubmitCreateInvite: (UserRole, List<UserRootPermission>, Long) -> Unit,
     onDismissCreatedInvite: () -> Unit,
     buildInviteUrl: (String) -> String,
     onCopyInviteLink: (String) -> Unit,
@@ -479,6 +559,19 @@ fun SettingsScreenContent(
                     onOpenChangePassword = onOpenChangePassword,
                 )
 
+                SettingsTwoFactorCard(
+                    status = uiState.twoFactorStatus,
+                    isLoading = uiState.isLoadingTwoFactor,
+                    isSubmitting = uiState.isSubmittingTwoFactor,
+                    isSecurityKeySupported = uiState.isSecurityKeySupported,
+                    deletingSecurityKeyIds = uiState.deletingSecurityKeyIds,
+                    onOpenTotpSetup = onOpenTotpSetup,
+                    onOpenDisableTotp = onOpenDisableTotp,
+                    onOpenRegenerateRecoveryCodes = onOpenRegenerateRecoveryCodes,
+                    onOpenAddSecurityKey = onOpenAddSecurityKey,
+                    onDeleteSecurityKey = onDeleteSecurityKey,
+                )
+
                 SettingsSessionsCard(
                     sessions = uiState.sessions,
                     isLoading = uiState.isLoadingSessions,
@@ -489,18 +582,22 @@ fun SettingsScreenContent(
                 )
 
                 if (uiState.isAdmin) {
-                SettingsUsersCard(
-                    currentUserId = uiState.currentUser?.id,
-                    users = uiState.users,
-                    invites = uiState.invites,
-                    isLoading = uiState.isLoadingUsers,
-                    onOpenCreateUser = onOpenCreateUser,
-                    onOpenCreateInvite = onOpenCreateInvite,
-                    onEditUser = onEditUser,
-                    onResetPassword = onOpenResetPassword,
-                    onDeleteUser = onRequestDeleteUser,
-                    onRevokeInvite = onRevokeInvite,
-                )
+                    SettingsUsersCard(
+                        currentUserId = uiState.currentUser?.id,
+                        users = uiState.users,
+                        invites = uiState.invites,
+                        isLoading = uiState.isLoadingUsers,
+                        securityPolicy = uiState.securityPolicy,
+                        isUpdatingSecurityPolicy = uiState.isUpdatingSecurityPolicy,
+                        onToggleGlobalRequireTwoFactor = onToggleGlobalRequireTwoFactor,
+                        onOpenCreateUser = onOpenCreateUser,
+                        onOpenCreateInvite = onOpenCreateInvite,
+                        onEditUser = onEditUser,
+                        onResetPassword = onOpenResetPassword,
+                        onResetTwoFactor = onRequestResetUserTwoFactor,
+                        onDeleteUser = onRequestDeleteUser,
+                        onRevokeInvite = onRevokeInvite,
+                    )
                 }
 
                 PasserelleSurfaceCard(modifier = Modifier.fillMaxWidth()) {
@@ -560,6 +657,56 @@ fun SettingsScreenContent(
         )
     }
 
+    uiState.pendingTotpSetup?.let { setupData ->
+        TotpSetupDialog(
+            setupData = setupData,
+            isSubmitting = uiState.isSubmittingTwoFactor,
+            onCopySecret = onCopyTotpSecret,
+            onDismiss = onDismissTotpSetup,
+            onConfirm = onConfirmTotpSetup,
+        )
+    }
+
+    if (uiState.isDisableTotpOpen) {
+        PasswordConfirmDialog(
+            title = stringResource(Res.string.settings_2fa_totp_disable_title),
+            body = stringResource(Res.string.settings_2fa_totp_disable_body),
+            confirmLabel = stringResource(Res.string.settings_2fa_totp_disable),
+            isDestructive = true,
+            isSubmitting = uiState.isSubmittingTwoFactor,
+            onDismiss = onDismissDisableTotp,
+            onConfirm = onSubmitDisableTotp,
+        )
+    }
+
+    if (uiState.isRegenerateRecoveryOpen) {
+        PasswordConfirmDialog(
+            title = stringResource(Res.string.settings_2fa_recovery_regenerate_title),
+            body = stringResource(Res.string.settings_2fa_recovery_regenerate_body),
+            confirmLabel = stringResource(Res.string.settings_2fa_recovery_regenerate),
+            isDestructive = false,
+            isSubmitting = uiState.isSubmittingTwoFactor,
+            onDismiss = onDismissRegenerateRecoveryCodes,
+            onConfirm = onSubmitRegenerateRecoveryCodes,
+        )
+    }
+
+    uiState.generatedRecoveryCodes?.let { codes ->
+        RecoveryCodesDialog(
+            codes = codes,
+            onCopyAll = onCopyRecoveryCodes,
+            onDismiss = onDismissGeneratedRecoveryCodes,
+        )
+    }
+
+    if (uiState.isAddSecurityKeyOpen) {
+        AddSecurityKeyDialog(
+            isSubmitting = uiState.isSubmittingTwoFactor,
+            onDismiss = onDismissAddSecurityKey,
+            onSubmit = onSubmitAddSecurityKey,
+        )
+    }
+
     if (uiState.isCreateUserOpen) {
         CreateUserDialog(
             allRoots = uiState.rootFolders,
@@ -575,8 +722,8 @@ fun SettingsScreenContent(
             allRoots = uiState.rootFolders,
             isSubmitting = uiState.isSubmittingUserAction,
             onDismiss = onDismissEditUser,
-            onSubmit = { role, isActive, perms ->
-                onSubmitEditUser(user.id, role, isActive, perms)
+            onSubmit = { role, isActive, perms, requireTwoFactor ->
+                onSubmitEditUser(user.id, role, isActive, perms, requireTwoFactor)
             },
         )
     }
@@ -587,6 +734,14 @@ fun SettingsScreenContent(
             isSubmitting = uiState.isSubmittingUserAction,
             onDismiss = onDismissResetPassword,
             onSubmit = { newPassword -> onSubmitResetPassword(user.id, newPassword) },
+        )
+    }
+
+    uiState.pendingResetTwoFactorUser?.let { user ->
+        ResetUserTwoFactorConfirmDialog(
+            user = user,
+            onDismiss = onDismissResetUserTwoFactor,
+            onConfirm = onConfirmResetUserTwoFactor,
         )
     }
 
@@ -867,6 +1022,13 @@ private suspend fun UiError.getResolvedMessage(): String = when (key) {
     ErrorMessageKey.PASSWORD_TOO_SHORT -> getString(Res.string.error_password_too_short)
     ErrorMessageKey.PASSWORD_MISMATCH -> getString(Res.string.error_password_mismatch)
     ErrorMessageKey.INVALID_USERNAME -> getString(Res.string.error_invalid_username)
+    ErrorMessageKey.INVALID_TWO_FACTOR_CODE -> getString(Res.string.error_invalid_two_factor_code)
+    ErrorMessageKey.TWO_FACTOR_REQUIRED -> getString(Res.string.error_two_factor_required)
+    ErrorMessageKey.TWO_FACTOR_CHALLENGE_EXPIRED -> getString(Res.string.error_two_factor_challenge_expired)
+    ErrorMessageKey.SECURITY_KEY_NOT_FOUND -> getString(Res.string.error_security_key_not_found)
+    ErrorMessageKey.SECURITY_KEY_CANCELLED -> getString(Res.string.error_security_key_cancelled)
+    ErrorMessageKey.SECURITY_KEY_UNSUPPORTED -> getString(Res.string.error_security_key_unsupported)
+    ErrorMessageKey.SECURITY_KEY_FAILED -> getString(Res.string.error_security_key_failed)
     ErrorMessageKey.RATE_LIMITED -> getString(Res.string.error_rate_limited)
     ErrorMessageKey.NETWORK_ERROR -> getString(Res.string.error_network)
     ErrorMessageKey.TIMEOUT_ERROR -> getString(Res.string.error_timeout)

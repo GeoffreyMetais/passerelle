@@ -56,6 +56,122 @@ internal fun fr.passerelle.client.core.domain.model.UserRootPermission.toDto():
         canWrite = canWrite,
     )
 
+internal fun fr.passerelle.client.core.data.remote.dto.LoginResponseDto.toDomain():
+    fr.passerelle.client.core.domain.model.LoginResult = when (status) {
+    "twoFactorRequired" -> fr.passerelle.client.core.domain.model.LoginResult.TwoFactorRequired(
+        challengeToken = requireNotNull(challengeToken) { "Missing challengeToken" },
+        availableMethods = availableMethods.mapNotNull {
+            fr.passerelle.client.core.domain.model.TwoFactorMethod.fromApiValue(it)
+        },
+    )
+    "twoFactorSetupRequired" -> fr.passerelle.client.core.domain.model.LoginResult.TwoFactorSetupRequired(
+        challengeToken = requireNotNull(challengeToken) { "Missing challengeToken" },
+    )
+    else -> fr.passerelle.client.core.domain.model.LoginResult.Authenticated(
+        session = AuthSession(
+            accessToken = requireNotNull(accessToken) { "Missing accessToken" },
+            refreshToken = requireNotNull(refreshToken) { "Missing refreshToken" },
+            expiresInSeconds = expiresInSeconds ?: 900L,
+            publicBaseUrl = publicBaseUrl.orEmpty(),
+            user = user?.toDomain(),
+        ),
+    )
+}
+
+internal fun fr.passerelle.client.core.data.remote.dto.SecurityKeyDto.toDomain():
+    fr.passerelle.client.core.domain.model.SecurityKeyInfo =
+    fr.passerelle.client.core.domain.model.SecurityKeyInfo(
+        id = id,
+        name = name,
+        createdAt = Instant.parse(createdAt),
+        lastUsedAt = lastUsedAt?.let(Instant::parse),
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.TwoFactorStatusDto.toDomain():
+    fr.passerelle.client.core.domain.model.TwoFactorStatus =
+    fr.passerelle.client.core.domain.model.TwoFactorStatus(
+        twoFactorEnabled = twoFactorEnabled,
+        totpEnabled = totpEnabled,
+        recoveryCodesRemaining = recoveryCodesRemaining,
+        requireTwoFactor = requireTwoFactor,
+        globalRequireTwoFactor = globalRequireTwoFactor,
+        securityKeys = securityKeys.map { it.toDomain() },
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.TotpSetupDto.toDomain():
+    fr.passerelle.client.core.domain.model.TotpSetupData =
+    fr.passerelle.client.core.domain.model.TotpSetupData(
+        secret = secret,
+        otpauthUri = otpauthUri,
+        qrSvg = qrSvg,
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.OnboardingCompleteDto.toDomain():
+    fr.passerelle.client.core.domain.model.OnboardingTwoFactorResult =
+    fr.passerelle.client.core.domain.model.OnboardingTwoFactorResult(
+        session = auth.toDomain(),
+        recoveryCodes = recoveryCodes,
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.RegisterSecurityKeyResultDto.toDomain():
+    fr.passerelle.client.core.domain.model.RegisterSecurityKeyResult =
+    fr.passerelle.client.core.domain.model.RegisterSecurityKeyResult(
+        securityKey = securityKey.toDomain(),
+        recoveryCodes = recoveryCodes,
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.SecurityPolicyDto.toDomain():
+    fr.passerelle.client.core.domain.model.SecurityPolicy =
+    fr.passerelle.client.core.domain.model.SecurityPolicy(
+        requireTwoFactorGlobal = requireTwoFactorGlobal,
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.WebAuthnRegisterStartDto.toDomain():
+    fr.passerelle.client.core.domain.model.WebAuthnCreationChallenge =
+    fr.passerelle.client.core.domain.model.WebAuthnCreationChallenge(
+        challengeId = challengeId,
+        challenge = options.challenge,
+        rpName = options.rp.name,
+        rpId = options.rp.id,
+        userId = options.user.id,
+        userName = options.user.name,
+        userDisplayName = options.user.displayName,
+        pubKeyCredParams = options.pubKeyCredParams.map {
+            fr.passerelle.client.core.domain.model.WebAuthnPubKeyCredParamModel(
+                type = it.type,
+                alg = it.alg,
+            )
+        },
+        excludeCredentials = options.excludeCredentials.map {
+            fr.passerelle.client.core.domain.model.WebAuthnCredentialDescriptorModel(
+                type = it.type,
+                id = it.id,
+                transports = it.transports,
+            )
+        },
+        residentKey = options.authenticatorSelection.residentKey,
+        userVerification = options.authenticatorSelection.userVerification,
+        timeout = options.timeout,
+        attestation = options.attestation,
+    )
+
+internal fun fr.passerelle.client.core.data.remote.dto.WebAuthnAuthenticateStartDto.toDomain():
+    fr.passerelle.client.core.domain.model.WebAuthnAssertionChallenge =
+    fr.passerelle.client.core.domain.model.WebAuthnAssertionChallenge(
+        challengeId = challengeId,
+        challenge = options.challenge,
+        rpId = options.rpId,
+        allowCredentials = options.allowCredentials.map {
+            fr.passerelle.client.core.domain.model.WebAuthnCredentialDescriptorModel(
+                type = it.type,
+                id = it.id,
+                transports = it.transports,
+            )
+        },
+        timeout = options.timeout,
+        userVerification = options.userVerification,
+    )
+
 internal fun fr.passerelle.client.core.data.remote.dto.CurrentUserDto.toDomain():
     fr.passerelle.client.core.domain.model.CurrentUser =
     fr.passerelle.client.core.domain.model.CurrentUser(
@@ -64,6 +180,12 @@ internal fun fr.passerelle.client.core.data.remote.dto.CurrentUserDto.toDomain()
         role = fr.passerelle.client.core.domain.model.UserRole.fromApiValue(role),
         rootPermissions = rootPermissions.map { it.toDomain() },
         createdAt = Instant.parse(createdAt),
+        twoFactorEnabled = twoFactorEnabled,
+        totpEnabled = totpEnabled,
+        securityKeyCount = securityKeyCount,
+        recoveryCodesRemaining = recoveryCodesRemaining,
+        requireTwoFactor = requireTwoFactor,
+        twoFactorEnforced = twoFactorEnforced,
     )
 
 internal fun fr.passerelle.client.core.data.remote.dto.SessionDto.toDomain():
@@ -93,6 +215,8 @@ internal fun fr.passerelle.client.core.data.remote.dto.UserAccountDto.toDomain()
         isActive = isActive,
         rootPermissions = rootPermissions.map { it.toDomain() },
         createdAt = Instant.parse(createdAt),
+        twoFactorEnabled = twoFactorEnabled,
+        requireTwoFactor = requireTwoFactor,
     )
 
 internal fun fr.passerelle.client.core.data.remote.dto.InviteDto.toDomain():

@@ -16,6 +16,7 @@ struct UserRow {
     password_hash: String,
     role: String,
     is_active: i64,
+    require_2fa: i64,
     created_at: String,
     updated_at: String,
 }
@@ -38,6 +39,7 @@ impl UserRow {
             password_hash: self.password_hash,
             role,
             is_active: self.is_active != 0,
+            require_2fa: self.require_2fa != 0,
             root_permissions,
             created_at: parse_dt(&self.created_at)?,
             updated_at: parse_dt(&self.updated_at)?,
@@ -105,7 +107,7 @@ impl UserRepository for SqliteUserRepository {
         let id_str = id.to_string();
         let row = sqlx::query_as::<_, UserRow>(
             r#"
-            SELECT id, username, password_hash, role, is_active, created_at, updated_at
+            SELECT id, username, password_hash, role, is_active, require_2fa, created_at, updated_at
             FROM users
             WHERE id = ?
             "#,
@@ -127,7 +129,7 @@ impl UserRepository for SqliteUserRepository {
     async fn find_by_username(&self, username: &str) -> Result<Option<User>, DomainError> {
         let row = sqlx::query_as::<_, UserRow>(
             r#"
-            SELECT id, username, password_hash, role, is_active, created_at, updated_at
+            SELECT id, username, password_hash, role, is_active, require_2fa, created_at, updated_at
             FROM users
             WHERE username = ?
             "#,
@@ -149,7 +151,7 @@ impl UserRepository for SqliteUserRepository {
     async fn list_all(&self) -> Result<Vec<User>, DomainError> {
         let rows = sqlx::query_as::<_, UserRow>(
             r#"
-            SELECT id, username, password_hash, role, is_active, created_at, updated_at
+            SELECT id, username, password_hash, role, is_active, require_2fa, created_at, updated_at
             FROM users
             ORDER BY created_at ASC
             "#,
@@ -197,8 +199,8 @@ impl UserRepository for SqliteUserRepository {
 
         let res = sqlx::query(
             r#"
-            INSERT INTO users (id, username, password_hash, role, is_active, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO users (id, username, password_hash, role, is_active, require_2fa, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(user.id.to_string())
@@ -206,6 +208,7 @@ impl UserRepository for SqliteUserRepository {
         .bind(&user.password_hash)
         .bind(user.role.as_str())
         .bind(i64::from(user.is_active))
+        .bind(i64::from(user.require_2fa))
         .bind(fmt_dt(user.created_at))
         .bind(fmt_dt(user.updated_at))
         .execute(&mut *tx)
@@ -262,8 +265,8 @@ impl UserRepository for SqliteUserRepository {
 
         let res = sqlx::query(
             r#"
-            INSERT INTO users (id, username, password_hash, role, is_active, created_at, updated_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO users (id, username, password_hash, role, is_active, require_2fa, created_at, updated_at)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(user.id.to_string())
@@ -271,6 +274,7 @@ impl UserRepository for SqliteUserRepository {
         .bind(&user.password_hash)
         .bind(user.role.as_str())
         .bind(i64::from(user.is_active))
+        .bind(i64::from(user.require_2fa))
         .bind(fmt_dt(user.created_at))
         .bind(fmt_dt(user.updated_at))
         .execute(&mut *tx)
@@ -304,6 +308,7 @@ impl UserRepository for SqliteUserRepository {
         let existing = self.find_by_id(id).await?.ok_or(DomainError::NotFound)?;
         let new_role = patch.role.unwrap_or(existing.role);
         let new_is_active = patch.is_active.unwrap_or(existing.is_active);
+        let new_require_2fa = patch.require_2fa.unwrap_or(existing.require_2fa);
         let id_str = id.to_string();
 
         let mut tx = self
@@ -315,12 +320,13 @@ impl UserRepository for SqliteUserRepository {
         sqlx::query(
             r#"
             UPDATE users
-            SET role = ?, is_active = ?, updated_at = ?
+            SET role = ?, is_active = ?, require_2fa = ?, updated_at = ?
             WHERE id = ?
             "#,
         )
         .bind(new_role.as_str())
         .bind(i64::from(new_is_active))
+        .bind(i64::from(new_require_2fa))
         .bind(fmt_dt(now))
         .bind(&id_str)
         .execute(&mut *tx)

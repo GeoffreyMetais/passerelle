@@ -44,6 +44,12 @@ internal data class CurrentUserDto(
     val username: String,
     val role: String,
     val rootPermissions: List<UserRootPermissionDto> = emptyList(),
+    val twoFactorEnabled: Boolean = false,
+    val totpEnabled: Boolean = false,
+    val securityKeyCount: Int = 0,
+    val recoveryCodesRemaining: Int = 0,
+    val requireTwoFactor: Boolean = false,
+    val twoFactorEnforced: Boolean = false,
     val createdAt: String,
 )
 
@@ -80,6 +86,8 @@ internal data class UserAccountDto(
     val username: String,
     val role: String,
     val isActive: Boolean,
+    val twoFactorEnabled: Boolean = false,
+    val requireTwoFactor: Boolean = false,
     val rootPermissions: List<UserRootPermissionDto> = emptyList(),
     val createdAt: String,
 )
@@ -94,6 +102,7 @@ internal data class CreateUserRequestDto(
     val username: String,
     val password: String,
     val role: String,
+    val requireTwoFactor: Boolean = false,
     val rootPermissions: List<UserRootPermissionDto> = emptyList(),
 )
 
@@ -101,6 +110,7 @@ internal data class CreateUserRequestDto(
 internal data class UpdateUserRequestDto(
     val role: String? = null,
     val isActive: Boolean? = null,
+    val requireTwoFactor: Boolean? = null,
     val rootPermissions: List<UserRootPermissionDto>? = null,
 )
 

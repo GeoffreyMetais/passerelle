@@ -8,15 +8,31 @@ import fr.passerelle.client.core.domain.model.CreateShareParams
 import fr.passerelle.client.core.domain.model.DirectoryContent
 import fr.passerelle.client.core.domain.model.FileItem
 import fr.passerelle.client.core.domain.model.EncryptionMode
+import fr.passerelle.client.core.domain.model.LoginResult
+import fr.passerelle.client.core.domain.model.OnboardingTwoFactorResult
+import fr.passerelle.client.core.domain.model.RegisterSecurityKeyResult
+import fr.passerelle.client.core.domain.model.SecurityKeyInfo
+import fr.passerelle.client.core.domain.model.SecurityPolicy
 import fr.passerelle.client.core.domain.model.Share
 import fr.passerelle.client.core.domain.model.ShareKind
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.SortDirection
 import fr.passerelle.client.core.domain.model.SortOption
+import fr.passerelle.client.core.domain.model.TotpSetupData
+import fr.passerelle.client.core.domain.model.TwoFactorMethod
+import fr.passerelle.client.core.domain.model.TwoFactorStatus
 import fr.passerelle.client.core.domain.model.UpdateShareParams
+import fr.passerelle.client.core.domain.model.UserAccount
+import fr.passerelle.client.core.domain.model.UserInvite
+import fr.passerelle.client.core.domain.model.UserRole
+import fr.passerelle.client.core.domain.model.UserRootPermission
+import fr.passerelle.client.core.domain.model.WebAuthnAssertionChallenge
+import fr.passerelle.client.core.domain.model.WebAuthnCreationChallenge
 import fr.passerelle.client.core.domain.repository.AuthRepository
 import fr.passerelle.client.core.domain.repository.FileRepository
 import fr.passerelle.client.core.domain.repository.ShareRepository
+import fr.passerelle.client.core.domain.repository.TwoFactorRepository
+import fr.passerelle.client.core.domain.repository.UserManagementRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -24,13 +40,15 @@ import kotlinx.datetime.Instant
 
 class FakeAuthRepository : AuthRepository {
     private val authState = MutableStateFlow(false)
-    var nextLoginResult: Resource<AuthSession> = Resource.Success(
-        AuthSession(
-            accessToken = "access-token",
-            refreshToken = "refresh-token",
-            expiresInSeconds = 900L,
-            publicBaseUrl = "https://s.domaine.fr",
-        )
+    private val defaultSession = AuthSession(
+        accessToken = "access-token",
+        refreshToken = "refresh-token",
+        expiresInSeconds = 900L,
+        publicBaseUrl = "https://s.domaine.fr",
+    )
+    var nextSetupResult: Resource<AuthSession> = Resource.Success(defaultSession)
+    var nextLoginResult: Resource<LoginResult> = Resource.Success(
+        LoginResult.Authenticated(defaultSession)
     )
     var nextLogoutResult: Resource<Unit> = Resource.Success(Unit)
     var lastLoginCall: LoginCall? = null
@@ -54,9 +72,11 @@ class FakeAuthRepository : AuthRepository {
         username: String,
         password: String,
         deviceName: String,
-    ): Resource<AuthSession> {
+    ): Resource<LoginResult> {
         lastLoginCall = LoginCall(serverUrl, username, password, deviceName)
-        if (nextLoginResult is Resource.Success) {
+        if (nextLoginResult is Resource.Success &&
+            (nextLoginResult as Resource.Success<LoginResult>).data is LoginResult.Authenticated
+        ) {
             authState.value = true
         }
         return nextLoginResult
@@ -75,10 +95,10 @@ class FakeAuthRepository : AuthRepository {
         deviceName: String,
     ): Resource<AuthSession> {
         lastLoginCall = LoginCall(serverUrl, username, password, deviceName)
-        if (nextLoginResult is Resource.Success) {
+        if (nextSetupResult is Resource.Success) {
             authState.value = true
         }
-        return nextLoginResult
+        return nextSetupResult
     }
 
     override suspend fun acceptInvite(
@@ -87,9 +107,11 @@ class FakeAuthRepository : AuthRepository {
         username: String,
         password: String,
         deviceName: String,
-    ): Resource<AuthSession> {
+    ): Resource<LoginResult> {
         lastLoginCall = LoginCall(serverUrl, username, password, deviceName)
-        if (nextLoginResult is Resource.Success) {
+        if (nextLoginResult is Resource.Success &&
+            (nextLoginResult as Resource.Success<LoginResult>).data is LoginResult.Authenticated
+        ) {
             authState.value = true
         }
         return nextLoginResult
@@ -510,4 +532,289 @@ class FakeRootFolderRepository(
         return if (removed) Resource.Success(Unit) else Resource.Error(AppError.NotFound)
     }
 }
+
+class FakeUserManagementRepository : UserManagementRepository {
+    private val users = mutableListOf<UserAccount>()
+    private val usersFlow = MutableStateFlow<List<UserAccount>>(emptyList())
+    private val invitesFlow = MutableStateFlow<List<UserInvite>>(emptyList())
+    private var nextId = 1
+
+    var lastCreateRequireTwoFactor: Boolean? = null
+    var lastResetTwoFactorUserId: String? = null
+
+    override fun observeUsers(): StateFlow<List<UserAccount>> = usersFlow
+    override fun observeInvites(): StateFlow<List<UserInvite>> = invitesFlow
+
+    override suspend fun getUsers(): Resource<List<UserAccount>> =
+        Resource.Success(users.toList())
+
+    override suspend fun createUser(
+        username: String,
+        password: String,
+        role: UserRole,
+        rootPermissions: List<UserRootPermission>,
+        requireTwoFactor: Boolean,
+    ): Resource<UserAccount> {
+        lastCreateRequireTwoFactor = requireTwoFactor
+        val created = UserAccount(
+            id = "user-${nextId++}",
+            username = username,
+            role = role,
+            isActive = true,
+            rootPermissions = rootPermissions,
+            createdAt = Instant.parse("2026-12-01T00:00:00Z"),
+            twoFactorEnabled = false,
+            requireTwoFactor = requireTwoFactor,
+        )
+        users.add(created)
+        usersFlow.value = users.toList()
+        return Resource.Success(created)
+    }
+
+    override suspend fun updateUser(
+        id: String,
+        role: UserRole?,
+        isActive: Boolean?,
+        rootPermissions: List<UserRootPermission>?,
+        requireTwoFactor: Boolean?,
+    ): Resource<UserAccount> {
+        val index = users.indexOfFirst { it.id == id }
+        if (index == -1) return Resource.Error(AppError.NotFound)
+        val existing = users[index]
+        val updated = existing.copy(
+            role = role ?: existing.role,
+            isActive = isActive ?: existing.isActive,
+            rootPermissions = rootPermissions ?: existing.rootPermissions,
+            requireTwoFactor = requireTwoFactor ?: existing.requireTwoFactor,
+        )
+        users[index] = updated
+        usersFlow.value = users.toList()
+        return Resource.Success(updated)
+    }
+
+    override suspend fun resetUserPassword(id: String, newPassword: String): Resource<Unit> =
+        Resource.Success(Unit)
+
+    override suspend fun resetUserTwoFactor(id: String): Resource<Unit> {
+        lastResetTwoFactorUserId = id
+        val index = users.indexOfFirst { it.id == id }
+        if (index == -1) return Resource.Error(AppError.NotFound)
+        users[index] = users[index].copy(twoFactorEnabled = false)
+        usersFlow.value = users.toList()
+        return Resource.Success(Unit)
+    }
+
+    override suspend fun deleteUser(id: String): Resource<Unit> {
+        val removed = users.removeAll { it.id == id }
+        usersFlow.value = users.toList()
+        return if (removed) Resource.Success(Unit) else Resource.Error(AppError.NotFound)
+    }
+
+    override suspend fun getInvites(): Resource<List<UserInvite>> =
+        Resource.Success(invitesFlow.value)
+
+    override suspend fun createInvite(
+        role: UserRole,
+        rootPermissions: List<UserRootPermission>,
+        expiresInSeconds: Long?,
+    ): Resource<fr.passerelle.client.core.domain.model.CreatedInvite> =
+        Resource.Error(AppError.UnexpectedError("Not used in tests"))
+
+    override suspend fun deleteInvite(id: String): Resource<Unit> = Resource.Success(Unit)
+}
+
+class FakeTwoFactorRepository : TwoFactorRepository {
+    private val statusFlow = MutableStateFlow<TwoFactorStatus?>(null)
+    private val policyFlow = MutableStateFlow<SecurityPolicy?>(null)
+
+    private val defaultSession = AuthSession(
+        accessToken = "2fa-access",
+        refreshToken = "2fa-refresh",
+        expiresInSeconds = 900L,
+        publicBaseUrl = "https://s.domaine.fr",
+    )
+
+    data class VerifyLoginCall(
+        val serverUrl: String,
+        val challengeToken: String,
+        val method: TwoFactorMethod,
+        val code: String,
+    )
+
+    data class OnboardingConfirmTotpCall(
+        val serverUrl: String,
+        val challengeToken: String,
+        val code: String,
+    )
+
+    var lastVerifyLoginCall: VerifyLoginCall? = null
+    var lastConfirmTotpCode: String? = null
+    var lastOnboardingConfirmTotpCall: OnboardingConfirmTotpCall? = null
+    var lastFinishRegistrationName: String? = null
+    var lastOnboardingFinishWebAuthnName: String? = null
+    var lastDisableTotpPassword: String? = null
+    var lastRegenerateCodesPassword: String? = null
+    var lastCompletedOnboardingSession: AuthSession? = null
+    var lastDeletedKeyId: String? = null
+
+    override fun observeTwoFactorStatus(): StateFlow<TwoFactorStatus?> = statusFlow
+    override fun observeSecurityPolicy(): StateFlow<SecurityPolicy?> = policyFlow
+
+    override suspend fun verifyLoginCode(
+        serverUrl: String,
+        challengeToken: String,
+        method: TwoFactorMethod,
+        code: String,
+    ): Resource<AuthSession> {
+        lastVerifyLoginCall = VerifyLoginCall(serverUrl, challengeToken, method, code)
+        return Resource.Success(defaultSession)
+    }
+
+    override suspend fun startLoginWebAuthn(
+        serverUrl: String,
+        challengeToken: String,
+    ): Resource<WebAuthnAssertionChallenge> = Resource.Success(
+        WebAuthnAssertionChallenge(
+            challengeId = "cid-login",
+            challenge = "chg",
+            rpId = "s.domaine.fr",
+            allowCredentials = emptyList(),
+            timeout = 60000L,
+            userVerification = "preferred",
+        )
+    )
+
+    override suspend fun finishLoginWebAuthn(
+        serverUrl: String,
+        challengeToken: String,
+        challengeId: String,
+        credentialId: String,
+        clientDataJson: String,
+        authenticatorData: String,
+        signature: String,
+    ): Resource<AuthSession> = Resource.Success(defaultSession)
+
+    override suspend fun onboardingSetupTotp(
+        serverUrl: String,
+        challengeToken: String,
+    ): Resource<TotpSetupData> = Resource.Success(
+        TotpSetupData("SECRET", "otpauth://totp/Passerelle", "<svg/>")
+    )
+
+    override suspend fun onboardingConfirmTotp(
+        serverUrl: String,
+        challengeToken: String,
+        code: String,
+    ): Resource<OnboardingTwoFactorResult> {
+        lastOnboardingConfirmTotpCall = OnboardingConfirmTotpCall(serverUrl, challengeToken, code)
+        return Resource.Success(OnboardingTwoFactorResult(defaultSession, listOf("CODE-1", "CODE-2")))
+    }
+
+    override suspend fun onboardingStartWebAuthn(
+        serverUrl: String,
+        challengeToken: String,
+    ): Resource<WebAuthnCreationChallenge> = Resource.Success(
+        WebAuthnCreationChallenge(
+            challengeId = "cid-onboard",
+            challenge = "chg",
+            rpName = "Passerelle",
+            rpId = "s.domaine.fr",
+            userId = "u1",
+            userName = "admin",
+            userDisplayName = "admin",
+            pubKeyCredParams = emptyList(),
+            excludeCredentials = emptyList(),
+            residentKey = "preferred",
+            userVerification = "preferred",
+            timeout = 60000L,
+            attestation = "none",
+        )
+    )
+
+    override suspend fun onboardingFinishWebAuthn(
+        serverUrl: String,
+        challengeToken: String,
+        challengeId: String,
+        name: String,
+        credentialId: String,
+        clientDataJson: String,
+        attestationObject: String,
+        transports: List<String>,
+    ): Resource<OnboardingTwoFactorResult> {
+        lastOnboardingFinishWebAuthnName = name
+        return Resource.Success(OnboardingTwoFactorResult(defaultSession, listOf("CODE-1")))
+    }
+
+    override suspend fun completeOnboardingSession(session: AuthSession) {
+        lastCompletedOnboardingSession = session
+    }
+
+    override suspend fun getTwoFactorStatus(): Resource<TwoFactorStatus> {
+        val status = TwoFactorStatus(
+            twoFactorEnabled = true,
+            totpEnabled = true,
+            recoveryCodesRemaining = 8,
+            requireTwoFactor = false,
+            globalRequireTwoFactor = true,
+            securityKeys = listOf(
+                SecurityKeyInfo("k1", "YubiKey", Instant.parse("2026-12-01T00:00:00Z"))
+            ),
+        )
+        statusFlow.value = status
+        return Resource.Success(status)
+    }
+
+    override suspend fun setupTotp(): Resource<TotpSetupData> = Resource.Success(
+        TotpSetupData("SECRET", "otpauth://totp/Passerelle", "<svg/>")
+    )
+
+    override suspend fun confirmTotp(code: String): Resource<List<String>> {
+        lastConfirmTotpCode = code
+        return Resource.Success(listOf("RC-1", "RC-2"))
+    }
+
+    override suspend fun disableTotp(currentPassword: String): Resource<Unit> {
+        lastDisableTotpPassword = currentPassword
+        return Resource.Success(Unit)
+    }
+
+    override suspend fun regenerateRecoveryCodes(currentPassword: String): Resource<List<String>> {
+        lastRegenerateCodesPassword = currentPassword
+        return Resource.Success(listOf("NEW-1", "NEW-2"))
+    }
+
+    override suspend fun startWebAuthnRegistration(): Resource<WebAuthnCreationChallenge> =
+        onboardingStartWebAuthn("https://s.domaine.fr", "session")
+
+    override suspend fun finishWebAuthnRegistration(
+        challengeId: String,
+        name: String,
+        credentialId: String,
+        clientDataJson: String,
+        attestationObject: String,
+        transports: List<String>,
+    ): Resource<RegisterSecurityKeyResult> {
+        lastFinishRegistrationName = name
+        val key = SecurityKeyInfo("k-new", name, Instant.parse("2026-12-01T00:00:00Z"))
+        return Resource.Success(RegisterSecurityKeyResult(key, listOf("RC-1")))
+    }
+
+    override suspend fun deleteSecurityKey(id: String): Resource<Unit> {
+        lastDeletedKeyId = id
+        return Resource.Success(Unit)
+    }
+
+    override suspend fun getSecurityPolicy(): Resource<SecurityPolicy> {
+        val policy = policyFlow.value ?: SecurityPolicy(requireTwoFactorGlobal = false)
+        policyFlow.value = policy
+        return Resource.Success(policy)
+    }
+
+    override suspend fun updateSecurityPolicy(requireTwoFactorGlobal: Boolean): Resource<SecurityPolicy> {
+        val policy = SecurityPolicy(requireTwoFactorGlobal = requireTwoFactorGlobal)
+        policyFlow.value = policy
+        return Resource.Success(policy)
+    }
+}
+
 

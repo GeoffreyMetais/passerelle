@@ -1,9 +1,9 @@
-use crate::application::auth_use_cases::{AuthTokensResult, AuthUseCases};
+use crate::application::auth_use_cases::{AuthUseCases, LoginOutcome};
 use crate::domain::entities::{User, UserInvite, UserRole, UserRootPermission};
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
-    InviteRepository, PasswordHasher, SessionRepository, ShareRepository, TokenService, UserPatch,
-    UserRepository,
+    InviteRepository, PasswordHasher, SessionRepository, ShareRepository, TokenService,
+    TwoFactorRepository, UserPatch, UserRepository,
 };
 use crate::domain::value_objects::{Username, validate_password};
 use chrono::{DateTime, Duration, Utc};
@@ -20,6 +20,8 @@ pub struct CreateUserCommand {
     pub password: String,
     pub role: UserRole,
     #[serde(default)]
+    pub require_two_factor: bool,
+    #[serde(default)]
     pub root_permissions: Vec<UserRootPermission>,
 }
 
@@ -28,6 +30,7 @@ pub struct CreateUserCommand {
 pub struct UpdateUserCommand {
     pub role: Option<UserRole>,
     pub is_active: Option<bool>,
+    pub require_two_factor: Option<bool>,
     pub root_permissions: Option<Vec<UserRootPermission>>,
 }
 
@@ -61,17 +64,21 @@ pub struct UserDto {
     pub username: String,
     pub role: UserRole,
     pub is_active: bool,
+    pub two_factor_enabled: bool,
+    pub require_two_factor: bool,
     pub root_permissions: Vec<UserRootPermission>,
     pub created_at: DateTime<Utc>,
 }
 
-impl From<User> for UserDto {
-    fn from(u: User) -> Self {
+impl UserDto {
+    fn from_user(u: User, two_factor_enabled: bool) -> Self {
         Self {
             id: u.id,
             username: u.username.as_str().to_string(),
             role: u.role,
             is_active: u.is_active,
+            two_factor_enabled,
+            require_two_factor: u.require_2fa,
             root_permissions: u.root_permissions,
             created_at: u.created_at,
         }
@@ -125,17 +132,20 @@ pub struct UserUseCases {
     invite_repo: Arc<dyn InviteRepository>,
     session_repo: Arc<dyn SessionRepository>,
     share_repo: Arc<dyn ShareRepository>,
+    two_factor_repo: Arc<dyn TwoFactorRepository>,
     hasher: Arc<dyn PasswordHasher>,
     token_service: Arc<dyn TokenService>,
     auth: AuthUseCases,
 }
 
 impl UserUseCases {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         user_repo: Arc<dyn UserRepository>,
         invite_repo: Arc<dyn InviteRepository>,
         session_repo: Arc<dyn SessionRepository>,
         share_repo: Arc<dyn ShareRepository>,
+        two_factor_repo: Arc<dyn TwoFactorRepository>,
         hasher: Arc<dyn PasswordHasher>,
         token_service: Arc<dyn TokenService>,
         auth: AuthUseCases,
@@ -145,6 +155,7 @@ impl UserUseCases {
             invite_repo,
             session_repo,
             share_repo,
+            two_factor_repo,
             hasher,
             token_service,
             auth,
@@ -153,7 +164,14 @@ impl UserUseCases {
 
     pub async fn list_users(&self) -> Result<Vec<UserDto>, DomainError> {
         let users = self.user_repo.list_all().await?;
-        Ok(users.into_iter().map(UserDto::from).collect())
+        let enabled_ids = self.two_factor_repo.list_enabled_user_ids().await?;
+        Ok(users
+            .into_iter()
+            .map(|u| {
+                let enabled = enabled_ids.contains(&u.id);
+                UserDto::from_user(u, enabled)
+            })
+            .collect())
     }
 
     pub async fn create_user(&self, cmd: CreateUserCommand) -> Result<UserDto, DomainError> {
@@ -173,12 +191,13 @@ impl UserUseCases {
             password_hash,
             role: cmd.role,
             is_active: true,
+            require_2fa: cmd.require_two_factor,
             root_permissions,
             created_at: now,
             updated_at: now,
         };
         self.user_repo.create(&user).await?;
-        Ok(UserDto::from(user))
+        Ok(UserDto::from_user(user, false))
     }
 
     pub async fn update_user(
@@ -223,6 +242,7 @@ impl UserUseCases {
                 UserPatch {
                     role: cmd.role,
                     is_active: cmd.is_active,
+                    require_2fa: cmd.require_two_factor,
                     root_permissions: normalized_perms,
                 },
                 Utc::now(),
@@ -233,7 +253,8 @@ impl UserUseCases {
             self.session_repo.delete_by_user(target_id).await?;
         }
 
-        Ok(UserDto::from(updated))
+        let summary = self.two_factor_repo.get_summary(target_id).await?;
+        Ok(UserDto::from_user(updated, summary.is_enabled()))
     }
 
     pub async fn reset_password(
@@ -246,6 +267,27 @@ impl UserUseCases {
         self.user_repo
             .update_password(target_id, &new_hash, Utc::now())
             .await?;
+        self.session_repo.delete_by_user(target_id).await?;
+        Ok(())
+    }
+
+    pub async fn reset_two_factor(
+        &self,
+        actor_id: Uuid,
+        target_id: Uuid,
+    ) -> Result<(), DomainError> {
+        if actor_id == target_id {
+            return Err(DomainError::InvalidOperation(
+                "Manage your own two-factor authentication from your account settings.".to_string(),
+            ));
+        }
+        let _target = self
+            .user_repo
+            .find_by_id(target_id)
+            .await?
+            .ok_or(DomainError::NotFound)?;
+
+        self.two_factor_repo.reset_all_for_user(target_id).await?;
         self.session_repo.delete_by_user(target_id).await?;
         Ok(())
     }
@@ -272,6 +314,7 @@ impl UserUseCases {
 
         self.session_repo.delete_by_user(target_id).await?;
         self.share_repo.delete_by_user(target_id).await?;
+        self.two_factor_repo.reset_all_for_user(target_id).await?;
         self.user_repo.delete(target_id).await?;
         Ok(())
     }
@@ -359,7 +402,7 @@ impl UserUseCases {
         &self,
         raw_token: &str,
         cmd: AcceptInviteCommand,
-    ) -> Result<AuthTokensResult, DomainError> {
+    ) -> Result<LoginOutcome, DomainError> {
         let trimmed = raw_token.trim();
         if trimmed.is_empty() {
             return Err(DomainError::InvalidInvite);
@@ -384,6 +427,7 @@ impl UserUseCases {
             password_hash,
             role: invite.role,
             is_active: true,
+            require_2fa: false,
             root_permissions: invite.root_permissions,
             created_at: now,
             updated_at: now,
@@ -399,7 +443,7 @@ impl UserUseCases {
         }
 
         self.auth
-            .issue_session_for_user(&user, cmd.device_name)
+            .complete_login_or_challenge(&user, cmd.device_name)
             .await
     }
 }

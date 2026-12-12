@@ -5,15 +5,44 @@ import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
 import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.error.Resource
 import fr.passerelle.client.core.domain.model.AuthSession
+import fr.passerelle.client.core.domain.model.LoginResult
+import fr.passerelle.client.core.domain.model.OnboardingTwoFactorResult
+import fr.passerelle.client.core.domain.model.RegisterSecurityKeyResult
 import fr.passerelle.client.core.domain.model.RootFolder
+import fr.passerelle.client.core.domain.model.SecurityKeyInfo
+import fr.passerelle.client.core.domain.model.SecurityPolicy
+import fr.passerelle.client.core.domain.model.TotpSetupData
+import fr.passerelle.client.core.domain.model.TwoFactorMethod
+import fr.passerelle.client.core.domain.model.TwoFactorStatus
+import fr.passerelle.client.core.domain.model.WebAuthnAssertionChallenge
+import fr.passerelle.client.core.domain.model.WebAuthnCreationChallenge
 import fr.passerelle.client.core.domain.repository.AuthRepository
 import fr.passerelle.client.core.domain.repository.RootFolderRepository
+import fr.passerelle.client.core.domain.repository.TwoFactorRepository
 import fr.passerelle.client.core.domain.usecase.AddRootFolderUseCase
+import fr.passerelle.client.core.domain.usecase.ConfirmTotpUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteRootFolderUseCase
+import fr.passerelle.client.core.domain.usecase.DeleteSecurityKeyUseCase
+import fr.passerelle.client.core.domain.usecase.DisableTotpUseCase
+import fr.passerelle.client.core.domain.usecase.FinishWebAuthnRegistrationUseCase
 import fr.passerelle.client.core.domain.usecase.GetRootFoldersUseCase
+import fr.passerelle.client.core.domain.usecase.GetSecurityPolicyUseCase
+import fr.passerelle.client.core.domain.usecase.GetTwoFactorStatusUseCase
 import fr.passerelle.client.core.domain.usecase.LogoutUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveRootFoldersUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveSecurityPolicyUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveTwoFactorStatusUseCase
+import fr.passerelle.client.core.domain.usecase.RegenerateRecoveryCodesUseCase
+import fr.passerelle.client.core.domain.usecase.ResetUserTwoFactorUseCase
+import fr.passerelle.client.core.domain.usecase.SetupTotpUseCase
+import fr.passerelle.client.core.domain.usecase.StartWebAuthnRegistrationUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateRootFolderUseCase
+import fr.passerelle.client.core.domain.usecase.UpdateSecurityPolicyUseCase
+import fr.passerelle.client.core.platform.SecurityKeyProvider
+import fr.passerelle.client.core.platform.WebAuthnAssertionResult
+import fr.passerelle.client.core.platform.WebAuthnCreationOptions
+import fr.passerelle.client.core.platform.WebAuthnRegistrationResult
+import fr.passerelle.client.core.platform.WebAuthnRequestOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -141,7 +170,7 @@ private class FakeAuthRepositoryForSettingsVm : AuthRepository {
         username: String,
         password: String,
         deviceName: String,
-    ): Resource<AuthSession> = error("Not used in SettingsViewModelTest")
+    ): Resource<LoginResult> = error("Not used in SettingsViewModelTest")
 
     var sessions = mutableListOf(
         fr.passerelle.client.core.domain.model.UserSessionInfo(
@@ -192,6 +221,7 @@ private class FakeUserManagementRepositoryForSettingsVm :
     val invitesFlow = MutableStateFlow<List<fr.passerelle.client.core.domain.model.UserInvite>>(emptyList())
     var getUsersCalls = 0
     var getInvitesCalls = 0
+    var lastResetTwoFactorUserId: String? = null
     override fun observeUsers() = usersFlow
     override fun observeInvites() = invitesFlow
     override suspend fun getUsers(): Resource<List<fr.passerelle.client.core.domain.model.UserAccount>> {
@@ -203,6 +233,7 @@ private class FakeUserManagementRepositoryForSettingsVm :
         password: String,
         role: fr.passerelle.client.core.domain.model.UserRole,
         rootPermissions: List<fr.passerelle.client.core.domain.model.UserRootPermission>,
+        requireTwoFactor: Boolean,
     ): Resource<fr.passerelle.client.core.domain.model.UserAccount> {
         val created = fr.passerelle.client.core.domain.model.UserAccount(
             id = "u-${usersFlow.value.size + 1}",
@@ -211,6 +242,8 @@ private class FakeUserManagementRepositoryForSettingsVm :
             isActive = true,
             rootPermissions = rootPermissions,
             createdAt = NOW,
+            twoFactorEnabled = false,
+            requireTwoFactor = requireTwoFactor,
         )
         usersFlow.value = usersFlow.value + created
         return Resource.Success(created)
@@ -220,17 +253,27 @@ private class FakeUserManagementRepositoryForSettingsVm :
         role: fr.passerelle.client.core.domain.model.UserRole?,
         isActive: Boolean?,
         rootPermissions: List<fr.passerelle.client.core.domain.model.UserRootPermission>?,
+        requireTwoFactor: Boolean?,
     ): Resource<fr.passerelle.client.core.domain.model.UserAccount> {
         val existing = usersFlow.value.firstOrNull { it.id == id } ?: return Resource.Error(AppError.NotFound)
         val updated = existing.copy(
             role = role ?: existing.role,
             isActive = isActive ?: existing.isActive,
             rootPermissions = rootPermissions ?: existing.rootPermissions,
+            requireTwoFactor = requireTwoFactor ?: existing.requireTwoFactor,
         )
         usersFlow.value = usersFlow.value.map { if (it.id == id) updated else it }
         return Resource.Success(updated)
     }
     override suspend fun resetUserPassword(id: String, newPassword: String) = Resource.Success(Unit)
+    override suspend fun resetUserTwoFactor(id: String): Resource<Unit> {
+        lastResetTwoFactorUserId = id
+        val existing = usersFlow.value.firstOrNull { it.id == id } ?: return Resource.Error(AppError.NotFound)
+        usersFlow.value = usersFlow.value.map {
+            if (it.id == id) existing.copy(twoFactorEnabled = false) else it
+        }
+        return Resource.Success(Unit)
+    }
     override suspend fun deleteUser(id: String): Resource<Unit> {
         usersFlow.value = usersFlow.value.filterNot { it.id == id }
         return Resource.Success(Unit)
@@ -250,6 +293,206 @@ private class FakeUserManagementRepositoryForSettingsVm :
     }
 }
 
+private class FakeTwoFactorRepositoryForSettingsVm : TwoFactorRepository {
+    val statusFlow = MutableStateFlow<TwoFactorStatus?>(null)
+    val policyFlow = MutableStateFlow<SecurityPolicy?>(null)
+
+    var currentStatus = TwoFactorStatus(
+        twoFactorEnabled = false,
+        totpEnabled = false,
+        recoveryCodesRemaining = 0,
+        requireTwoFactor = false,
+        globalRequireTwoFactor = false,
+        securityKeys = emptyList(),
+    )
+    var currentPolicy = SecurityPolicy(requireTwoFactorGlobal = false)
+    var getTwoFactorStatusCalls = 0
+    var getSecurityPolicyCalls = 0
+    var nextDisableTotpError: AppError? = null
+    var lastCopiedCodes = listOf("REC-11111", "REC-22222", "REC-33333")
+
+    override fun observeTwoFactorStatus(): StateFlow<TwoFactorStatus?> = statusFlow
+    override fun observeSecurityPolicy(): StateFlow<SecurityPolicy?> = policyFlow
+
+    override suspend fun verifyLoginCode(
+        serverUrl: String,
+        challengeToken: String,
+        method: TwoFactorMethod,
+        code: String,
+    ): Resource<AuthSession> = error("Not used")
+
+    override suspend fun startLoginWebAuthn(
+        serverUrl: String,
+        challengeToken: String,
+    ): Resource<WebAuthnAssertionChallenge> = error("Not used")
+
+    override suspend fun finishLoginWebAuthn(
+        serverUrl: String,
+        challengeToken: String,
+        challengeId: String,
+        credentialId: String,
+        clientDataJson: String,
+        authenticatorData: String,
+        signature: String,
+    ): Resource<AuthSession> = error("Not used")
+
+    override suspend fun onboardingSetupTotp(
+        serverUrl: String,
+        challengeToken: String,
+    ): Resource<TotpSetupData> = error("Not used")
+
+    override suspend fun onboardingConfirmTotp(
+        serverUrl: String,
+        challengeToken: String,
+        code: String,
+    ): Resource<OnboardingTwoFactorResult> = error("Not used")
+
+    override suspend fun onboardingStartWebAuthn(
+        serverUrl: String,
+        challengeToken: String,
+    ): Resource<WebAuthnCreationChallenge> = error("Not used")
+
+    override suspend fun onboardingFinishWebAuthn(
+        serverUrl: String,
+        challengeToken: String,
+        challengeId: String,
+        name: String,
+        credentialId: String,
+        clientDataJson: String,
+        attestationObject: String,
+        transports: List<String>,
+    ): Resource<OnboardingTwoFactorResult> = error("Not used")
+
+    override suspend fun completeOnboardingSession(session: AuthSession) {}
+
+    override suspend fun getTwoFactorStatus(): Resource<TwoFactorStatus> {
+        getTwoFactorStatusCalls++
+        statusFlow.value = currentStatus
+        return Resource.Success(currentStatus)
+    }
+
+    override suspend fun setupTotp(): Resource<TotpSetupData> = Resource.Success(
+        TotpSetupData(
+            secret = "JBSWY3DPEHPK3PXP",
+            otpauthUri = "otpauth://totp/Passerelle:admin?secret=JBSWY3DPEHPK3PXP",
+            qrSvg = "<svg viewBox=\"0 0 21 21\"><rect x=\"0\" y=\"0\" width=\"1\" height=\"1\"/></svg>",
+        )
+    )
+
+    override suspend fun confirmTotp(code: String): Resource<List<String>> {
+        currentStatus = currentStatus.copy(
+            twoFactorEnabled = true,
+            totpEnabled = true,
+            recoveryCodesRemaining = lastCopiedCodes.size,
+        )
+        statusFlow.value = currentStatus
+        return Resource.Success(lastCopiedCodes)
+    }
+
+    override suspend fun disableTotp(currentPassword: String): Resource<Unit> {
+        nextDisableTotpError?.let { return Resource.Error(it) }
+        val keysRemaining = currentStatus.securityKeys.isNotEmpty()
+        currentStatus = currentStatus.copy(
+            totpEnabled = false,
+            twoFactorEnabled = keysRemaining,
+            recoveryCodesRemaining = if (keysRemaining) currentStatus.recoveryCodesRemaining else 0,
+        )
+        statusFlow.value = currentStatus
+        return Resource.Success(Unit)
+    }
+
+    override suspend fun regenerateRecoveryCodes(currentPassword: String): Resource<List<String>> {
+        val regenerated = listOf("NEW-AAAAA", "NEW-BBBBB", "NEW-CCCCC")
+        currentStatus = currentStatus.copy(recoveryCodesRemaining = regenerated.size)
+        statusFlow.value = currentStatus
+        return Resource.Success(regenerated)
+    }
+
+    override suspend fun startWebAuthnRegistration(): Resource<WebAuthnCreationChallenge> = Resource.Success(
+        WebAuthnCreationChallenge(
+            challengeId = "ch-reg-1",
+            challenge = "challenge-b64",
+            rpName = "Passerelle",
+            rpId = "files.example.org",
+            userId = "admin-1",
+            userName = "admin",
+            userDisplayName = "admin",
+            pubKeyCredParams = emptyList(),
+            excludeCredentials = emptyList(),
+            residentKey = "preferred",
+            userVerification = "preferred",
+            timeout = 60_000L,
+            attestation = "none",
+        )
+    )
+
+    override suspend fun finishWebAuthnRegistration(
+        challengeId: String,
+        name: String,
+        credentialId: String,
+        clientDataJson: String,
+        attestationObject: String,
+        transports: List<String>,
+    ): Resource<RegisterSecurityKeyResult> {
+        val newKey = SecurityKeyInfo(id = "key-1", name = name, createdAt = NOW)
+        val codes = if (!currentStatus.twoFactorEnabled) listOf("KEY-11111", "KEY-22222") else emptyList()
+        currentStatus = currentStatus.copy(
+            twoFactorEnabled = true,
+            securityKeys = currentStatus.securityKeys + newKey,
+            recoveryCodesRemaining = if (codes.isNotEmpty()) codes.size else currentStatus.recoveryCodesRemaining,
+        )
+        statusFlow.value = currentStatus
+        return Resource.Success(RegisterSecurityKeyResult(newKey, codes))
+    }
+
+    override suspend fun deleteSecurityKey(id: String): Resource<Unit> {
+        val remainingKeys = currentStatus.securityKeys.filterNot { it.id == id }
+        val enabled = currentStatus.totpEnabled || remainingKeys.isNotEmpty()
+        currentStatus = currentStatus.copy(
+            securityKeys = remainingKeys,
+            twoFactorEnabled = enabled,
+            recoveryCodesRemaining = if (enabled) currentStatus.recoveryCodesRemaining else 0,
+        )
+        statusFlow.value = currentStatus
+        return Resource.Success(Unit)
+    }
+
+    override suspend fun getSecurityPolicy(): Resource<SecurityPolicy> {
+        getSecurityPolicyCalls++
+        policyFlow.value = currentPolicy
+        return Resource.Success(currentPolicy)
+    }
+
+    override suspend fun updateSecurityPolicy(requireTwoFactorGlobal: Boolean): Resource<SecurityPolicy> {
+        currentPolicy = SecurityPolicy(requireTwoFactorGlobal = requireTwoFactorGlobal)
+        currentStatus = currentStatus.copy(globalRequireTwoFactor = requireTwoFactorGlobal)
+        policyFlow.value = currentPolicy
+        statusFlow.value = currentStatus
+        return Resource.Success(currentPolicy)
+    }
+}
+
+private class FakeSecurityKeyProviderForSettingsVm : SecurityKeyProvider {
+    override var isSupported: Boolean = true
+    var lastCreationOptions: WebAuthnCreationOptions? = null
+    var nextCreateResult: Result<WebAuthnRegistrationResult> = Result.success(
+        WebAuthnRegistrationResult(
+            credentialId = "cred-id-1",
+            clientDataJson = "client-data-1",
+            attestationObject = "attestation-1",
+            transports = listOf("usb"),
+        )
+    )
+
+    override suspend fun createCredential(options: WebAuthnCreationOptions): Result<WebAuthnRegistrationResult> {
+        lastCreationOptions = options
+        return nextCreateResult
+    }
+
+    override suspend fun getAssertion(options: WebAuthnRequestOptions): Result<WebAuthnAssertionResult> =
+        error("Not used in SettingsViewModelTest")
+}
+
 private class FakePlatformActionsForSettingsVm : fr.passerelle.client.core.platform.PlatformActions {
     override val deviceName: String = "Test"
     override fun copyToClipboard(text: String) {}
@@ -264,6 +507,8 @@ class SettingsViewModelTest {
     private lateinit var rootRepo: FakeRootFolderRepositoryForSettingsVm
     private lateinit var authRepo: FakeAuthRepositoryForSettingsVm
     private lateinit var userRepo: FakeUserManagementRepositoryForSettingsVm
+    private lateinit var twoFactorRepo: FakeTwoFactorRepositoryForSettingsVm
+    private lateinit var securityKeyProvider: FakeSecurityKeyProviderForSettingsVm
     private lateinit var viewModel: SettingsViewModel
 
     @BeforeTest
@@ -272,6 +517,8 @@ class SettingsViewModelTest {
         rootRepo = FakeRootFolderRepositoryForSettingsVm()
         authRepo = FakeAuthRepositoryForSettingsVm()
         userRepo = FakeUserManagementRepositoryForSettingsVm()
+        twoFactorRepo = FakeTwoFactorRepositoryForSettingsVm()
+        securityKeyProvider = FakeSecurityKeyProviderForSettingsVm()
         viewModel = SettingsViewModel(
             observeRootFoldersUseCase = ObserveRootFoldersUseCase(rootRepo),
             getRootFoldersUseCase = GetRootFoldersUseCase(rootRepo),
@@ -295,6 +542,20 @@ class SettingsViewModelTest {
             getInvitesUseCase = fr.passerelle.client.core.domain.usecase.GetInvitesUseCase(userRepo),
             createInviteUseCase = fr.passerelle.client.core.domain.usecase.CreateInviteUseCase(userRepo),
             deleteInviteUseCase = fr.passerelle.client.core.domain.usecase.DeleteInviteUseCase(userRepo),
+            observeTwoFactorStatusUseCase = ObserveTwoFactorStatusUseCase(twoFactorRepo),
+            getTwoFactorStatusUseCase = GetTwoFactorStatusUseCase(twoFactorRepo),
+            observeSecurityPolicyUseCase = ObserveSecurityPolicyUseCase(twoFactorRepo),
+            getSecurityPolicyUseCase = GetSecurityPolicyUseCase(twoFactorRepo),
+            updateSecurityPolicyUseCase = UpdateSecurityPolicyUseCase(twoFactorRepo),
+            setupTotpUseCase = SetupTotpUseCase(twoFactorRepo),
+            confirmTotpUseCase = ConfirmTotpUseCase(twoFactorRepo),
+            disableTotpUseCase = DisableTotpUseCase(twoFactorRepo),
+            regenerateRecoveryCodesUseCase = RegenerateRecoveryCodesUseCase(twoFactorRepo),
+            startWebAuthnRegistrationUseCase = StartWebAuthnRegistrationUseCase(twoFactorRepo),
+            finishWebAuthnRegistrationUseCase = FinishWebAuthnRegistrationUseCase(twoFactorRepo),
+            deleteSecurityKeyUseCase = DeleteSecurityKeyUseCase(twoFactorRepo),
+            resetUserTwoFactorUseCase = ResetUserTwoFactorUseCase(userRepo),
+            securityKeyProvider = securityKeyProvider,
             platformActions = FakePlatformActionsForSettingsVm(),
         )
     }
@@ -470,5 +731,142 @@ class SettingsViewModelTest {
         assertFalse(viewModel.uiState.value.isLoadingUsers)
         assertEquals(beforeUsers + 1, userRepo.getUsersCalls)
         assertEquals(beforeInvites + 1, userRepo.getInvitesCalls)
+    }
+
+    @Test
+    fun `initial load fetches 2FA status and admin global security policy`() = runTest {
+        val state = viewModel.uiState.value
+        assertTrue(twoFactorRepo.getTwoFactorStatusCalls >= 1)
+        assertTrue(twoFactorRepo.getSecurityPolicyCalls >= 1)
+        assertNotNull(state.twoFactorStatus)
+        assertFalse(state.twoFactorStatus!!.twoFactorEnabled)
+        assertNotNull(state.securityPolicy)
+        assertFalse(state.securityPolicy!!.requireTwoFactorGlobal)
+        assertTrue(state.isSecurityKeySupported)
+    }
+
+    @Test
+    fun `TOTP enrollment flow opens setup confirms code emits TotpEnabled and shows recovery codes`() = runTest {
+        viewModel.openTotpSetup()
+        val pendingSetup = viewModel.uiState.value.pendingTotpSetup
+        assertNotNull(pendingSetup)
+        assertEquals("JBSWY3DPEHPK3PXP", pendingSetup.secret)
+
+        viewModel.events.test {
+            viewModel.confirmTotpSetup("123456")
+            assertEquals(SettingsUiEvent.TotpEnabled, awaitItem())
+        }
+
+        val state = viewModel.uiState.value
+        assertNull(state.pendingTotpSetup)
+        assertEquals(listOf("REC-11111", "REC-22222", "REC-33333"), state.generatedRecoveryCodes)
+        assertTrue(state.twoFactorStatus?.totpEnabled == true)
+        assertTrue(state.twoFactorStatus?.twoFactorEnabled == true)
+
+        viewModel.dismissGeneratedRecoveryCodes()
+        assertNull(viewModel.uiState.value.generatedRecoveryCodes)
+    }
+
+    @Test
+    fun `disable TOTP emits TotpDisabled on success and surfaces TwoFactorRequired error when rejected`() = runTest {
+        viewModel.openTotpSetup()
+        viewModel.confirmTotpSetup("123456")
+        viewModel.dismissGeneratedRecoveryCodes()
+
+        twoFactorRepo.nextDisableTotpError = AppError.TwoFactorRequired
+        viewModel.openDisableTotp()
+        assertTrue(viewModel.uiState.value.isDisableTotpOpen)
+
+        viewModel.events.test {
+            viewModel.submitDisableTotp("AdminPass123!")
+            val event = awaitItem()
+            assertTrue(event is SettingsUiEvent.Error)
+            assertEquals(ErrorMessageKey.TWO_FACTOR_REQUIRED, event.error.key)
+        }
+        assertTrue(viewModel.uiState.value.twoFactorStatus?.totpEnabled == true)
+
+        twoFactorRepo.nextDisableTotpError = null
+        viewModel.events.test {
+            viewModel.submitDisableTotp("AdminPass123!")
+            assertEquals(SettingsUiEvent.TotpDisabled, awaitItem())
+        }
+        assertFalse(viewModel.uiState.value.isDisableTotpOpen)
+        assertFalse(viewModel.uiState.value.twoFactorStatus?.totpEnabled == true)
+    }
+
+    @Test
+    fun `regenerate recovery codes updates generatedRecoveryCodes dialog state`() = runTest {
+        viewModel.openRegenerateRecoveryCodes()
+        assertTrue(viewModel.uiState.value.isRegenerateRecoveryOpen)
+
+        viewModel.submitRegenerateRecoveryCodes("AdminPass123!")
+
+        val state = viewModel.uiState.value
+        assertFalse(state.isRegenerateRecoveryOpen)
+        assertEquals(listOf("NEW-AAAAA", "NEW-BBBBB", "NEW-CCCCC"), state.generatedRecoveryCodes)
+        assertEquals(3, state.twoFactorStatus?.recoveryCodesRemaining)
+    }
+
+    @Test
+    fun `register and delete WebAuthn security key updates status and emits events`() = runTest {
+        viewModel.openAddSecurityKey()
+        assertTrue(viewModel.uiState.value.isAddSecurityKeyOpen)
+
+        viewModel.events.test {
+            viewModel.submitAddSecurityKey("YubiKey 5C")
+            assertEquals(SettingsUiEvent.SecurityKeyAdded, awaitItem())
+        }
+
+        val afterAdd = viewModel.uiState.value
+        assertFalse(afterAdd.isAddSecurityKeyOpen)
+        assertNotNull(securityKeyProvider.lastCreationOptions)
+        assertEquals("files.example.org", securityKeyProvider.lastCreationOptions?.rp?.id)
+        assertEquals(listOf("KEY-11111", "KEY-22222"), afterAdd.generatedRecoveryCodes)
+        assertEquals(1, afterAdd.twoFactorStatus?.securityKeys?.size)
+        assertEquals("YubiKey 5C", afterAdd.twoFactorStatus?.securityKeys?.single()?.name)
+
+        viewModel.dismissGeneratedRecoveryCodes()
+
+        viewModel.events.test {
+            viewModel.deleteSecurityKey("key-1")
+            assertEquals(SettingsUiEvent.SecurityKeyDeleted, awaitItem())
+        }
+
+        val afterDelete = viewModel.uiState.value
+        assertTrue(afterDelete.twoFactorStatus?.securityKeys?.isEmpty() == true)
+        assertTrue(afterDelete.deletingSecurityKeyIds.isEmpty())
+    }
+
+    @Test
+    fun `admin toggles global 2FA policy and resets user 2FA`() = runTest {
+        viewModel.events.test {
+            viewModel.toggleGlobalRequireTwoFactor(true)
+            assertEquals(SettingsUiEvent.SecurityPolicyUpdated, awaitItem())
+        }
+        assertTrue(viewModel.uiState.value.securityPolicy?.requireTwoFactorGlobal == true)
+
+        val userWith2Fa = fr.passerelle.client.core.domain.model.UserAccount(
+            id = "u-2fa",
+            username = "bob",
+            role = fr.passerelle.client.core.domain.model.UserRole.USER,
+            isActive = true,
+            rootPermissions = emptyList(),
+            createdAt = NOW,
+            twoFactorEnabled = true,
+            requireTwoFactor = true,
+        )
+        userRepo.usersFlow.value = listOf(userWith2Fa)
+
+        viewModel.requestResetUserTwoFactor(userWith2Fa)
+        assertEquals("u-2fa", viewModel.uiState.value.pendingResetTwoFactorUser?.id)
+
+        viewModel.events.test {
+            viewModel.confirmResetUserTwoFactor()
+            assertEquals(SettingsUiEvent.UserTwoFactorReset, awaitItem())
+        }
+
+        assertNull(viewModel.uiState.value.pendingResetTwoFactorUser)
+        assertEquals("u-2fa", userRepo.lastResetTwoFactorUserId)
+        assertFalse(viewModel.uiState.value.users.single().twoFactorEnabled)
     }
 }

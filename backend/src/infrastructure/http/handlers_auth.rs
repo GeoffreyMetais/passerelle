@@ -1,5 +1,6 @@
 use crate::application::auth_use_cases::{
-    AuthTokensResult, ChangePasswordCommand, CurrentUserDto, LoginCommand, SessionDto, SetupCommand,
+    AuthTokensResult, ChangePasswordCommand, CurrentUserDto, LoginCommand, LoginOutcome,
+    SessionDto, SetupCommand,
 };
 use crate::domain::errors::DomainError;
 use crate::infrastructure::http::error::ApiError;
@@ -55,14 +56,14 @@ pub async fn login(
     headers: HeaderMap,
     extensions: Extensions,
     Json(payload): Json<LoginCommand>,
-) -> Result<Json<AuthTokensResult>, ApiError> {
+) -> Result<Json<LoginOutcome>, ApiError> {
     let ip = extract_client_ip(&headers, &extensions);
     if !state.login_limiter.check_and_record(ip) {
         return Err(ApiError(DomainError::RateLimited));
     }
 
-    let tokens = state.auth.login(payload).await?;
-    Ok(Json(tokens))
+    let outcome = state.auth.login(payload).await?;
+    Ok(Json(outcome))
 }
 
 #[derive(Debug, Deserialize)]

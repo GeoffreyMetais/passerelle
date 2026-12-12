@@ -1,12 +1,13 @@
 use crate::domain::entities::{
-    AccessTokenClaims, FileEntry, ShareLink, User, UserInvite, UserRole, UserRootPermission,
-    UserSession,
+    AccessTokenClaims, FileEntry, ShareLink, TwoFactorTokenClaims, TwoFactorTokenKind, User,
+    UserInvite, UserRole, UserRootPermission, UserSession, UserTotpConfig, UserTwoFactorSummary,
+    WebAuthnChallenge, WebAuthnChallengePurpose, WebAuthnCredential,
 };
 use crate::domain::errors::DomainError;
 use crate::domain::value_objects::{EntryName, RelativeFilePath, Slug};
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 #[derive(Debug, Clone)]
@@ -48,7 +49,20 @@ pub struct SharePatch {
 pub struct UserPatch {
     pub role: Option<UserRole>,
     pub is_active: Option<bool>,
+    pub require_2fa: Option<bool>,
     pub root_permissions: Option<Vec<UserRootPermission>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedRegistrationData {
+    pub credential_id: String,
+    pub public_key_cose: Vec<u8>,
+    pub sign_count: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct VerifiedAssertionData {
+    pub new_sign_count: u32,
 }
 
 #[async_trait]
@@ -74,6 +88,128 @@ pub trait UserRepository: Send + Sync {
         now: DateTime<Utc>,
     ) -> Result<(), DomainError>;
     async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+}
+
+#[async_trait]
+pub trait TwoFactorRepository: Send + Sync {
+    async fn get_totp(&self, user_id: Uuid) -> Result<Option<UserTotpConfig>, DomainError>;
+    async fn upsert_pending_totp(&self, config: &UserTotpConfig) -> Result<(), DomainError>;
+    async fn enable_totp(
+        &self,
+        user_id: Uuid,
+        last_used_step: i64,
+        now: DateTime<Utc>,
+    ) -> Result<(), DomainError>;
+    /// Atomically advances `last_used_step` only if it is NULL or strictly less than `step`.
+    async fn update_totp_last_used_step(
+        &self,
+        user_id: Uuid,
+        step: i64,
+    ) -> Result<bool, DomainError>;
+    async fn delete_totp(&self, user_id: Uuid) -> Result<(), DomainError>;
+
+    async fn replace_recovery_codes(
+        &self,
+        user_id: Uuid,
+        code_hashes: &[String],
+        now: DateTime<Utc>,
+    ) -> Result<(), DomainError>;
+    async fn count_unused_recovery_codes(&self, user_id: Uuid) -> Result<u32, DomainError>;
+    async fn consume_recovery_code(
+        &self,
+        user_id: Uuid,
+        code_hash: &str,
+        now: DateTime<Utc>,
+    ) -> Result<bool, DomainError>;
+    async fn delete_recovery_codes(&self, user_id: Uuid) -> Result<(), DomainError>;
+
+    async fn list_webauthn_credentials(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<WebAuthnCredential>, DomainError>;
+    async fn find_webauthn_by_credential_id(
+        &self,
+        user_id: Uuid,
+        credential_id: &str,
+    ) -> Result<Option<WebAuthnCredential>, DomainError>;
+    async fn create_webauthn_credential(
+        &self,
+        credential: &WebAuthnCredential,
+    ) -> Result<(), DomainError>;
+    async fn update_webauthn_usage(
+        &self,
+        id: Uuid,
+        new_sign_count: u32,
+        now: DateTime<Utc>,
+    ) -> Result<(), DomainError>;
+    async fn delete_webauthn_credential(
+        &self,
+        user_id: Uuid,
+        id: Uuid,
+    ) -> Result<bool, DomainError>;
+
+    async fn create_webauthn_challenge(
+        &self,
+        challenge: &WebAuthnChallenge,
+    ) -> Result<(), DomainError>;
+    async fn consume_webauthn_challenge(
+        &self,
+        id: Uuid,
+        user_id: Uuid,
+        purpose: WebAuthnChallengePurpose,
+        now: DateTime<Utc>,
+    ) -> Result<Option<WebAuthnChallenge>, DomainError>;
+
+    async fn reset_all_for_user(&self, user_id: Uuid) -> Result<(), DomainError>;
+    async fn get_summary(&self, user_id: Uuid) -> Result<UserTwoFactorSummary, DomainError>;
+    async fn list_enabled_user_ids(&self) -> Result<HashSet<Uuid>, DomainError>;
+
+    async fn get_global_require_2fa(&self) -> Result<bool, DomainError>;
+    async fn set_global_require_2fa(
+        &self,
+        enabled: bool,
+        now: DateTime<Utc>,
+    ) -> Result<(), DomainError>;
+}
+
+pub trait TwoFactorCryptoPort: Send + Sync {
+    fn generate_totp_secret(&self) -> Result<(String, String), DomainError>;
+    fn build_otpauth_uri(&self, username: &str, base32_secret: &str) -> String;
+    fn render_qr_svg(&self, otpauth_uri: &str) -> Result<String, DomainError>;
+    fn verify_totp_code(
+        &self,
+        encrypted_secret: &str,
+        code: &str,
+        unix_timestamp: i64,
+        last_used_step: Option<i64>,
+    ) -> Result<Option<i64>, DomainError>;
+    fn generate_recovery_codes(&self, user_id: Uuid, count: usize) -> Vec<(String, String)>;
+    fn hash_recovery_code(&self, user_id: Uuid, raw_code: &str) -> String;
+    fn generate_webauthn_challenge(&self) -> String;
+    fn resolve_rp_id_and_origin(
+        &self,
+        origin_header: Option<&str>,
+    ) -> Result<(String, String), DomainError>;
+    fn verify_webauthn_registration(
+        &self,
+        expected_challenge: &str,
+        expected_origin: &str,
+        expected_rp_id: &str,
+        client_data_json_b64: &str,
+        attestation_object_b64: &str,
+    ) -> Result<VerifiedRegistrationData, DomainError>;
+    #[allow(clippy::too_many_arguments)]
+    fn verify_webauthn_assertion(
+        &self,
+        expected_challenge: &str,
+        expected_origin: &str,
+        expected_rp_id: &str,
+        stored_public_key_cose: &[u8],
+        stored_sign_count: u32,
+        client_data_json_b64: &str,
+        authenticator_data_b64: &str,
+        signature_b64: &str,
+    ) -> Result<VerifiedAssertionData, DomainError>;
 }
 
 #[async_trait]
@@ -216,6 +352,19 @@ pub trait TokenService: Send + Sync {
         role: UserRole,
     ) -> Result<String, DomainError>;
     fn verify_access_token(&self, token: &str) -> Result<AccessTokenClaims, DomainError>;
+    fn issue_two_factor_token(
+        &self,
+        user_id: Uuid,
+        username: &str,
+        device_name: Option<&str>,
+        kind: TwoFactorTokenKind,
+        ttl_seconds: i64,
+    ) -> Result<String, DomainError>;
+    fn verify_two_factor_token(
+        &self,
+        token: &str,
+        expected_kind: TwoFactorTokenKind,
+    ) -> Result<TwoFactorTokenClaims, DomainError>;
     fn generate_refresh_token(&self) -> String;
     fn generate_invite_token(&self) -> String;
     fn hash_refresh_token(&self, token: &str) -> String;

@@ -1,5 +1,13 @@
+pub mod totp;
+pub mod webauthn;
+
+use crate::domain::entities::{TwoFactorTokenClaims, TwoFactorTokenKind};
 use crate::domain::errors::DomainError;
-use crate::domain::ports::{PasswordHasher, TokenService};
+use crate::domain::ports::{
+    PasswordHasher, TokenService, TwoFactorCryptoPort, VerifiedAssertionData,
+    VerifiedRegistrationData,
+};
+use crate::infrastructure::security::totp::TotpService;
 use argon2::Argon2;
 use argon2::password_hash::rand_core::OsRng;
 use argon2::password_hash::{PasswordHash, PasswordHasher as _, PasswordVerifier, SaltString};
@@ -38,12 +46,36 @@ impl PasswordHasher for Argon2Hasher {
 
 #[derive(Debug, Serialize, Deserialize)]
 struct AccessClaims {
+    #[serde(default = "default_access_typ")]
+    typ: String,
     sub: String,
     uid: String,
     sid: String,
     role: String,
     exp: usize,
     iat: usize,
+}
+
+fn default_access_typ() -> String {
+    "access".to_string()
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct TwoFactorClaims {
+    typ: String,
+    sub: String,
+    uid: String,
+    #[serde(default)]
+    dev: Option<String>,
+    exp: usize,
+    iat: usize,
+}
+
+fn two_factor_typ(kind: TwoFactorTokenKind) -> &'static str {
+    match kind {
+        TwoFactorTokenKind::Verify => "2fa_verify",
+        TwoFactorTokenKind::Setup => "2fa_setup",
+    }
 }
 
 pub struct JwtTokenService {
@@ -71,6 +103,7 @@ impl TokenService for JwtTokenService {
         let now = Utc::now().timestamp();
         let exp = now + self.access_ttl_seconds;
         let claims = AccessClaims {
+            typ: "access".to_string(),
             sub: username.to_string(),
             uid: user_id.to_string(),
             sid: session_id.to_string(),
@@ -99,6 +132,10 @@ impl TokenService for JwtTokenService {
                     _ => DomainError::Unauthorized,
                 })?;
 
+        if data.claims.typ != "access" {
+            return Err(DomainError::Unauthorized);
+        }
+
         let session_id =
             Uuid::parse_str(&data.claims.sid).map_err(|_| DomainError::Unauthorized)?;
         let user_id = Uuid::parse_str(&data.claims.uid).map_err(|_| DomainError::Unauthorized)?;
@@ -109,6 +146,57 @@ impl TokenService for JwtTokenService {
             user_id,
             username: data.claims.sub,
             role,
+        })
+    }
+
+    fn issue_two_factor_token(
+        &self,
+        user_id: Uuid,
+        username: &str,
+        device_name: Option<&str>,
+        kind: TwoFactorTokenKind,
+        ttl_seconds: i64,
+    ) -> Result<String, DomainError> {
+        let now = Utc::now().timestamp();
+        let exp = now + ttl_seconds;
+        let claims = TwoFactorClaims {
+            typ: two_factor_typ(kind).to_string(),
+            sub: username.to_string(),
+            uid: user_id.to_string(),
+            dev: device_name.map(ToString::to_string),
+            exp: usize::try_from(exp).unwrap_or(0),
+            iat: usize::try_from(now).unwrap_or(0),
+        };
+        encode(
+            &Header::default(),
+            &claims,
+            &EncodingKey::from_secret(&self.secret),
+        )
+        .map_err(|e| DomainError::Internal(format!("2FA JWT encode error: {e}")))
+    }
+
+    fn verify_two_factor_token(
+        &self,
+        token: &str,
+        expected_kind: TwoFactorTokenKind,
+    ) -> Result<TwoFactorTokenClaims, DomainError> {
+        let mut validation = Validation::default();
+        validation.leeway = 5;
+        let data =
+            decode::<TwoFactorClaims>(token, &DecodingKey::from_secret(&self.secret), &validation)
+                .map_err(|_| DomainError::TwoFactorChallengeExpired)?;
+
+        if data.claims.typ != two_factor_typ(expected_kind) {
+            return Err(DomainError::TwoFactorChallengeExpired);
+        }
+
+        let user_id = Uuid::parse_str(&data.claims.uid)
+            .map_err(|_| DomainError::TwoFactorChallengeExpired)?;
+        Ok(TwoFactorTokenClaims {
+            user_id,
+            username: data.claims.sub,
+            device_name: data.claims.dev,
+            kind: expected_kind,
         })
     }
 
@@ -181,6 +269,124 @@ impl JwtTokenService {
         };
         mac.update(payload.as_bytes());
         mac.verify_slice(&sig_bytes).is_ok()
+    }
+}
+
+#[derive(Clone)]
+pub struct TwoFactorCryptoAdapter {
+    totp: TotpService,
+    public_base_url: String,
+    allowed_origins: Vec<String>,
+}
+
+impl TwoFactorCryptoAdapter {
+    pub fn new(
+        master_secret: &[u8],
+        issuer: impl Into<String>,
+        public_base_url: String,
+        allowed_origins: Vec<String>,
+    ) -> Self {
+        Self {
+            totp: TotpService::new(master_secret, issuer),
+            public_base_url,
+            allowed_origins,
+        }
+    }
+}
+
+impl TwoFactorCryptoPort for TwoFactorCryptoAdapter {
+    fn generate_totp_secret(&self) -> Result<(String, String), DomainError> {
+        self.totp.generate_secret()
+    }
+
+    fn build_otpauth_uri(&self, username: &str, base32_secret: &str) -> String {
+        self.totp.build_otpauth_uri(username, base32_secret)
+    }
+
+    fn render_qr_svg(&self, otpauth_uri: &str) -> Result<String, DomainError> {
+        self.totp.render_qr_svg(otpauth_uri)
+    }
+
+    fn verify_totp_code(
+        &self,
+        encrypted_secret: &str,
+        code: &str,
+        unix_timestamp: i64,
+        last_used_step: Option<i64>,
+    ) -> Result<Option<i64>, DomainError> {
+        self.totp
+            .verify_code(encrypted_secret, code, unix_timestamp, last_used_step)
+    }
+
+    fn generate_recovery_codes(&self, user_id: Uuid, count: usize) -> Vec<(String, String)> {
+        self.totp.generate_recovery_codes(user_id, count)
+    }
+
+    fn hash_recovery_code(&self, user_id: Uuid, raw_code: &str) -> String {
+        self.totp.hash_recovery_code(user_id, raw_code)
+    }
+
+    fn generate_webauthn_challenge(&self) -> String {
+        webauthn::generate_challenge()
+    }
+
+    fn resolve_rp_id_and_origin(
+        &self,
+        origin_header: Option<&str>,
+    ) -> Result<(String, String), DomainError> {
+        webauthn::resolve_rp_id_and_origin(
+            origin_header,
+            &self.public_base_url,
+            &self.allowed_origins,
+        )
+    }
+
+    fn verify_webauthn_registration(
+        &self,
+        expected_challenge: &str,
+        expected_origin: &str,
+        expected_rp_id: &str,
+        client_data_json_b64: &str,
+        attestation_object_b64: &str,
+    ) -> Result<VerifiedRegistrationData, DomainError> {
+        let verified = webauthn::verify_registration(
+            expected_challenge,
+            expected_origin,
+            expected_rp_id,
+            client_data_json_b64,
+            attestation_object_b64,
+        )?;
+        Ok(VerifiedRegistrationData {
+            credential_id: verified.credential_id,
+            public_key_cose: verified.public_key_cose,
+            sign_count: verified.sign_count,
+        })
+    }
+
+    fn verify_webauthn_assertion(
+        &self,
+        expected_challenge: &str,
+        expected_origin: &str,
+        expected_rp_id: &str,
+        stored_public_key_cose: &[u8],
+        stored_sign_count: u32,
+        client_data_json_b64: &str,
+        authenticator_data_b64: &str,
+        signature_b64: &str,
+    ) -> Result<VerifiedAssertionData, DomainError> {
+        let verified = webauthn::verify_assertion(
+            expected_challenge,
+            expected_origin,
+            expected_rp_id,
+            stored_public_key_cose,
+            stored_sign_count,
+            client_data_json_b64,
+            authenticator_data_b64,
+            signature_b64,
+        )?;
+        Ok(VerifiedAssertionData {
+            new_sign_count: verified.new_sign_count,
+        })
     }
 }
 

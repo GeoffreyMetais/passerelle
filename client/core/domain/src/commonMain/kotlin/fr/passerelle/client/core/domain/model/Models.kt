@@ -34,6 +34,12 @@ data class CurrentUser(
     val role: UserRole,
     val rootPermissions: List<UserRootPermission>,
     val createdAt: Instant,
+    val twoFactorEnabled: Boolean = false,
+    val totpEnabled: Boolean = false,
+    val securityKeyCount: Int = 0,
+    val recoveryCodesRemaining: Int = 0,
+    val requireTwoFactor: Boolean = false,
+    val twoFactorEnforced: Boolean = false,
 )
 
 data class AuthStatus(
@@ -47,6 +53,8 @@ data class UserAccount(
     val isActive: Boolean,
     val rootPermissions: List<UserRootPermission>,
     val createdAt: Instant,
+    val twoFactorEnabled: Boolean = false,
+    val requireTwoFactor: Boolean = false,
 )
 
 data class UserInvite(

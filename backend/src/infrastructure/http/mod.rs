@@ -4,6 +4,7 @@ pub mod handlers_files;
 pub mod handlers_public;
 pub mod handlers_roots;
 pub mod handlers_shares;
+pub mod handlers_two_factor;
 pub mod handlers_users;
 pub mod rate_limit;
 pub mod state;
@@ -38,6 +39,74 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
             "/api/v1/auth/sessions/{id}",
             delete(handlers_auth::revoke_session),
         )
+        // Two-factor login verification & onboarding
+        .route(
+            "/api/v1/auth/2fa/verify",
+            post(handlers_two_factor::verify_login_code),
+        )
+        .route(
+            "/api/v1/auth/2fa/webauthn/authenticate/start",
+            post(handlers_two_factor::start_login_webauthn),
+        )
+        .route(
+            "/api/v1/auth/2fa/webauthn/authenticate/finish",
+            post(handlers_two_factor::finish_login_webauthn),
+        )
+        .route(
+            "/api/v1/auth/2fa/onboarding/totp/setup",
+            post(handlers_two_factor::onboarding_setup_totp),
+        )
+        .route(
+            "/api/v1/auth/2fa/onboarding/totp/confirm",
+            post(handlers_two_factor::onboarding_confirm_totp),
+        )
+        .route(
+            "/api/v1/auth/2fa/onboarding/webauthn/register/start",
+            post(handlers_two_factor::onboarding_start_webauthn),
+        )
+        .route(
+            "/api/v1/auth/2fa/onboarding/webauthn/register/finish",
+            post(handlers_two_factor::onboarding_finish_webauthn),
+        )
+        // Authenticated user 2FA management
+        .route(
+            "/api/v1/auth/2fa/status",
+            get(handlers_two_factor::get_status),
+        )
+        .route(
+            "/api/v1/auth/2fa/totp/setup",
+            post(handlers_two_factor::setup_totp),
+        )
+        .route(
+            "/api/v1/auth/2fa/totp/confirm",
+            post(handlers_two_factor::confirm_totp),
+        )
+        .route(
+            "/api/v1/auth/2fa/totp/disable",
+            post(handlers_two_factor::disable_totp),
+        )
+        .route(
+            "/api/v1/auth/2fa/recovery-codes/regenerate",
+            post(handlers_two_factor::regenerate_recovery_codes),
+        )
+        .route(
+            "/api/v1/auth/2fa/webauthn/register/start",
+            post(handlers_two_factor::start_webauthn_registration),
+        )
+        .route(
+            "/api/v1/auth/2fa/webauthn/register/finish",
+            post(handlers_two_factor::finish_webauthn_registration),
+        )
+        .route(
+            "/api/v1/auth/2fa/webauthn/{id}",
+            delete(handlers_two_factor::delete_security_key),
+        )
+        // Admin security policy
+        .route(
+            "/api/v1/security/policy",
+            get(handlers_two_factor::get_security_policy)
+                .patch(handlers_two_factor::update_security_policy),
+        )
         .route(
             "/api/v1/invites/{token}",
             get(handlers_users::preview_invite),
@@ -65,6 +134,10 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
         .route(
             "/api/v1/users/{id}/reset-password",
             post(handlers_users::reset_user_password),
+        )
+        .route(
+            "/api/v1/users/{id}/reset-2fa",
+            post(handlers_users::reset_user_two_factor),
         )
         .route("/api/v1/files", get(handlers_files::list_files))
         .route("/api/v1/files/search", get(handlers_files::search_files))
