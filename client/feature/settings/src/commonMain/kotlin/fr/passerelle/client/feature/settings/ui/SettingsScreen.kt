@@ -1,134 +1,99 @@
 package fr.passerelle.client.feature.settings.ui
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import kotlinx.coroutines.delay
-import fr.passerelle.client.core.designsystem.component.PasserelleIconBadge
-import fr.passerelle.client.core.designsystem.component.PasserelleStatusPill
-import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
-import fr.passerelle.client.core.designsystem.component.PasserelleSurfaceCard
 import fr.passerelle.client.core.designsystem.component.PasserelleToolbarButton
+import fr.passerelle.client.core.designsystem.component.PlatformBackHandler
 import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
 import fr.passerelle.client.core.designsystem.error.UiError
-import fr.passerelle.client.core.designsystem.error.resolveMessage
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
 import fr.passerelle.client.core.designsystem.resources.action_delete
 import fr.passerelle.client.core.designsystem.resources.action_refresh
+import fr.passerelle.client.core.designsystem.resources.error_account_disabled
 import fr.passerelle.client.core.designsystem.resources.error_already_exists
+import fr.passerelle.client.core.designsystem.resources.error_forbidden
 import fr.passerelle.client.core.designsystem.resources.error_forbidden_path
 import fr.passerelle.client.core.designsystem.resources.error_generic
 import fr.passerelle.client.core.designsystem.resources.error_invalid_credentials
+import fr.passerelle.client.core.designsystem.resources.error_invalid_invite
 import fr.passerelle.client.core.designsystem.resources.error_invalid_operation
+import fr.passerelle.client.core.designsystem.resources.error_invalid_password
 import fr.passerelle.client.core.designsystem.resources.error_invalid_server_url
 import fr.passerelle.client.core.designsystem.resources.error_invalid_slug
-import fr.passerelle.client.core.designsystem.resources.error_network
-import fr.passerelle.client.core.designsystem.resources.error_not_found
-import fr.passerelle.client.core.designsystem.resources.error_rate_limited
-import fr.passerelle.client.core.designsystem.resources.error_read_only
-import fr.passerelle.client.core.designsystem.resources.error_required_fields
-import fr.passerelle.client.core.designsystem.resources.error_reserved_slug
-import fr.passerelle.client.core.designsystem.resources.error_root_already_exists
-import fr.passerelle.client.core.designsystem.resources.error_server
-import fr.passerelle.client.core.designsystem.resources.error_slug_exists
-import fr.passerelle.client.core.designsystem.resources.error_timeout
-import fr.passerelle.client.core.designsystem.resources.error_unauthorized
-import fr.passerelle.client.core.designsystem.resources.logout_confirm_button
-import fr.passerelle.client.core.designsystem.resources.logout_confirm_message
-import fr.passerelle.client.core.designsystem.resources.logout_confirm_title
-import fr.passerelle.client.core.designsystem.resources.roots_add_button
-import fr.passerelle.client.core.designsystem.resources.roots_badge_static
-import fr.passerelle.client.core.designsystem.resources.roots_delete_action
-import fr.passerelle.client.core.designsystem.resources.roots_empty
-import fr.passerelle.client.core.designsystem.resources.roots_field_name_label
-import fr.passerelle.client.core.designsystem.resources.roots_field_name_placeholder
-import fr.passerelle.client.core.designsystem.resources.roots_field_path_label
-import fr.passerelle.client.core.designsystem.resources.roots_field_path_placeholder
-import fr.passerelle.client.core.designsystem.resources.settings_root_os_readonly_badge
-import fr.passerelle.client.core.designsystem.resources.settings_root_os_readonly_hint
-import fr.passerelle.client.core.designsystem.resources.settings_root_readonly_label
-import fr.passerelle.client.core.designsystem.resources.settings_root_readonly_toggle
-import fr.passerelle.client.core.designsystem.resources.settings_root_readwrite_label
-import fr.passerelle.client.core.designsystem.resources.settings_root_static_hint
-import fr.passerelle.client.core.designsystem.resources.settings_roots_section_subtitle
-import fr.passerelle.client.core.designsystem.resources.settings_roots_section_title
-import fr.passerelle.client.core.designsystem.resources.settings_session_section_subtitle
-import fr.passerelle.client.core.designsystem.resources.settings_session_section_title
-import fr.passerelle.client.core.designsystem.resources.settings_subtitle
-import fr.passerelle.client.core.designsystem.resources.settings_title
-import fr.passerelle.client.core.designsystem.resources.error_account_disabled
-import fr.passerelle.client.core.designsystem.resources.error_forbidden
-import fr.passerelle.client.core.designsystem.resources.error_invalid_invite
-import fr.passerelle.client.core.designsystem.resources.error_invalid_password
 import fr.passerelle.client.core.designsystem.resources.error_invalid_two_factor_code
 import fr.passerelle.client.core.designsystem.resources.error_invalid_username
 import fr.passerelle.client.core.designsystem.resources.error_invite_already_used
 import fr.passerelle.client.core.designsystem.resources.error_invite_expired
 import fr.passerelle.client.core.designsystem.resources.error_last_admin_protected
+import fr.passerelle.client.core.designsystem.resources.error_network
+import fr.passerelle.client.core.designsystem.resources.error_not_found
 import fr.passerelle.client.core.designsystem.resources.error_password_mismatch
 import fr.passerelle.client.core.designsystem.resources.error_password_too_short
+import fr.passerelle.client.core.designsystem.resources.error_rate_limited
+import fr.passerelle.client.core.designsystem.resources.error_read_only
+import fr.passerelle.client.core.designsystem.resources.error_required_fields
+import fr.passerelle.client.core.designsystem.resources.error_reserved_slug
+import fr.passerelle.client.core.designsystem.resources.error_root_already_exists
 import fr.passerelle.client.core.designsystem.resources.error_security_key_cancelled
 import fr.passerelle.client.core.designsystem.resources.error_security_key_failed
 import fr.passerelle.client.core.designsystem.resources.error_security_key_not_found
 import fr.passerelle.client.core.designsystem.resources.error_security_key_unsupported
+import fr.passerelle.client.core.designsystem.resources.error_server
 import fr.passerelle.client.core.designsystem.resources.error_setup_already_completed
+import fr.passerelle.client.core.designsystem.resources.error_slug_exists
+import fr.passerelle.client.core.designsystem.resources.error_timeout
 import fr.passerelle.client.core.designsystem.resources.error_two_factor_challenge_expired
 import fr.passerelle.client.core.designsystem.resources.error_two_factor_required
+import fr.passerelle.client.core.designsystem.resources.error_unauthorized
 import fr.passerelle.client.core.designsystem.resources.error_user_already_exists
+import fr.passerelle.client.core.designsystem.resources.logout_confirm_button
+import fr.passerelle.client.core.designsystem.resources.logout_confirm_message
+import fr.passerelle.client.core.designsystem.resources.logout_confirm_title
+import fr.passerelle.client.core.designsystem.resources.roots_delete_action
 import fr.passerelle.client.core.designsystem.resources.settings_2fa_key_added_snackbar
 import fr.passerelle.client.core.designsystem.resources.settings_2fa_key_deleted_snackbar
 import fr.passerelle.client.core.designsystem.resources.settings_2fa_policy_updated_snackbar
@@ -142,12 +107,16 @@ import fr.passerelle.client.core.designsystem.resources.settings_2fa_totp_disabl
 import fr.passerelle.client.core.designsystem.resources.settings_2fa_totp_disabled_snackbar
 import fr.passerelle.client.core.designsystem.resources.settings_2fa_totp_enabled_snackbar
 import fr.passerelle.client.core.designsystem.resources.settings_2fa_totp_key_copied
+import fr.passerelle.client.core.designsystem.resources.settings_back_to_sections
 import fr.passerelle.client.core.designsystem.resources.settings_invite_copied
 import fr.passerelle.client.core.designsystem.resources.settings_invite_created_title
 import fr.passerelle.client.core.designsystem.resources.settings_invite_revoked
 import fr.passerelle.client.core.designsystem.resources.settings_password_changed
 import fr.passerelle.client.core.designsystem.resources.settings_session_revoked
 import fr.passerelle.client.core.designsystem.resources.settings_sessions_others_revoked
+import fr.passerelle.client.core.designsystem.resources.settings_subtitle
+import fr.passerelle.client.core.designsystem.resources.settings_subtitle_user
+import fr.passerelle.client.core.designsystem.resources.settings_title
 import fr.passerelle.client.core.designsystem.resources.settings_user_2fa_reset_snackbar
 import fr.passerelle.client.core.designsystem.resources.settings_user_created
 import fr.passerelle.client.core.designsystem.resources.settings_user_deleted
@@ -161,15 +130,18 @@ import fr.passerelle.client.core.domain.model.RootFolder
 import fr.passerelle.client.core.domain.model.UserAccount
 import fr.passerelle.client.core.domain.model.UserRole
 import fr.passerelle.client.core.domain.model.UserRootPermission
+import fr.passerelle.client.feature.settings.presentation.SettingsSection
 import fr.passerelle.client.feature.settings.presentation.SettingsUiEvent
 import fr.passerelle.client.feature.settings.presentation.SettingsUiState
 import fr.passerelle.client.feature.settings.presentation.SettingsViewModel
+import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun SettingsRoute(
     viewModel: SettingsViewModel,
+    useTwoPaneLayout: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -179,9 +151,7 @@ fun SettingsRoute(
     val rootDeletedMsg = stringResource(Res.string.snackbar_root_deleted)
     val passwordChangedMsg = stringResource(Res.string.settings_password_changed)
     val sessionRevokedMsg = stringResource(Res.string.settings_session_revoked)
-    val otherSessionsRevokedMsg = stringResource(
-        fr.passerelle.client.core.designsystem.resources.Res.string.settings_sessions_others_revoked,
-    )
+    val otherSessionsRevokedMsg = stringResource(Res.string.settings_sessions_others_revoked)
     val totpEnabledMsg = stringResource(Res.string.settings_2fa_totp_enabled_snackbar)
     val totpDisabledMsg = stringResource(Res.string.settings_2fa_totp_disabled_snackbar)
     val totpSecretCopiedMsg = stringResource(Res.string.settings_2fa_totp_key_copied)
@@ -247,7 +217,10 @@ fun SettingsRoute(
 
     SettingsScreenContent(
         uiState = uiState,
+        useTwoPaneLayout = useTwoPaneLayout,
         snackbarHostState = snackbarHostState,
+        onSelectSection = viewModel::selectSection,
+        onCloseCompactDetail = viewModel::closeCompactDetail,
         onRefreshAll = viewModel::refreshAll,
         onOpenChangePassword = viewModel::openChangePassword,
         onDismissChangePassword = viewModel::dismissChangePassword,
@@ -312,7 +285,10 @@ fun SettingsRoute(
 @Composable
 fun SettingsScreenContent(
     uiState: SettingsUiState,
+    useTwoPaneLayout: Boolean,
     snackbarHostState: SnackbarHostState,
+    onSelectSection: (SettingsSection) -> Unit,
+    onCloseCompactDetail: () -> Unit,
     onRefreshAll: () -> Unit,
     onOpenChangePassword: () -> Unit,
     onDismissChangePassword: () -> Unit,
@@ -372,193 +348,345 @@ fun SettingsScreenContent(
     onConfirmLogout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val hasMultipleSections = uiState.availableSections.size > 1
+    val showCompactBack = hasMultipleSections && !useTwoPaneLayout && uiState.isCompactDetailOpen
+    val refreshEnabled = !uiState.isLoadingRoots && !uiState.isLoadingSessions
+
+    PlatformBackHandler(
+        enabled = showCompactBack,
+        onBack = onCloseCompactDetail,
+    )
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { innerPadding ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState()),
-            contentAlignment = Alignment.TopCenter,
-        ) {
-            Column(
-                modifier = Modifier
-                    .widthIn(max = 840.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = Spacing.md, vertical = Spacing.md),
-                verticalArrangement = Arrangement.spacedBy(Spacing.lg),
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+        val renderSectionDetail: @Composable (SettingsSection) -> Unit = { section ->
+            SettingsSectionDetailContent(
+                section = section,
+                uiState = uiState,
+                onOpenChangePassword = onOpenChangePassword,
+                onOpenTotpSetup = onOpenTotpSetup,
+                onOpenDisableTotp = onOpenDisableTotp,
+                onOpenRegenerateRecoveryCodes = onOpenRegenerateRecoveryCodes,
+                onOpenAddSecurityKey = onOpenAddSecurityKey,
+                onDeleteSecurityKey = onDeleteSecurityKey,
+                onRevokeSession = onRevokeSession,
+                onRevokeOtherSessions = onRevokeOtherSessions,
+                onRequestLogout = onRequestLogout,
+                onNewRootNameChange = onNewRootNameChange,
+                onNewRootPathChange = onNewRootPathChange,
+                onNewRootReadOnlyChange = onNewRootReadOnlyChange,
+                onAddRoot = onAddRoot,
+                onToggleRootReadOnly = onToggleRootReadOnly,
+                onRequestDeleteRoot = onRequestDeleteRoot,
+                onToggleGlobalRequireTwoFactor = onToggleGlobalRequireTwoFactor,
+                onOpenCreateUser = onOpenCreateUser,
+                onOpenCreateInvite = onOpenCreateInvite,
+                onEditUser = onEditUser,
+                onResetPassword = onOpenResetPassword,
+                onResetTwoFactor = onRequestResetUserTwoFactor,
+                onDeleteUser = onRequestDeleteUser,
+                onRevokeInvite = onRevokeInvite,
+            )
+        }
+
+        when {
+            !hasMultipleSections -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 840.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.md, vertical = Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
                     ) {
-                        Text(
-                            text = stringResource(Res.string.settings_title),
-                            style = MaterialTheme.typography.headlineMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
+                        SettingsHeader(
+                            title = stringResource(Res.string.settings_title),
+                            subtitle = stringResource(Res.string.settings_subtitle_user),
+                            refreshEnabled = refreshEnabled,
+                            onRefreshAll = onRefreshAll,
                         )
-                        PasserelleToolbarButton(
-                            tooltipText = stringResource(Res.string.action_refresh),
-                            icon = Icons.Default.Refresh,
-                            onClick = onRefreshAll,
-                            enabled = !uiState.isLoadingRoots && !uiState.isLoadingSessions,
-                        )
+                        renderSectionDetail(SettingsSection.CONNECTION)
                     }
-                    Text(
-                        text = stringResource(Res.string.settings_subtitle),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
                 }
+            }
 
-                if (uiState.isAdmin) {
-                    PasserelleSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(
+            useTwoPaneLayout -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 1200.dp)
+                            .fillMaxSize()
+                            .padding(horizontal = Spacing.lg, vertical = Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+                    ) {
+                        SettingsHeader(
+                            title = stringResource(Res.string.settings_title),
+                            subtitle = stringResource(Res.string.settings_subtitle),
+                            refreshEnabled = refreshEnabled,
+                            onRefreshAll = onRefreshAll,
+                        )
+                        Row(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(Spacing.md),
-                            verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.lg),
                         ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-                                Text(
-                                    text = stringResource(Res.string.settings_roots_section_title),
-                                    style = MaterialTheme.typography.titleLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                )
-                                Text(
-                                    text = stringResource(Res.string.settings_roots_section_subtitle),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Column(
+                                modifier = Modifier
+                                    .width(300.dp)
+                                    .fillMaxHeight()
+                                    .verticalScroll(rememberScrollState())
+                                    .padding(bottom = Spacing.md),
+                            ) {
+                                SettingsSectionList(
+                                    uiState = uiState,
+                                    showSelectionHighlight = true,
+                                    showTrailingChevron = false,
+                                    onSelectSection = onSelectSection,
                                 )
                             }
 
-                            if (uiState.isLoadingRoots) {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                            }
-
-                            if (uiState.rootFolders.isEmpty() && !uiState.isLoadingRoots) {
-                                Text(
-                                    text = stringResource(Res.string.roots_empty),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            } else {
-                                Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                    uiState.rootFolders.forEach { root ->
-                                        val rootId = root.id
-                                        SettingsRootRow(
-                                            root = root,
-                                            isUpdating = rootId != null && rootId in uiState.updatingRootIds,
-                                            isDeleting = rootId != null && rootId in uiState.deletingRootIds,
-                                            onToggleReadOnly = { onToggleRootReadOnly(root) },
-                                            onRequestDelete = { onRequestDeleteRoot(root) },
-                                        )
-                                    }
-                                }
-                            }
-
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                            )
-
-                            Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                                OutlinedTextField(
-                                    value = uiState.newRootPath,
-                                    onValueChange = onNewRootPathChange,
-                                    label = { Text(stringResource(Res.string.roots_field_path_label)) },
-                                    placeholder = { Text(stringResource(Res.string.roots_field_path_placeholder)) },
-                                    singleLine = true,
-                                    enabled = !uiState.isSubmittingRoot,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                OutlinedTextField(
-                                    value = uiState.newRootName,
-                                    onValueChange = onNewRootNameChange,
-                                    label = { Text(stringResource(Res.string.roots_field_name_label)) },
-                                    placeholder = { Text(stringResource(Res.string.roots_field_name_placeholder)) },
-                                    singleLine = true,
-                                    enabled = !uiState.isSubmittingRoot,
-                                    modifier = Modifier.fillMaxWidth(),
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                            key(uiState.selectedSection) {
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(bottom = Spacing.lg),
+                                    verticalArrangement = Arrangement.spacedBy(Spacing.lg),
                                 ) {
-                                    Text(
-                                        text = stringResource(Res.string.settings_root_readonly_toggle),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                    )
-                                    Switch(
-                                        checked = uiState.newRootReadOnly,
-                                        onCheckedChange = onNewRootReadOnlyChange,
-                                        enabled = !uiState.isSubmittingRoot,
-                                        modifier = Modifier.pointerHoverIcon(
-                                            if (!uiState.isSubmittingRoot) PointerIcon.Hand else PointerIcon.Default,
-                                        ),
-                                    )
-                                }
-
-                                if (uiState.rootsError != null) {
-                                    Text(
-                                        text = uiState.rootsError.resolveMessage(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.error,
-                                    )
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.End,
-                                ) {
-                                    FilledTonalButton(
-                                        onClick = onAddRoot,
-                                        enabled = !uiState.isSubmittingRoot && uiState.newRootPath.isNotBlank(),
-                                        modifier = Modifier.pointerHoverIcon(
-                                            if (!uiState.isSubmittingRoot && uiState.newRootPath.isNotBlank()) {
-                                                PointerIcon.Hand
-                                            } else {
-                                                PointerIcon.Default
-                                            },
-                                        ),
-                                    ) {
-                                        if (uiState.isSubmittingRoot) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier
-                                                    .size(16.dp)
-                                                    .padding(end = Spacing.xs),
-                                                strokeWidth = 2.dp,
-                                            )
-                                        } else {
-                                            Icon(
-                                                imageVector = Icons.Default.Add,
-                                                contentDescription = null,
-                                                modifier = Modifier.size(18.dp),
-                                            )
-                                        }
-                                        Text(
-                                            text = stringResource(Res.string.roots_add_button),
-                                            modifier = Modifier.padding(start = Spacing.xs),
-                                        )
-                                    }
+                                    renderSectionDetail(uiState.selectedSection)
                                 }
                             }
                         }
                     }
                 }
+            }
 
+            !uiState.isCompactDetailOpen -> {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                        .verticalScroll(rememberScrollState()),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = 840.dp)
+                            .fillMaxWidth()
+                            .padding(horizontal = Spacing.md, vertical = Spacing.md),
+                        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+                    ) {
+                        SettingsHeader(
+                            title = stringResource(Res.string.settings_title),
+                            subtitle = stringResource(Res.string.settings_subtitle),
+                            refreshEnabled = refreshEnabled,
+                            onRefreshAll = onRefreshAll,
+                        )
+                        SettingsSectionList(
+                            uiState = uiState,
+                            showSelectionHighlight = false,
+                            showTrailingChevron = true,
+                            onSelectSection = onSelectSection,
+                        )
+                    }
+                }
+            }
+
+            else -> {
+                key(uiState.selectedSection) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding)
+                            .verticalScroll(rememberScrollState()),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 840.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = Spacing.md, vertical = Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+                        ) {
+                            SettingsCompactDetailHeader(
+                                title = settingsSectionTitle(uiState.selectedSection),
+                                refreshEnabled = refreshEnabled,
+                                onNavigateBack = onCloseCompactDetail,
+                                onRefreshAll = onRefreshAll,
+                            )
+                            renderSectionDetail(uiState.selectedSection)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    SettingsDialogs(
+        uiState = uiState,
+        onDismissChangePassword = onDismissChangePassword,
+        onSubmitChangePassword = onSubmitChangePassword,
+        onDismissTotpSetup = onDismissTotpSetup,
+        onConfirmTotpSetup = onConfirmTotpSetup,
+        onCopyTotpSecret = onCopyTotpSecret,
+        onDismissDisableTotp = onDismissDisableTotp,
+        onSubmitDisableTotp = onSubmitDisableTotp,
+        onDismissRegenerateRecoveryCodes = onDismissRegenerateRecoveryCodes,
+        onSubmitRegenerateRecoveryCodes = onSubmitRegenerateRecoveryCodes,
+        onDismissGeneratedRecoveryCodes = onDismissGeneratedRecoveryCodes,
+        onCopyRecoveryCodes = onCopyRecoveryCodes,
+        onDismissAddSecurityKey = onDismissAddSecurityKey,
+        onSubmitAddSecurityKey = onSubmitAddSecurityKey,
+        onDismissCreateUser = onDismissCreateUser,
+        onSubmitCreateUser = onSubmitCreateUser,
+        onDismissEditUser = onDismissEditUser,
+        onSubmitEditUser = onSubmitEditUser,
+        onDismissResetPassword = onDismissResetPassword,
+        onSubmitResetPassword = onSubmitResetPassword,
+        onDismissResetUserTwoFactor = onDismissResetUserTwoFactor,
+        onConfirmResetUserTwoFactor = onConfirmResetUserTwoFactor,
+        onDismissDeleteUser = onDismissDeleteUser,
+        onConfirmDeleteUser = onConfirmDeleteUser,
+        onDismissCreateInvite = onDismissCreateInvite,
+        onSubmitCreateInvite = onSubmitCreateInvite,
+        onDismissCreatedInvite = onDismissCreatedInvite,
+        buildInviteUrl = buildInviteUrl,
+        onCopyInviteLink = onCopyInviteLink,
+        onShareInviteLink = onShareInviteLink,
+        onDismissDeleteRoot = onDismissDeleteRoot,
+        onConfirmDeleteRoot = onConfirmDeleteRoot,
+        onDismissLogout = onDismissLogout,
+        onConfirmLogout = onConfirmLogout,
+    )
+}
+
+@Composable
+private fun SettingsHeader(
+    title: String,
+    subtitle: String,
+    refreshEnabled: Boolean,
+    onRefreshAll: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.headlineMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            PasserelleToolbarButton(
+                tooltipText = stringResource(Res.string.action_refresh),
+                icon = Icons.Default.Refresh,
+                onClick = onRefreshAll,
+                enabled = refreshEnabled,
+            )
+        }
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SettingsCompactDetailHeader(
+    title: String,
+    refreshEnabled: Boolean,
+    onNavigateBack: () -> Unit,
+    onRefreshAll: () -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
+    ) {
+        IconButton(
+            onClick = onNavigateBack,
+            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+        ) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                contentDescription = stringResource(Res.string.settings_back_to_sections),
+                tint = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        PasserelleToolbarButton(
+            tooltipText = stringResource(Res.string.action_refresh),
+            icon = Icons.Default.Refresh,
+            onClick = onRefreshAll,
+            enabled = refreshEnabled,
+        )
+    }
+}
+
+@Composable
+private fun SettingsSectionDetailContent(
+    section: SettingsSection,
+    uiState: SettingsUiState,
+    onOpenChangePassword: () -> Unit,
+    onOpenTotpSetup: () -> Unit,
+    onOpenDisableTotp: () -> Unit,
+    onOpenRegenerateRecoveryCodes: () -> Unit,
+    onOpenAddSecurityKey: () -> Unit,
+    onDeleteSecurityKey: (String) -> Unit,
+    onRevokeSession: (String) -> Unit,
+    onRevokeOtherSessions: () -> Unit,
+    onRequestLogout: () -> Unit,
+    onNewRootNameChange: (String) -> Unit,
+    onNewRootPathChange: (String) -> Unit,
+    onNewRootReadOnlyChange: (Boolean) -> Unit,
+    onAddRoot: () -> Unit,
+    onToggleRootReadOnly: (RootFolder) -> Unit,
+    onRequestDeleteRoot: (RootFolder) -> Unit,
+    onToggleGlobalRequireTwoFactor: (Boolean) -> Unit,
+    onOpenCreateUser: () -> Unit,
+    onOpenCreateInvite: () -> Unit,
+    onEditUser: (UserAccount) -> Unit,
+    onResetPassword: (UserAccount) -> Unit,
+    onResetTwoFactor: (UserAccount) -> Unit,
+    onDeleteUser: (UserAccount) -> Unit,
+    onRevokeInvite: (String) -> Unit,
+) {
+    when (section) {
+        SettingsSection.CONNECTION -> {
+            Column(verticalArrangement = Arrangement.spacedBy(Spacing.lg)) {
                 SettingsAccountCard(
                     currentUser = uiState.currentUser,
                     onOpenChangePassword = onOpenChangePassword,
                 )
-
                 SettingsTwoFactorCard(
                     status = uiState.twoFactorStatus,
                     isLoading = uiState.isLoadingTwoFactor,
@@ -571,7 +699,6 @@ fun SettingsScreenContent(
                     onOpenAddSecurityKey = onOpenAddSecurityKey,
                     onDeleteSecurityKey = onDeleteSecurityKey,
                 )
-
                 SettingsSessionsCard(
                     sessions = uiState.sessions,
                     isLoading = uiState.isLoadingSessions,
@@ -580,75 +707,94 @@ fun SettingsScreenContent(
                     onRevokeSession = onRevokeSession,
                     onRevokeOtherSessions = onRevokeOtherSessions,
                 )
+                SettingsLogoutCard(
+                    onRequestLogout = onRequestLogout,
+                )
+            }
+        }
 
-                if (uiState.isAdmin) {
-                    SettingsUsersCard(
-                        currentUserId = uiState.currentUser?.id,
-                        users = uiState.users,
-                        invites = uiState.invites,
-                        isLoading = uiState.isLoadingUsers,
-                        securityPolicy = uiState.securityPolicy,
-                        isUpdatingSecurityPolicy = uiState.isUpdatingSecurityPolicy,
-                        onToggleGlobalRequireTwoFactor = onToggleGlobalRequireTwoFactor,
-                        onOpenCreateUser = onOpenCreateUser,
-                        onOpenCreateInvite = onOpenCreateInvite,
-                        onEditUser = onEditUser,
-                        onResetPassword = onOpenResetPassword,
-                        onResetTwoFactor = onRequestResetUserTwoFactor,
-                        onDeleteUser = onRequestDeleteUser,
-                        onRevokeInvite = onRevokeInvite,
-                    )
-                }
+        SettingsSection.FOLDERS -> {
+            if (uiState.isAdmin) {
+                SettingsFoldersCard(
+                    rootFolders = uiState.rootFolders,
+                    isLoadingRoots = uiState.isLoadingRoots,
+                    updatingRootIds = uiState.updatingRootIds,
+                    deletingRootIds = uiState.deletingRootIds,
+                    newRootName = uiState.newRootName,
+                    newRootPath = uiState.newRootPath,
+                    newRootReadOnly = uiState.newRootReadOnly,
+                    isSubmittingRoot = uiState.isSubmittingRoot,
+                    rootsError = uiState.rootsError,
+                    onNewRootNameChange = onNewRootNameChange,
+                    onNewRootPathChange = onNewRootPathChange,
+                    onNewRootReadOnlyChange = onNewRootReadOnlyChange,
+                    onAddRoot = onAddRoot,
+                    onToggleRootReadOnly = onToggleRootReadOnly,
+                    onRequestDeleteRoot = onRequestDeleteRoot,
+                )
+            }
+        }
 
-                PasserelleSurfaceCard(modifier = Modifier.fillMaxWidth()) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(Spacing.md),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                    ) {
-                        Column(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                        ) {
-                            Text(
-                                text = stringResource(Res.string.settings_session_section_title),
-                                style = MaterialTheme.typography.titleLarge,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Text(
-                                text = stringResource(Res.string.settings_session_section_subtitle),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = onRequestLogout,
-                            shape = CircleShape,
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                contentColor = MaterialTheme.colorScheme.error,
-                            ),
-                            border = BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.error.copy(alpha = 0.6f),
-                            ),
-                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
-                        ) {
-                            Icon(
-                                imageVector = PasserelleIcons.Logout,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Spacer(modifier = Modifier.size(Spacing.xs))
-                            Text(stringResource(Res.string.logout_confirm_button))
-                        }
-                    }
-                }
+        SettingsSection.USERS -> {
+            if (uiState.isAdmin) {
+                SettingsUsersCard(
+                    currentUserId = uiState.currentUser?.id,
+                    users = uiState.users,
+                    invites = uiState.invites,
+                    isLoading = uiState.isLoadingUsers,
+                    securityPolicy = uiState.securityPolicy,
+                    isUpdatingSecurityPolicy = uiState.isUpdatingSecurityPolicy,
+                    onToggleGlobalRequireTwoFactor = onToggleGlobalRequireTwoFactor,
+                    onOpenCreateUser = onOpenCreateUser,
+                    onOpenCreateInvite = onOpenCreateInvite,
+                    onEditUser = onEditUser,
+                    onResetPassword = onResetPassword,
+                    onResetTwoFactor = onResetTwoFactor,
+                    onDeleteUser = onDeleteUser,
+                    onRevokeInvite = onRevokeInvite,
+                )
             }
         }
     }
+}
 
+@Composable
+private fun SettingsDialogs(
+    uiState: SettingsUiState,
+    onDismissChangePassword: () -> Unit,
+    onSubmitChangePassword: (String, String, String) -> Unit,
+    onDismissTotpSetup: () -> Unit,
+    onConfirmTotpSetup: (String) -> Unit,
+    onCopyTotpSecret: (String) -> Unit,
+    onDismissDisableTotp: () -> Unit,
+    onSubmitDisableTotp: (String) -> Unit,
+    onDismissRegenerateRecoveryCodes: () -> Unit,
+    onSubmitRegenerateRecoveryCodes: (String) -> Unit,
+    onDismissGeneratedRecoveryCodes: () -> Unit,
+    onCopyRecoveryCodes: (List<String>) -> Unit,
+    onDismissAddSecurityKey: () -> Unit,
+    onSubmitAddSecurityKey: (String) -> Unit,
+    onDismissCreateUser: () -> Unit,
+    onSubmitCreateUser: (String, String, UserRole, List<UserRootPermission>, Boolean) -> Unit,
+    onDismissEditUser: () -> Unit,
+    onSubmitEditUser: (String, UserRole, Boolean, List<UserRootPermission>, Boolean) -> Unit,
+    onDismissResetPassword: () -> Unit,
+    onSubmitResetPassword: (String, String) -> Unit,
+    onDismissResetUserTwoFactor: () -> Unit,
+    onConfirmResetUserTwoFactor: () -> Unit,
+    onDismissDeleteUser: () -> Unit,
+    onConfirmDeleteUser: () -> Unit,
+    onDismissCreateInvite: () -> Unit,
+    onSubmitCreateInvite: (UserRole, List<UserRootPermission>, Long) -> Unit,
+    onDismissCreatedInvite: () -> Unit,
+    buildInviteUrl: (String) -> String,
+    onCopyInviteLink: (String) -> Unit,
+    onShareInviteLink: (String) -> Unit,
+    onDismissDeleteRoot: () -> Unit,
+    onConfirmDeleteRoot: () -> Unit,
+    onDismissLogout: () -> Unit,
+    onConfirmLogout: () -> Unit,
+) {
     if (uiState.isChangePasswordOpen) {
         ChangePasswordDialog(
             isSubmitting = uiState.isChangingPassword,
@@ -857,144 +1003,6 @@ fun SettingsScreenContent(
                 }
             },
         )
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun SettingsRootRow(
-    root: RootFolder,
-    isUpdating: Boolean,
-    isDeleting: Boolean,
-    onToggleReadOnly: () -> Unit,
-    onRequestDelete: () -> Unit,
-) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
-        shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Spacing.md, vertical = Spacing.sm + Spacing.xs),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-        ) {
-            PasserelleIconBadge(
-                icon = PasserelleIcons.Folder,
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            )
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-            ) {
-                Text(
-                    text = root.name,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = root.path,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                    verticalArrangement = Arrangement.spacedBy(Spacing.xs),
-                ) {
-                    if (root.isStatic) {
-                        PasserelleStatusPill(
-                            label = stringResource(Res.string.roots_badge_static),
-                            tone = PasserelleStatusTone.NEUTRAL,
-                        )
-                    }
-                    when {
-                        root.isOsReadOnly -> {
-                            PasserelleStatusPill(
-                                label = stringResource(Res.string.settings_root_os_readonly_badge),
-                                tone = PasserelleStatusTone.NEUTRAL,
-                            )
-                        }
-                        root.isReadOnly -> {
-                            PasserelleStatusPill(
-                                label = stringResource(Res.string.settings_root_readonly_label),
-                                tone = PasserelleStatusTone.NEUTRAL,
-                                leadingDot = true,
-                            )
-                        }
-                        else -> {
-                            PasserelleStatusPill(
-                                label = stringResource(Res.string.settings_root_readwrite_label),
-                                tone = PasserelleStatusTone.ACTIVE,
-                                leadingDot = true,
-                            )
-                        }
-                    }
-                }
-                if (root.isStatic) {
-                    Text(
-                        text = stringResource(Res.string.settings_root_static_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else if (root.isOsReadOnly) {
-                    Text(
-                        text = stringResource(Res.string.settings_root_os_readonly_hint),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-
-            if (!root.isStatic && root.id != null) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(Spacing.xs),
-                ) {
-                    val switchEnabled = !root.isOsReadOnly && !isUpdating && !isDeleting
-                    val readOnlyToggleLabel = stringResource(Res.string.settings_root_readonly_toggle)
-                    Switch(
-                        checked = root.isReadOnly,
-                        onCheckedChange = { onToggleReadOnly() },
-                        enabled = switchEnabled,
-                        modifier = Modifier
-                            .semantics { contentDescription = readOnlyToggleLabel }
-                            .pointerHoverIcon(
-                                if (switchEnabled) PointerIcon.Hand else PointerIcon.Default,
-                            ),
-                    )
-                    if (isDeleting) {
-                        CircularProgressIndicator(
-                            modifier = Modifier
-                                .padding(Spacing.sm)
-                                .size(20.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        IconButton(
-                            onClick = onRequestDelete,
-                            enabled = !isUpdating,
-                            modifier = Modifier.pointerHoverIcon(
-                                if (!isUpdating) PointerIcon.Hand else PointerIcon.Default,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = PasserelleIcons.Delete,
-                                contentDescription = stringResource(Res.string.roots_delete_action),
-                                tint = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                    }
-                }
-            }
-        }
     }
 }
 

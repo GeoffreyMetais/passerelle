@@ -129,7 +129,17 @@ class SettingsViewModel(
         usersAndInvites,
         twoFactorAndPolicy,
     ) { local, currentUser, roots, (users, invites), (twoFactorStatus, securityPolicy) ->
+        val isAdmin = currentUser?.role == UserRole.ADMIN
+        val sections = availableSettingsSections(isAdmin)
+        val effectiveSection = if (local.selectedSection in sections) {
+            local.selectedSection
+        } else {
+            SettingsSection.CONNECTION
+        }
+        val effectiveCompactDetailOpen = local.isCompactDetailOpen && sections.size > 1
         local.copy(
+            selectedSection = effectiveSection,
+            isCompactDetailOpen = effectiveCompactDetailOpen,
             currentUser = currentUser,
             rootFolders = roots,
             users = users,
@@ -162,9 +172,15 @@ class SettingsViewModel(
     init {
         viewModelScope.launch {
             observeCurrentUserUseCase().collect { user ->
-                if (user == null) {
+                if (user == null || user.role != UserRole.ADMIN) {
                     loadedAdminData = false
-                } else if (user.role == UserRole.ADMIN && !loadedAdminData) {
+                    _uiState.update {
+                        it.copy(
+                            selectedSection = SettingsSection.CONNECTION,
+                            isCompactDetailOpen = false,
+                        )
+                    }
+                } else if (!loadedAdminData) {
                     loadedAdminData = true
                     refreshRoots()
                     refreshUsersAndInvites()
@@ -177,6 +193,20 @@ class SettingsViewModel(
         }
         refreshSessions()
         refreshTwoFactorStatus()
+    }
+
+    fun selectSection(section: SettingsSection) {
+        if (section !in uiState.value.availableSections) return
+        _uiState.update {
+            it.copy(
+                selectedSection = section,
+                isCompactDetailOpen = uiState.value.availableSections.size > 1,
+            )
+        }
+    }
+
+    fun closeCompactDetail() {
+        _uiState.update { it.copy(isCompactDetailOpen = false) }
     }
 
     fun refreshAll() {

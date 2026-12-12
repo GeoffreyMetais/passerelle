@@ -869,4 +869,71 @@ class SettingsViewModelTest {
         assertEquals("u-2fa", userRepo.lastResetTwoFactorUserId)
         assertFalse(viewModel.uiState.value.users.single().twoFactorEnabled)
     }
+
+    @Test
+    fun `admin sees all three settings sections in order and navigates compact detail`() = runTest {
+        val initial = viewModel.uiState.value
+        assertEquals(
+            listOf(SettingsSection.CONNECTION, SettingsSection.FOLDERS, SettingsSection.USERS),
+            initial.availableSections,
+        )
+        assertEquals(SettingsSection.CONNECTION, initial.selectedSection)
+        assertFalse(initial.isCompactDetailOpen)
+
+        viewModel.selectSection(SettingsSection.FOLDERS)
+        assertEquals(SettingsSection.FOLDERS, viewModel.uiState.value.selectedSection)
+        assertTrue(viewModel.uiState.value.isCompactDetailOpen)
+
+        viewModel.closeCompactDetail()
+        assertEquals(SettingsSection.FOLDERS, viewModel.uiState.value.selectedSection)
+        assertFalse(viewModel.uiState.value.isCompactDetailOpen)
+
+        viewModel.selectSection(SettingsSection.USERS)
+        assertEquals(SettingsSection.USERS, viewModel.uiState.value.selectedSection)
+        assertTrue(viewModel.uiState.value.isCompactDetailOpen)
+    }
+
+    @Test
+    fun `non-admin user only sees connection section and cannot select admin-only sections`() = runTest {
+        authRepo.currentUser.value = fr.passerelle.client.core.domain.model.CurrentUser(
+            id = "user-1",
+            username = "alice",
+            role = fr.passerelle.client.core.domain.model.UserRole.USER,
+            rootPermissions = emptyList(),
+            createdAt = NOW,
+        )
+
+        val state = viewModel.uiState.value
+        assertEquals(listOf(SettingsSection.CONNECTION), state.availableSections)
+        assertEquals(SettingsSection.CONNECTION, state.selectedSection)
+
+        viewModel.selectSection(SettingsSection.FOLDERS)
+        assertEquals(SettingsSection.CONNECTION, viewModel.uiState.value.selectedSection)
+        assertFalse(viewModel.uiState.value.isCompactDetailOpen)
+
+        viewModel.selectSection(SettingsSection.USERS)
+        assertEquals(SettingsSection.CONNECTION, viewModel.uiState.value.selectedSection)
+        assertFalse(viewModel.uiState.value.isCompactDetailOpen)
+    }
+
+    @Test
+    fun `role downgrade from admin to user resets selected section to connection`() = runTest {
+        viewModel.selectSection(SettingsSection.USERS)
+        assertEquals(SettingsSection.USERS, viewModel.uiState.value.selectedSection)
+        assertTrue(viewModel.uiState.value.isCompactDetailOpen)
+
+        authRepo.currentUser.value = fr.passerelle.client.core.domain.model.CurrentUser(
+            id = "user-1",
+            username = "alice",
+            role = fr.passerelle.client.core.domain.model.UserRole.USER,
+            rootPermissions = emptyList(),
+            createdAt = NOW,
+        )
+
+        val downgraded = viewModel.uiState.value
+        assertEquals(listOf(SettingsSection.CONNECTION), downgraded.availableSections)
+        assertEquals(SettingsSection.CONNECTION, downgraded.selectedSection)
+        assertFalse(downgraded.isCompactDetailOpen)
+    }
 }
+

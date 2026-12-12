@@ -130,7 +130,24 @@
     <string name="shares_qr_title">QR Code du lien</string>
 
     <string name="settings_title">Paramètres</string>
-    <string name="settings_subtitle">Gérez les dossiers accessibles et votre session</string>
+    <string name="settings_subtitle">Gérez votre connexion, les dossiers accessibles et les utilisateurs</string>
+    <string name="settings_subtitle_user">Gérez votre compte, la double authentification et vos appareils</string>
+    <string name="settings_back_to_sections">Retour aux paramètres</string>
+    <string name="settings_section_connection_title">Connexion</string>
+    <string name="settings_section_connection_subtitle">Compte, double authentification et appareils connectés.</string>
+    <string name="settings_section_folders_title">Dossiers accessibles</string>
+    <string name="settings_section_users_title">Utilisateurs</string>
+    <string name="settings_summary_2fa_enabled">2FA activée</string>
+    <string name="settings_summary_2fa_disabled">2FA désactivée</string>
+    <string name="settings_summary_session_one">1 appareil</string>
+    <string name="settings_summary_session_many">%1$d appareils</string>
+    <string name="settings_summary_folder_none">Aucun dossier</string>
+    <string name="settings_summary_folder_one">1 dossier</string>
+    <string name="settings_summary_folder_many">%1$d dossiers</string>
+    <string name="settings_summary_user_one">1 utilisateur</string>
+    <string name="settings_summary_user_many">%1$d utilisateurs</string>
+    <string name="settings_summary_invite_one">1 invitation</string>
+    <string name="settings_summary_invite_many">%1$d invitations</string>
     <string name="settings_roots_section_title">Dossiers accessibles</string>
     <string name="settings_roots_section_subtitle">Configurez les dossiers exposés par Passerelle et leur mode d’accès.</string>
     <string name="settings_root_readonly_toggle">Lecture seule</string>
@@ -140,7 +157,7 @@
     <string name="settings_root_os_readonly_hint">Le système de fichiers sous-jacent est monté en lecture seule.</string>
     <string name="settings_root_static_hint">Défini via la configuration serveur</string>
     <string name="settings_session_section_title">Session</string>
-    <string name="settings_session_section_subtitle">Fermez votre session administrateur sur cet appareil.</string>
+    <string name="settings_session_section_subtitle">Fermez votre session sur cet appareil.</string>
 
     <string name="logout_confirm_title">Se déconnecter ?</string>
     <string name="logout_confirm_message">Vous devrez vous reconnecter pour gérer vos fichiers et vos liens de partage.</string>

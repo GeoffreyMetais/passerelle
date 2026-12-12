@@ -1,0 +1,235 @@
+package fr.passerelle.client.feature.settings.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import fr.passerelle.client.core.designsystem.component.PasserelleIconBadge
+import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
+import fr.passerelle.client.core.designsystem.resources.Res
+import fr.passerelle.client.core.designsystem.resources.settings_section_connection_subtitle
+import fr.passerelle.client.core.designsystem.resources.settings_section_connection_title
+import fr.passerelle.client.core.designsystem.resources.settings_section_folders_title
+import fr.passerelle.client.core.designsystem.resources.settings_section_users_title
+import fr.passerelle.client.core.designsystem.resources.settings_summary_2fa_disabled
+import fr.passerelle.client.core.designsystem.resources.settings_summary_2fa_enabled
+import fr.passerelle.client.core.designsystem.resources.settings_summary_folder_many
+import fr.passerelle.client.core.designsystem.resources.settings_summary_folder_none
+import fr.passerelle.client.core.designsystem.resources.settings_summary_folder_one
+import fr.passerelle.client.core.designsystem.resources.settings_summary_invite_many
+import fr.passerelle.client.core.designsystem.resources.settings_summary_invite_one
+import fr.passerelle.client.core.designsystem.resources.settings_summary_session_many
+import fr.passerelle.client.core.designsystem.resources.settings_summary_session_one
+import fr.passerelle.client.core.designsystem.resources.settings_summary_user_many
+import fr.passerelle.client.core.designsystem.resources.settings_summary_user_one
+import fr.passerelle.client.core.designsystem.theme.Spacing
+import fr.passerelle.client.feature.settings.presentation.SettingsSection
+import fr.passerelle.client.feature.settings.presentation.SettingsUiState
+import org.jetbrains.compose.resources.stringResource
+
+@Composable
+internal fun SettingsSectionList(
+    uiState: SettingsUiState,
+    showSelectionHighlight: Boolean,
+    showTrailingChevron: Boolean,
+    onSelectSection: (SettingsSection) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(Spacing.sm),
+    ) {
+        uiState.availableSections.forEach { section ->
+            val isSelected = showSelectionHighlight && uiState.selectedSection == section
+            SettingsSectionListItem(
+                title = settingsSectionTitle(section),
+                summary = settingsSectionSummary(section, uiState),
+                icon = settingsSectionIcon(section),
+                isSelected = isSelected,
+                showTrailingChevron = showTrailingChevron,
+                onClick = { onSelectSection(section) },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun settingsSectionTitle(section: SettingsSection): String = when (section) {
+    SettingsSection.CONNECTION -> stringResource(Res.string.settings_section_connection_title)
+    SettingsSection.FOLDERS -> stringResource(Res.string.settings_section_folders_title)
+    SettingsSection.USERS -> stringResource(Res.string.settings_section_users_title)
+}
+
+internal fun settingsSectionIcon(section: SettingsSection): ImageVector = when (section) {
+    SettingsSection.CONNECTION -> PasserelleIcons.Lock
+    SettingsSection.FOLDERS -> PasserelleIcons.Folder
+    SettingsSection.USERS -> PasserelleIcons.Group
+}
+
+internal fun formatSettingsSummary(vararg parts: String?): String = parts
+    .asSequence()
+    .filterNotNull()
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+    .joinToString(" · ")
+
+@Composable
+internal fun settingsSectionSummary(
+    section: SettingsSection,
+    uiState: SettingsUiState,
+): String = when (section) {
+    SettingsSection.CONNECTION -> {
+        val usernamePart = uiState.currentUser?.username?.takeIf { it.isNotBlank() }
+        val twoFactorPart = uiState.twoFactorStatus?.let { status ->
+            stringResource(
+                if (status.twoFactorEnabled) {
+                    Res.string.settings_summary_2fa_enabled
+                } else {
+                    Res.string.settings_summary_2fa_disabled
+                },
+            )
+        }
+        val sessionPart = when (val sessionCount = uiState.sessions.size) {
+            0 -> null
+            1 -> stringResource(Res.string.settings_summary_session_one)
+            else -> stringResource(Res.string.settings_summary_session_many, sessionCount)
+        }
+        val fallback = stringResource(Res.string.settings_section_connection_subtitle)
+        formatSettingsSummary(usernamePart, twoFactorPart, sessionPart).ifEmpty { fallback }
+    }
+    SettingsSection.FOLDERS -> {
+        when (val count = uiState.rootFolders.size) {
+            0 -> stringResource(Res.string.settings_summary_folder_none)
+            1 -> stringResource(Res.string.settings_summary_folder_one)
+            else -> stringResource(Res.string.settings_summary_folder_many, count)
+        }
+    }
+    SettingsSection.USERS -> {
+        val usersPart = when (val userCount = uiState.users.size) {
+            1 -> stringResource(Res.string.settings_summary_user_one)
+            else -> stringResource(Res.string.settings_summary_user_many, userCount)
+        }
+        val invitesPart = when (val inviteCount = uiState.invites.size) {
+            0 -> null
+            1 -> stringResource(Res.string.settings_summary_invite_one)
+            else -> stringResource(Res.string.settings_summary_invite_many, inviteCount)
+        }
+        formatSettingsSummary(usersPart, invitesPart)
+    }
+}
+
+@Composable
+private fun SettingsSectionListItem(
+    title: String,
+    summary: String,
+    icon: ImageVector,
+    isSelected: Boolean,
+    showTrailingChevron: Boolean,
+    onClick: () -> Unit,
+) {
+    val containerColor = if (isSelected) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLowest
+    }
+    val titleColor = if (isSelected) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val summaryColor = if (isSelected) {
+        MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f)
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val border = if (isSelected) {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+    } else {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
+    }
+    val badgeContainer = if (isSelected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.primaryContainer
+    }
+    val badgeContent = if (isSelected) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onPrimaryContainer
+    }
+
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = containerColor,
+        border = border,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
+            .semantics { selected = isSelected }
+            .clickable(role = Role.Tab, onClick = onClick)
+            .pointerHoverIcon(PointerIcon.Hand),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Spacing.md, vertical = Spacing.md),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+        ) {
+            PasserelleIconBadge(
+                icon = icon,
+                containerColor = badgeContainer,
+                contentColor = badgeContent,
+            )
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = summaryColor,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            if (showTrailingChevron) {
+                Icon(
+                    imageVector = PasserelleIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
