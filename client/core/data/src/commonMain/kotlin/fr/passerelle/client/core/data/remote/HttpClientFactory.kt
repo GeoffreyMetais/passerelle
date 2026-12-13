@@ -29,6 +29,7 @@ import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
+import io.ktor.client.statement.request
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -38,7 +39,7 @@ import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.Clock
+import kotlin.time.Clock
 import kotlinx.serialization.json.Json
 
 internal val PasserelleJson = Json {
@@ -138,14 +139,13 @@ internal fun createPasserelleHttpClient(
             throw e
         } catch (e: ClientRequestException) {
             when (e.response.status) {
-                HttpStatusCode.Unauthorized,
-                HttpStatusCode.Forbidden,
-                HttpStatusCode.BadRequest,
-                -> {
+                HttpStatusCode.RequestTimeout,
+                HttpStatusCode.TooManyRequests,
+                -> transientRefreshFailedAccessToken = currentAccessToken
+                else -> {
                     transientRefreshFailedAccessToken = null
                     invalidateSession(sessionStore, client, localCache)
                 }
-                else -> transientRefreshFailedAccessToken = currentAccessToken
             }
             null
         } catch (_: Throwable) {
@@ -209,6 +209,9 @@ internal fun createPasserelleHttpClient(
                 }
 
                 refreshTokens {
+                    if (isCredentialCheckEndpoint(response.request.url.encodedPath)) {
+                        return@refreshTokens null
+                    }
                     performTokenRefresh(
                         client = client,
                         fallbackAccessToken = oldTokens?.accessToken,

@@ -24,7 +24,7 @@ import fr.passerelle.client.core.domain.model.EncryptionMode
 import fr.passerelle.client.core.domain.model.ShareKind
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.UpdateShareParams
-import kotlinx.datetime.Instant
+import kotlin.time.Instant
 
 internal fun AuthSessionDto.toDomain(): AuthSession = AuthSession(
     accessToken = accessToken,

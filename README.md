@@ -221,8 +221,8 @@ Prerequisites: JDK 21 and Android SDK (`platforms;android-35`).
 
 ```bash
 cd client
-./gradlew testDebugUnitTest wasmJsBrowserTest --no-daemon
-./gradlew :composeApp:assembleDebug --no-daemon
+./gradlew :core:domain:jvmTest testAndroidHostTest --no-daemon
+./gradlew :androidApp:assembleDebug --no-daemon
 ./gradlew :composeApp:wasmJsBrowserDistribution --no-daemon
 ```
 

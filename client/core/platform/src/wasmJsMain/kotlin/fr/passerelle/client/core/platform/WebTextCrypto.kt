@@ -47,7 +47,7 @@ async (plaintext, keyB64, ivB64) => {
     return u8ToB64(new Uint8Array(cipherBuf));
 }
 """)
-private external fun jsEncryptRandom(plaintext: String, keyB64: String, ivB64: String): Promise<JsAny?>
+private external fun jsEncryptRandom(plaintext: String, keyB64: String, ivB64: String): Promise<JsString>
 
 @JsFun("""
 async (cipherB64, keyB64, ivB64) => {
@@ -73,7 +73,7 @@ async (cipherB64, keyB64, ivB64) => {
     return new TextDecoder().decode(plainBuf);
 }
 """)
-private external fun jsDecryptKey(cipherB64: String, keyB64: String, ivB64: String): Promise<JsAny?>
+private external fun jsDecryptKey(cipherB64: String, keyB64: String, ivB64: String): Promise<JsString>
 
 @JsFun("""
 async (plaintext, passphrase, saltB64, ivB64) => {
@@ -116,7 +116,7 @@ private external fun jsEncryptPassphrase(
     passphrase: String,
     saltB64: String,
     ivB64: String,
-): Promise<JsAny?>
+): Promise<JsString>
 
 @JsFun("""
 async (cipherB64, passphrase, saltB64, ivB64) => {
@@ -154,7 +154,7 @@ private external fun jsDecryptPassphrase(
     passphrase: String,
     saltB64: String,
     ivB64: String,
-): Promise<JsAny?>
+): Promise<JsString>
 
 actual class TextCryptoProvider actual constructor() {
     actual suspend fun encryptWithRandomKey(plaintext: String): EncryptedPayload {

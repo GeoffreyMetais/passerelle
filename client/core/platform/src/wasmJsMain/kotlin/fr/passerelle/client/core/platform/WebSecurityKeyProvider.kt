@@ -92,7 +92,7 @@ async (optionsJson) => {
     }
 }
 """)
-private external fun jsCreateWebAuthnCredential(optionsJson: String): Promise<JsAny?>
+private external fun jsCreateWebAuthnCredential(optionsJson: String): Promise<JsString>
 
 @JsFun("""
 async (optionsJson) => {
@@ -152,7 +152,7 @@ async (optionsJson) => {
     }
 }
 """)
-private external fun jsGetWebAuthnAssertion(optionsJson: String): Promise<JsAny?>
+private external fun jsGetWebAuthnAssertion(optionsJson: String): Promise<JsString>
 
 @Serializable
 private data class WebAuthnBridgeEnvelope(
