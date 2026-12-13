@@ -114,6 +114,28 @@ internal fun navBackDepthFor(destination: AppDestination?): Int = when (destinat
     null -> 0
 }
 
+internal enum class TopLevelTabAction {
+    NO_OP,
+    SWITCH_TAB,
+    POP_FILES_TO_ROOT,
+}
+
+internal fun resolveTopLevelTabAction(
+    currentDestination: AppDestination?,
+    targetDestination: AppDestination,
+): TopLevelTabAction = when {
+    targetDestination is AppDestination.Files &&
+        currentDestination is AppDestination.Files &&
+        currentDestination.path.trim('/').isNotEmpty() -> TopLevelTabAction.POP_FILES_TO_ROOT
+
+    targetDestination is AppDestination.Files &&
+        currentDestination is AppDestination.Files -> TopLevelTabAction.NO_OP
+
+    currentDestination == targetDestination -> TopLevelTabAction.NO_OP
+
+    else -> TopLevelTabAction.SWITCH_TAB
+}
+
 internal fun navigationSuiteTypeFor(
     widthSizeClass: WindowWidthSizeClass,
 ): NavigationSuiteType = if (widthSizeClass == WindowWidthSizeClass.COMPACT) {
@@ -207,12 +229,32 @@ fun PasserelleAppRoot(
             }
 
             fun navigateTo(dest: AppDestination) {
-                navController.navigate(dest) {
-                    popUpTo(navController.graph.findStartDestination().id) {
-                        saveState = true
+                when (resolveTopLevelTabAction(currentDestination, dest)) {
+                    TopLevelTabAction.NO_OP -> Unit
+                    TopLevelTabAction.POP_FILES_TO_ROOT -> {
+                        val popped = navController.popBackStack(
+                            route = AppDestination.Files(),
+                            inclusive = false,
+                        )
+                        if (!popped) {
+                            navController.navigate(AppDestination.Files()) {
+                                popUpTo(navController.graph.findStartDestination().id) {
+                                    inclusive = true
+                                    saveState = false
+                                }
+                                launchSingleTop = true
+                            }
+                        }
                     }
-                    launchSingleTop = true
-                    restoreState = true
+                    TopLevelTabAction.SWITCH_TAB -> {
+                        navController.navigate(dest) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    }
                 }
             }
 
