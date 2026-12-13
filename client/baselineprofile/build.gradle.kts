@@ -7,7 +7,11 @@ plugins {
 
 android {
     namespace = "fr.passerelle.client.baselineprofile"
-    compileSdk = libs.versions.android.compileSdk.get().toInt()
+    compileSdk {
+        version = release(libs.versions.android.compileSdk.get().toInt()) {
+            minorApiLevel = 1
+        }
+    }
 
     defaultConfig {
         minSdk = 28

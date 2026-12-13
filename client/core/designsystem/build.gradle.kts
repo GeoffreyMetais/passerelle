@@ -8,7 +8,11 @@ plugins {
 kotlin {
     androidLibrary {
         namespace = "fr.passerelle.client.core.designsystem"
-        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        compileSdk {
+            version = release(libs.versions.android.compileSdk.get().toInt()) {
+                minorApiLevel = 1
+            }
+        }
         minSdk = libs.versions.android.minSdk.get().toInt()
         androidResources {
             enable = true

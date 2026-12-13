@@ -7,7 +7,11 @@ plugins {
 kotlin {
     androidLibrary {
         namespace = "fr.passerelle.client.core.data"
-        compileSdk = libs.versions.android.compileSdk.get().toInt()
+        compileSdk {
+            version = release(libs.versions.android.compileSdk.get().toInt()) {
+                minorApiLevel = 1
+            }
+        }
         minSdk = libs.versions.android.minSdk.get().toInt()
         withHostTestBuilder {}
         compilerOptions {
