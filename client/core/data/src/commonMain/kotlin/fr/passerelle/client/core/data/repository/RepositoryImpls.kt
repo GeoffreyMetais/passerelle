@@ -294,7 +294,7 @@ internal class AuthRepositoryImpl(
                 username = summary.username,
                 role = summary.role,
                 rootPermissions = emptyList(),
-                createdAt = kotlinx.datetime.Clock.System.now(),
+                createdAt = kotlin.time.Clock.System.now(),
             )
         }
     }

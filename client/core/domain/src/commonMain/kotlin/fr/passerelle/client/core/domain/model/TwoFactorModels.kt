@@ -1,6 +1,6 @@
 package fr.passerelle.client.core.domain.model
 
-import kotlinx.datetime.Instant
+import kotlin.time.Instant
 
 enum class TwoFactorMethod(val apiValue: String) {
     TOTP("totp"),

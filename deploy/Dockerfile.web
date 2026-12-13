@@ -8,7 +8,7 @@ ENV ANDROID_HOME="/opt/android-sdk" \
     ANDROID_SDK_ROOT="/opt/android-sdk" \
     GRADLE_USER_HOME="/root/.gradle"
 
-# Install minimal Android SDK (cmdline-tools + platforms;android-35 + build-tools;35.0.0)
+# Install minimal Android SDK (cmdline-tools + platforms;android-37.0 + build-tools;36.0.0)
 # required by KMP Android library/application plugins during Gradle configuration.
 RUN apt-get update && \
     apt-get install -y --no-install-recommends curl unzip && \
@@ -21,8 +21,9 @@ RUN apt-get update && \
     yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --sdk_root="${ANDROID_HOME}" --licenses > /dev/null && \
     "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --sdk_root="${ANDROID_HOME}" \
         "platform-tools" \
-        "platforms;android-35" \
-        "build-tools;35.0.0"
+        "platforms;android-37.0" \
+        "platforms;android-37.1" \
+        "build-tools;36.0.0"
 
 WORKDIR /workspace/client
 
@@ -37,6 +38,8 @@ RUN chmod +x ./gradlew
 COPY client/core ./core
 COPY client/feature ./feature
 COPY client/composeApp ./composeApp
+COPY client/androidApp ./androidApp
+COPY client/kotlin-js-store ./kotlin-js-store
 
 # Build the Kotlin/Wasm PWA production bundle
 RUN ./gradlew :composeApp:wasmJsBrowserDistribution --no-daemon \

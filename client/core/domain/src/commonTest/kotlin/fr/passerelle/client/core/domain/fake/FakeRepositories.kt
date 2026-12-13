@@ -36,7 +36,7 @@ import fr.passerelle.client.core.domain.repository.UserManagementRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.datetime.Instant
+import kotlin.time.Instant
 
 class FakeAuthRepository : AuthRepository {
     private val authState = MutableStateFlow(false)

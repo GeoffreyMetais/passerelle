@@ -27,7 +27,7 @@ async (file) => {
     return base64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 """)
-private external fun jsReadFileAsBase64Url(file: File): Promise<JsAny?>
+private external fun jsReadFileAsBase64Url(file: File): Promise<JsString>
 
 @Composable
 actual fun rememberFilePickerLauncher(

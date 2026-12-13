@@ -13,7 +13,7 @@ import fr.passerelle.client.core.domain.model.TwoFactorMethod
 import fr.passerelle.client.core.domain.model.TwoFactorStatus
 import fr.passerelle.client.core.domain.model.UserRole
 import kotlinx.coroutines.test.runTest
-import kotlinx.datetime.Instant
+import kotlin.time.Instant
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
