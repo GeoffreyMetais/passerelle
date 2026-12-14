@@ -460,18 +460,19 @@ pub enum FileCategory {
 
 impl FileCategory {
     pub fn matches(self, entry: &FileEntry) -> bool {
+        self.matches_parts(&entry.name, entry.is_directory, entry.mime_type.as_deref())
+    }
+
+    pub fn matches_parts(self, name: &str, is_directory: bool, mime_type: Option<&str>) -> bool {
         if self == Self::Folder {
-            return entry.is_directory;
+            return is_directory;
         }
-        if entry.is_directory {
+        if is_directory {
             return false;
         }
 
-        let ext = entry
-            .name
-            .rsplit_once('.')
-            .map(|(_, e)| e.to_ascii_lowercase());
-        let mime = entry.mime_type.as_deref().unwrap_or("");
+        let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+        let mime = mime_type.unwrap_or("");
 
         match self {
             Self::Folder => true,
