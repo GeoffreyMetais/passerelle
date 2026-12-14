@@ -12,17 +12,173 @@ use std::sync::{Arc, RwLock};
 use std::time::Duration;
 use walkdir::WalkDir;
 
-#[derive(Debug, Clone)]
-struct IndexedEntry {
-    entry: FileEntry,
-    is_hidden: bool,
-    normalized_name: String,
-    normalized_path: String,
+const FLAG_IS_DIRECTORY: u8 = 1 << 0;
+const FLAG_IS_HIDDEN: u8 = 1 << 1;
+const FLAG_IS_WRITABLE: u8 = 1 << 2;
+
+#[derive(Debug, Clone, Copy)]
+struct CompactEntry {
+    path_end: u32,
+    norm_end: u32,
+    size_bytes: u64,
+    modified_at_secs: i64,
+    modified_at_nanos: u32,
+    flags: u8,
+}
+
+impl CompactEntry {
+    fn is_directory(self) -> bool {
+        (self.flags & FLAG_IS_DIRECTORY) != 0
+    }
+
+    fn is_hidden(self) -> bool {
+        (self.flags & FLAG_IS_HIDDEN) != 0
+    }
+
+    fn is_writable(self) -> bool {
+        (self.flags & FLAG_IS_WRITABLE) != 0
+    }
+}
+
+/// Contiguous arena storage for indexed filesystem entries.
+///
+/// Packs all raw paths, normalized paths, and fixed-size metadata into three contiguous
+/// buffers instead of allocating multiple heap `String`s per file, reducing RSS and
+/// allowing the OS to immediately reclaim memory on swap or invalidation.
+#[derive(Debug, Default)]
+struct CompactIndex {
+    entries: Vec<CompactEntry>,
+    paths_buf: String,
+    norm_paths_buf: String,
+}
+
+impl CompactIndex {
+    fn push(
+        &mut self,
+        path: &str,
+        is_directory: bool,
+        size_bytes: u64,
+        modified_at: DateTime<Utc>,
+        is_hidden: bool,
+        is_writable: bool,
+    ) {
+        let norm_path = normalize_search_text(path);
+        let Ok(path_end) = u32::try_from(self.paths_buf.len().saturating_add(path.len())) else {
+            return;
+        };
+        let Ok(norm_end) = u32::try_from(self.norm_paths_buf.len().saturating_add(norm_path.len()))
+        else {
+            return;
+        };
+
+        self.paths_buf.push_str(path);
+        self.norm_paths_buf.push_str(&norm_path);
+
+        let mut flags = 0u8;
+        if is_directory {
+            flags |= FLAG_IS_DIRECTORY;
+        }
+        if is_hidden {
+            flags |= FLAG_IS_HIDDEN;
+        }
+        if is_writable {
+            flags |= FLAG_IS_WRITABLE;
+        }
+
+        self.entries.push(CompactEntry {
+            path_end,
+            norm_end,
+            size_bytes,
+            modified_at_secs: modified_at.timestamp(),
+            modified_at_nanos: modified_at.timestamp_subsec_nanos(),
+            flags,
+        });
+    }
+
+    fn shrink_to_fit(&mut self) {
+        self.entries.shrink_to_fit();
+        self.paths_buf.shrink_to_fit();
+        self.norm_paths_buf.shrink_to_fit();
+    }
+
+    fn allocated_bytes(&self) -> usize {
+        self.entries
+            .capacity()
+            .saturating_mul(std::mem::size_of::<CompactEntry>())
+            .saturating_add(self.paths_buf.capacity())
+            .saturating_add(self.norm_paths_buf.capacity())
+    }
+
+    fn search_matches(
+        &self,
+        base_prefix: &str,
+        tokens: &[String],
+        match_path: bool,
+        show_hidden: bool,
+        category: Option<FileCategory>,
+    ) -> Vec<FileEntry> {
+        let mut matches = Vec::new();
+        let mut path_start = 0usize;
+        let mut norm_start = 0usize;
+
+        for &item in &self.entries {
+            let path_end = item.path_end as usize;
+            let norm_end = item.norm_end as usize;
+            let path = self.paths_buf.get(path_start..path_end).unwrap_or("");
+            let norm_path = self.norm_paths_buf.get(norm_start..norm_end).unwrap_or("");
+            path_start = path_end;
+            norm_start = norm_end;
+
+            if !show_hidden && item.is_hidden() {
+                continue;
+            }
+            if !is_under_base_path(path, base_prefix) {
+                continue;
+            }
+
+            let norm_name = norm_path.rsplit_once('/').map_or(norm_path, |(_, n)| n);
+            if !matches_normalized(norm_name, norm_path, tokens, match_path) {
+                continue;
+            }
+
+            let name = path.rsplit_once('/').map_or(path, |(_, n)| n);
+            let is_dir = item.is_directory();
+            let mime_raw = if is_dir {
+                None
+            } else {
+                mime_guess::from_path(name).first_raw()
+            };
+
+            if let Some(cat) = category
+                && !cat.matches_parts(name, is_dir, mime_raw)
+            {
+                continue;
+            }
+
+            let modified_at =
+                DateTime::<Utc>::from_timestamp(item.modified_at_secs, item.modified_at_nanos)
+                    .unwrap_or_else(Utc::now);
+
+            matches.push(FileEntry {
+                name: name.to_string(),
+                path: path.to_string(),
+                is_directory: is_dir,
+                size_bytes: if is_dir { None } else { Some(item.size_bytes) },
+                modified_at,
+                mime_type: mime_raw.map(ToString::to_string),
+                has_thumbnail: !is_dir && has_thumbnail_support(name),
+                active_share_count: 0,
+                is_writable: item.is_writable(),
+            });
+        }
+
+        matches
+    }
 }
 
 #[derive(Debug, Default)]
 struct IndexState {
-    entries: Vec<IndexedEntry>,
+    index: CompactIndex,
     roots_version: u64,
     is_ready: bool,
 }
@@ -41,6 +197,14 @@ impl SearchIndex {
             state: Arc::new(RwLock::new(IndexState::default())),
             rebuild_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
+    }
+
+    /// Returns the total heap capacity currently allocated by the in-memory index buffers.
+    pub fn allocated_bytes(&self) -> usize {
+        self.state
+            .read()
+            .map(|state| state.index.allocated_bytes())
+            .unwrap_or(0)
     }
 
     /// Spawns a background task that performs an initial index build and periodically refreshes it.
@@ -65,12 +229,15 @@ impl SearchIndex {
         });
     }
 
-    /// Invalidates the in-memory index so subsequent searches reflect recent filesystem mutations.
+    /// Invalidates the in-memory index and immediately frees its underlying buffers.
     pub fn invalidate(&self) {
-        if let Ok(mut state) = self.state.write() {
-            state.entries.clear();
+        let old_index = if let Ok(mut state) = self.state.write() {
             state.is_ready = false;
-        }
+            Some(std::mem::take(&mut state.index))
+        } else {
+            None
+        };
+        drop(old_index);
     }
 
     /// Rebuilds the entire in-memory index across all currently mounted roots.
@@ -83,13 +250,17 @@ impl SearchIndex {
             .await
             .map_err(|e| DomainError::Internal(format!("spawn_blocking index error: {e}")))??;
 
-        let mut state = self
-            .state
-            .write()
-            .map_err(|_| DomainError::Internal("SearchIndex lock poisoned".to_string()))?;
-        state.entries = built;
-        state.roots_version = target_version;
-        state.is_ready = true;
+        let old_index = {
+            let mut state = self
+                .state
+                .write()
+                .map_err(|_| DomainError::Internal("SearchIndex lock poisoned".to_string()))?;
+            state.roots_version = target_version;
+            state.is_ready = true;
+            std::mem::replace(&mut state.index, built)
+        };
+        // Drop old contiguous buffers outside the write lock so pages can be unmapped immediately.
+        drop(old_index);
         Ok(())
     }
 
@@ -147,30 +318,13 @@ impl SearchIndex {
                 .read()
                 .map_err(|_| DomainError::Internal("SearchIndex lock poisoned".to_string()))?;
             if state.is_ready && state.roots_version == self.guard.roots_version() {
-                let prefix = base_path.as_str();
-                let mut matches = Vec::new();
-                for item in &state.entries {
-                    if !show_hidden && item.is_hidden {
-                        continue;
-                    }
-                    if !is_under_base_path(&item.entry.path, prefix) {
-                        continue;
-                    }
-                    if let Some(cat) = category
-                        && !cat.matches(&item.entry)
-                    {
-                        continue;
-                    }
-                    if matches_normalized(
-                        &item.normalized_name,
-                        &item.normalized_path,
-                        &tokens,
-                        match_path,
-                    ) {
-                        matches.push(item.entry.clone());
-                    }
-                }
-                Some(matches)
+                Some(state.index.search_matches(
+                    base_path.as_str(),
+                    &tokens,
+                    match_path,
+                    show_hidden,
+                    category,
+                ))
             } else {
                 None
             }
@@ -200,10 +354,10 @@ fn is_under_base_path(entry_path: &str, base_prefix: &str) -> bool {
         .is_some_and(|rest| rest.starts_with('/'))
 }
 
-fn scan_all_roots(guard: &PathGuard) -> Result<Vec<IndexedEntry>, DomainError> {
+fn scan_all_roots(guard: &PathGuard) -> Result<CompactIndex, DomainError> {
     let roots = guard.all_mounted_roots()?;
     let is_virtual = roots.len() > 1;
-    let mut entries = Vec::new();
+    let mut index = CompactIndex::default();
 
     for root in roots {
         let is_writable = root.is_writable();
@@ -214,23 +368,14 @@ fn scan_all_roots(guard: &PathGuard) -> Result<Vec<IndexedEntry>, DomainError> {
                 .and_then(|m| m.modified().ok())
                 .map(DateTime::<Utc>::from)
                 .unwrap_or_else(Utc::now);
-            let root_entry = FileEntry {
-                name: root_name.clone(),
-                path: root_name.clone(),
-                is_directory: true,
-                size_bytes: None,
+            index.push(
+                &root_name,
+                true,
+                0,
                 modified_at,
-                mime_type: None,
-                has_thumbnail: false,
-                active_share_count: 0,
+                is_hidden_name(&root_name),
                 is_writable,
-            };
-            entries.push(IndexedEntry {
-                normalized_name: normalize_search_text(&root_entry.name),
-                normalized_path: normalize_search_text(&root_entry.path),
-                is_hidden: is_hidden_name(&root_entry.name),
-                entry: root_entry,
-            });
+            );
             root_name
         } else {
             String::new()
@@ -241,11 +386,12 @@ fn scan_all_roots(guard: &PathGuard) -> Result<Vec<IndexedEntry>, DomainError> {
             &root.canonical_path,
             &base_prefix,
             is_writable,
-            &mut entries,
+            &mut index,
         );
     }
 
-    Ok(entries)
+    index.shrink_to_fit();
+    Ok(index)
 }
 
 fn index_directory_tree(
@@ -253,7 +399,7 @@ fn index_directory_tree(
     root_canonical: &Path,
     base_prefix: &str,
     is_writable: bool,
-    out: &mut Vec<IndexedEntry>,
+    out: &mut CompactIndex,
 ) {
     let walker = WalkDir::new(start_dir).follow_links(false).into_iter();
     for item in walker.filter_entry(|e| {
@@ -281,14 +427,20 @@ fn index_directory_tree(
         let Ok(meta) = entry.metadata() else {
             continue;
         };
-        let name = entry.file_name().to_string_lossy().to_string();
-        let file_entry = build_file_entry(name, full_rel, &meta, is_writable);
-        out.push(IndexedEntry {
-            normalized_name: normalize_search_text(&file_entry.name),
-            normalized_path: normalize_search_text(&file_entry.path),
+        let is_dir = meta.is_dir();
+        let modified_at = meta
+            .modified()
+            .map(DateTime::<Utc>::from)
+            .unwrap_or_else(|_| Utc::now());
+        let size_bytes = if is_dir { 0 } else { meta.len() };
+        out.push(
+            &full_rel,
+            is_dir,
+            size_bytes,
+            modified_at,
             is_hidden,
-            entry: file_entry,
-        });
+            is_writable,
+        );
     }
 }
 
@@ -464,5 +616,62 @@ pub(crate) fn build_file_entry(
             active_share_count: 0,
             is_writable,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::TempDir;
+
+    #[tokio::test]
+    async fn invalidate_releases_allocated_memory_and_rebuild_restores_search() {
+        let data_dir = TempDir::new().unwrap();
+        let nested = data_dir.path().join("Photos").join("Été 2025");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("Plage_Été.jpg"), vec![0u8; 2048]).unwrap();
+        std::fs::write(nested.join(".secret.jpg"), vec![0u8; 512]).unwrap();
+
+        let guard = PathGuard::new(data_dir.path()).unwrap();
+        let index = SearchIndex::new(guard);
+        index.rebuild().await.unwrap();
+
+        assert!(index.allocated_bytes() > 0);
+
+        let root = RelativeFilePath::root();
+        let visible = index
+            .search(&root, "plage ete", false, Some(FileCategory::Image), false)
+            .await
+            .unwrap();
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].name, "Plage_Été.jpg");
+        assert_eq!(visible[0].path, "Photos/Été 2025/Plage_Été.jpg");
+        assert_eq!(visible[0].size_bytes, Some(2048));
+        assert!(visible[0].has_thumbnail);
+        assert_eq!(visible[0].mime_type.as_deref(), Some("image/jpeg"));
+
+        // Hidden files excluded when show_hidden = false, included when show_hidden = true
+        let hidden_excluded = index
+            .search(&root, "secret", false, None, false)
+            .await
+            .unwrap();
+        assert!(hidden_excluded.is_empty());
+
+        let hidden_included = index
+            .search(&root, "secret", true, None, false)
+            .await
+            .unwrap();
+        assert_eq!(hidden_included.len(), 1);
+
+        // Path-based search with '/'
+        let by_path = index
+            .search(&root, "photos/ete plage", false, None, false)
+            .await
+            .unwrap();
+        assert_eq!(by_path.len(), 1);
+
+        // Invalidate must free allocated buffers (0 bytes retained)
+        index.invalidate();
+        assert_eq!(index.allocated_bytes(), 0);
     }
 }
