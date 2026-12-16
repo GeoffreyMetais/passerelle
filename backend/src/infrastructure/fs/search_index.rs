@@ -184,9 +184,15 @@ struct IndexState {
 }
 
 #[derive(Clone)]
+enum SearchIndexBackend {
+    Memory(Arc<RwLock<IndexState>>),
+    Sqlite(super::sqlite_search_index::SqliteSearchBackend),
+}
+
+#[derive(Clone)]
 pub struct SearchIndex {
     guard: PathGuard,
-    state: Arc<RwLock<IndexState>>,
+    backend: SearchIndexBackend,
     rebuild_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
@@ -194,17 +200,29 @@ impl SearchIndex {
     pub fn new(guard: PathGuard) -> Self {
         Self {
             guard,
-            state: Arc::new(RwLock::new(IndexState::default())),
+            backend: SearchIndexBackend::Memory(Arc::new(RwLock::new(IndexState::default()))),
             rebuild_lock: Arc::new(tokio::sync::Mutex::new(())),
         }
     }
 
+    pub async fn new_sqlite(guard: PathGuard, state_dir: &Path) -> Result<Self, DomainError> {
+        let sqlite =
+            super::sqlite_search_index::SqliteSearchBackend::new(&guard, state_dir).await?;
+        Ok(Self {
+            guard,
+            backend: SearchIndexBackend::Sqlite(sqlite),
+            rebuild_lock: Arc::new(tokio::sync::Mutex::new(())),
+        })
+    }
+
     /// Returns the total heap capacity currently allocated by the in-memory index buffers.
     pub fn allocated_bytes(&self) -> usize {
-        self.state
-            .read()
-            .map(|state| state.index.allocated_bytes())
-            .unwrap_or(0)
+        match &self.backend {
+            SearchIndexBackend::Memory(state) => {
+                state.read().map(|s| s.index.allocated_bytes()).unwrap_or(0)
+            }
+            SearchIndexBackend::Sqlite(_) => 0,
+        }
     }
 
     /// Spawns a background task that performs an initial index build and periodically refreshes it.
@@ -229,39 +247,52 @@ impl SearchIndex {
         });
     }
 
-    /// Invalidates the in-memory index and immediately frees its underlying buffers.
+    /// Invalidates the search index and immediately frees any in-memory buffers.
     pub fn invalidate(&self) {
-        let old_index = if let Ok(mut state) = self.state.write() {
-            state.is_ready = false;
-            Some(std::mem::take(&mut state.index))
-        } else {
-            None
-        };
-        drop(old_index);
+        match &self.backend {
+            SearchIndexBackend::Memory(state) => {
+                let old_index = if let Ok(mut s) = state.write() {
+                    s.is_ready = false;
+                    Some(std::mem::take(&mut s.index))
+                } else {
+                    None
+                };
+                drop(old_index);
+            }
+            SearchIndexBackend::Sqlite(sqlite) => {
+                sqlite.invalidate();
+            }
+        }
     }
 
-    /// Rebuilds the entire in-memory index across all currently mounted roots.
+    /// Rebuilds the entire search index across all currently mounted roots.
     pub async fn rebuild(&self) -> Result<(), DomainError> {
         let _lock = self.rebuild_lock.lock().await;
-        let guard = self.guard.clone();
-        let target_version = guard.roots_version();
+        match &self.backend {
+            SearchIndexBackend::Memory(state) => {
+                let guard = self.guard.clone();
+                let target_version = guard.roots_version();
 
-        let built = tokio::task::spawn_blocking(move || scan_all_roots(&guard))
-            .await
-            .map_err(|e| DomainError::Internal(format!("spawn_blocking index error: {e}")))??;
+                let built = tokio::task::spawn_blocking(move || scan_all_roots(&guard))
+                    .await
+                    .map_err(|e| {
+                        DomainError::Internal(format!("spawn_blocking index error: {e}"))
+                    })??;
 
-        let old_index = {
-            let mut state = self
-                .state
-                .write()
-                .map_err(|_| DomainError::Internal("SearchIndex lock poisoned".to_string()))?;
-            state.roots_version = target_version;
-            state.is_ready = true;
-            std::mem::replace(&mut state.index, built)
-        };
-        // Drop old contiguous buffers outside the write lock so pages can be unmapped immediately.
-        drop(old_index);
-        Ok(())
+                let old_index = {
+                    let mut s = state.write().map_err(|_| {
+                        DomainError::Internal("SearchIndex lock poisoned".to_string())
+                    })?;
+                    s.roots_version = target_version;
+                    s.is_ready = true;
+                    std::mem::replace(&mut s.index, built)
+                };
+                // Drop old contiguous buffers outside the write lock so pages can be unmapped immediately.
+                drop(old_index);
+                Ok(())
+            }
+            SearchIndexBackend::Sqlite(sqlite) => sqlite.rebuild(&self.guard).await,
+        }
     }
 
     /// Searches indexed entries under `base_path`, rebuilding if forced or if roots changed,
@@ -294,12 +325,14 @@ impl SearchIndex {
         }
 
         let current_roots_version = self.guard.roots_version();
-        let (is_ready, indexed_version) = {
-            let state = self
-                .state
-                .read()
-                .map_err(|_| DomainError::Internal("SearchIndex lock poisoned".to_string()))?;
-            (state.is_ready, state.roots_version)
+        let (is_ready, indexed_version) = match &self.backend {
+            SearchIndexBackend::Memory(state) => {
+                let s = state
+                    .read()
+                    .map_err(|_| DomainError::Internal("SearchIndex lock poisoned".to_string()))?;
+                (s.is_ready, s.roots_version)
+            }
+            SearchIndexBackend::Sqlite(sqlite) => sqlite.status(),
         };
 
         if refresh || (is_ready && indexed_version != current_roots_version) {
@@ -311,22 +344,41 @@ impl SearchIndex {
             return Ok(Vec::new());
         }
 
-        // Fast path: serve directly from the in-memory index.
-        let from_index = {
-            let state = self
-                .state
-                .read()
-                .map_err(|_| DomainError::Internal("SearchIndex lock poisoned".to_string()))?;
-            if state.is_ready && state.roots_version == self.guard.roots_version() {
-                Some(state.index.search_matches(
-                    base_path.as_str(),
-                    &tokens,
-                    match_path,
-                    show_hidden,
-                    category,
-                ))
-            } else {
-                None
+        // Fast path: serve directly from the configured search index backend.
+        let from_index = match &self.backend {
+            SearchIndexBackend::Memory(state) => {
+                let s = state
+                    .read()
+                    .map_err(|_| DomainError::Internal("SearchIndex lock poisoned".to_string()))?;
+                if s.is_ready && s.roots_version == self.guard.roots_version() {
+                    Some(s.index.search_matches(
+                        base_path.as_str(),
+                        &tokens,
+                        match_path,
+                        show_hidden,
+                        category,
+                    ))
+                } else {
+                    None
+                }
+            }
+            SearchIndexBackend::Sqlite(sqlite) => {
+                let (ready, version) = sqlite.status();
+                if ready && version == self.guard.roots_version() {
+                    Some(
+                        sqlite
+                            .search_matches(
+                                base_path.as_str(),
+                                &tokens,
+                                match_path,
+                                show_hidden,
+                                category,
+                            )
+                            .await?,
+                    )
+                } else {
+                    None
+                }
             }
         };
 
@@ -673,5 +725,89 @@ mod tests {
         // Invalidate must free allocated buffers (0 bytes retained)
         index.invalidate();
         assert_eq!(index.allocated_bytes(), 0);
+    }
+
+    #[tokio::test]
+    async fn sqlite_search_index_supports_full_search_short_tokens_and_persistence() {
+        let data_dir = TempDir::new().unwrap();
+        let state_dir = TempDir::new().unwrap();
+        let nested = data_dir.path().join("Photos").join("Été 2025");
+        std::fs::create_dir_all(&nested).unwrap();
+        std::fs::write(nested.join("Plage_Été.jpg"), vec![0u8; 2048]).unwrap();
+        std::fs::write(nested.join("cv.pdf"), vec![0u8; 1024]).unwrap();
+        std::fs::write(nested.join(".secret.jpg"), vec![0u8; 512]).unwrap();
+
+        let guard = PathGuard::new(data_dir.path()).unwrap();
+        let index = SearchIndex::new_sqlite(guard.clone(), state_dir.path())
+            .await
+            .unwrap();
+        index.rebuild().await.unwrap();
+
+        // SQLite index holds 0 in-memory arena bytes
+        assert_eq!(index.allocated_bytes(), 0);
+        assert!(state_dir.path().join("search_index.db").exists());
+
+        let root = RelativeFilePath::root();
+        let visible = index
+            .search(&root, "plage ete", false, Some(FileCategory::Image), false)
+            .await
+            .unwrap();
+        assert_eq!(visible.len(), 1);
+        assert_eq!(visible[0].name, "Plage_Été.jpg");
+        assert_eq!(visible[0].size_bytes, Some(2048));
+        assert!(visible[0].has_thumbnail);
+
+        // Short (<3 chars) token fallback
+        let short = index
+            .search(&root, "cv", false, Some(FileCategory::Document), false)
+            .await
+            .unwrap();
+        assert_eq!(short.len(), 1);
+        assert_eq!(short[0].name, "cv.pdf");
+
+        // Path search with '/' and base_path scoping
+        let sub = RelativeFilePath::parse("Photos").unwrap();
+        let by_path = index
+            .search(&sub, "photos/ete plage", false, None, false)
+            .await
+            .unwrap();
+        assert_eq!(by_path.len(), 1);
+
+        // Hidden file filtering
+        assert!(
+            index
+                .search(&root, "secret", false, None, false)
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            index
+                .search(&root, "secret", true, None, false)
+                .await
+                .unwrap()
+                .len(),
+            1
+        );
+
+        // Reopening a fresh SQLite index on the same state_dir serves persisted entries immediately
+        let reopened = SearchIndex::new_sqlite(guard, state_dir.path())
+            .await
+            .unwrap();
+        let persisted = reopened
+            .search(&root, "plage ete", false, None, false)
+            .await
+            .unwrap();
+        assert_eq!(persisted.len(), 1);
+        assert_eq!(persisted[0].name, "Plage_Été.jpg");
+
+        // Refresh picks up new files on disk
+        std::fs::write(nested.join("soleil_été.txt"), b"sun").unwrap();
+        let refreshed = reopened
+            .search(&root, "soleil", false, None, true)
+            .await
+            .unwrap();
+        assert_eq!(refreshed.len(), 1);
+        assert_eq!(refreshed[0].name, "soleil_été.txt");
     }
 }

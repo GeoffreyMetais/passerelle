@@ -6,6 +6,23 @@ use std::path::PathBuf;
 pub const DEFAULT_MAX_ZIP_SIZE_BYTES: u64 = 10_737_418_240; // 10 GiB
 pub const DEFAULT_SEARCH_INDEX_REFRESH_SECS: u64 = 300; // 5 minutes
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SearchIndexMode {
+    #[default]
+    Memory,
+    Sqlite,
+}
+
+pub fn parse_search_index_mode(raw: &str) -> Result<SearchIndexMode, DomainError> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "memory" => Ok(SearchIndexMode::Memory),
+        "sqlite" => Ok(SearchIndexMode::Sqlite),
+        other => Err(DomainError::ValidationError(format!(
+            "Invalid SEARCH_INDEX_MODE '{other}' (expected 'memory' or 'sqlite')."
+        ))),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DataDirConfig {
     pub name: Option<String>,
@@ -28,6 +45,7 @@ pub struct Config {
     pub max_upload_size_bytes: u64,
     pub max_text_size_bytes: u64,
     pub search_index_refresh_secs: u64,
+    pub search_index_mode: SearchIndexMode,
     pub allow_localhost_webauthn_origins: bool,
 }
 
@@ -218,6 +236,11 @@ impl Config {
             Err(_) => DEFAULT_SEARCH_INDEX_REFRESH_SECS,
         };
 
+        let search_index_mode = match std::env::var("SEARCH_INDEX_MODE") {
+            Ok(v) => parse_search_index_mode(&v)?,
+            Err(_) => SearchIndexMode::Memory,
+        };
+
         let allow_localhost_webauthn_origins = std::env::var("WEBAUTHN_ALLOW_LOCALHOST_ORIGINS")
             .ok()
             .is_some_and(|v| {
@@ -239,6 +262,7 @@ impl Config {
             max_upload_size_bytes,
             max_text_size_bytes,
             search_index_refresh_secs,
+            search_index_mode,
             allow_localhost_webauthn_origins,
         })
     }
@@ -260,6 +284,7 @@ impl Default for Config {
             max_upload_size_bytes: 1_073_741_824,
             max_text_size_bytes: 1_048_576,
             search_index_refresh_secs: DEFAULT_SEARCH_INDEX_REFRESH_SECS,
+            search_index_mode: SearchIndexMode::Memory,
             allow_localhost_webauthn_origins: false,
         }
     }

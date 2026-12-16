@@ -19,6 +19,10 @@ pub struct LocalFileSystem {
 impl LocalFileSystem {
     pub fn new(guard: PathGuard) -> Self {
         let search_index = SearchIndex::new(guard.clone());
+        Self::with_search_index(guard, search_index)
+    }
+
+    pub fn with_search_index(guard: PathGuard, search_index: SearchIndex) -> Self {
         Self {
             guard,
             search_index,
