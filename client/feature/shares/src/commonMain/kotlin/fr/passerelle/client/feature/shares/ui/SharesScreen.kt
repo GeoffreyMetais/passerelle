@@ -17,7 +17,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -57,7 +59,6 @@ import fr.passerelle.client.core.designsystem.component.PasserelleToolbarButton
 import fr.passerelle.client.core.designsystem.component.SvgQrCodeView
 import fr.passerelle.client.core.designsystem.component.rememberCollapsibleHeaderState
 import fr.passerelle.client.core.designsystem.error.resolveMessage
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
 import fr.passerelle.client.core.designsystem.resources.action_close
@@ -266,7 +267,7 @@ fun SharesScreenContent(
                             showFabMenu = false
                             onOpenCreateTextDialog()
                         },
-                        leadingIcon = { Icon(imageVector = PasserelleIcons.InsertDriveFile, contentDescription = null) },
+                        leadingIcon = { Icon(imageVector = Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null) },
                     )
                     DropdownMenuItem(
                         text = { Text("Uploader un fichier") },
@@ -274,7 +275,7 @@ fun SharesScreenContent(
                             showFabMenu = false
                             onOpenUploadFileDialog()
                         },
-                        leadingIcon = { Icon(imageVector = PasserelleIcons.Cloud, contentDescription = null) },
+                        leadingIcon = { Icon(imageVector = Icons.Default.Cloud, contentDescription = null) },
                     )
                 }
             }
