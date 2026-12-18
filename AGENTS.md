@@ -16,6 +16,13 @@ This document defines the mandatory architecture, development, and quality rules
    - Every changed line must trace directly to the user's request. Do not touch unrelated code.
 5. **Goal-Driven Execution**:
    - Turn every task into a concrete, runnable check (test, build, linter) and loop until it passes.
+6. **Pre-Push Quality Gate (Mandatory)**:
+   - **Never push a commit without first running and passing** (for Rust backend changes):
+     - `cargo fmt --all -- --check` (formatting)
+     - `cargo clippy --all-targets -- -D warnings` (linting)
+     - `cargo test --lib` and relevant integration tests
+   - If `rustfmt` or `clippy` are not installed locally, install them first: `rustup component add rustfmt clippy`.
+   - CI failures caused by skipped local checks are the agent's responsibility to fix immediately.
 
 ---
 
