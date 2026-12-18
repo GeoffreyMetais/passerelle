@@ -5,25 +5,8 @@ plugins {
 }
 
 kotlin {
-    androidLibrary {
+    android {
         namespace = "fr.passerelle.client.core.data"
-        compileSdk {
-            version = release(libs.versions.android.compileSdk.get().toInt()) {
-                minorApiLevel = 1
-            }
-        }
-        minSdk = libs.versions.android.minSdk.get().toInt()
-        withHostTestBuilder {}
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-        }
-    }
-    wasmJs {
-        browser {
-            testTask {
-                enabled = false
-            }
-        }
     }
 
     sourceSets {
