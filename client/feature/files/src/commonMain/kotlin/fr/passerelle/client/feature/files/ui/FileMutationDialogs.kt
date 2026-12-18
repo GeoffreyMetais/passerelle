@@ -28,6 +28,7 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import fr.passerelle.client.core.designsystem.component.PasserelleErrorMessage
 import fr.passerelle.client.core.designsystem.error.resolveMessage
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
@@ -225,18 +226,7 @@ internal fun DeleteConfirmDialog(
                 }
 
                 state.error?.let { uiError ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = uiError.resolveMessage(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(Spacing.sm),
-                        )
-                    }
+                    PasserelleErrorMessage(text = uiError.resolveMessage())
                 }
             }
         },
@@ -301,18 +291,7 @@ internal fun OverwriteConfirmDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 state.error?.let { uiError ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = uiError.resolveMessage(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(Spacing.sm),
-                        )
-                    }
+                    PasserelleErrorMessage(text = uiError.resolveMessage())
                 }
             }
         },

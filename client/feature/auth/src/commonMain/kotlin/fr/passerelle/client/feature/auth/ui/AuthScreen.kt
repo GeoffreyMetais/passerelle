@@ -66,6 +66,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import fr.passerelle.client.core.designsystem.component.PasserelleBrandMark
+import fr.passerelle.client.core.designsystem.component.PasserelleErrorMessage
 import fr.passerelle.client.core.designsystem.error.resolveMessage
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.app_tagline
@@ -524,18 +525,11 @@ fun AuthScreenContent(
                     }
 
                     uiState.error?.let { uiError ->
-                        Surface(
-                            color = MaterialTheme.colorScheme.errorContainer,
-                            shape = MaterialTheme.shapes.small,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(
-                                text = uiError.resolveMessage(),
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.padding(Spacing.sm + Spacing.xs),
-                            )
-                        }
+                        PasserelleErrorMessage(
+                            text = uiError.resolveMessage(),
+                            textStyle = MaterialTheme.typography.bodyMedium,
+                            contentPadding = Spacing.sm + Spacing.xs,
+                        )
                     }
 
                     Spacer(modifier = Modifier.height(Spacing.xs))

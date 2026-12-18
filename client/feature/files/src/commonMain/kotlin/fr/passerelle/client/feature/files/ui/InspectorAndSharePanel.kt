@@ -51,12 +51,13 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.passerelle.client.core.designsystem.component.PasserelleActionStrip
+import fr.passerelle.client.core.designsystem.component.PasserelleErrorMessage
 import fr.passerelle.client.core.designsystem.component.PasserelleFilterPill
 import fr.passerelle.client.core.designsystem.component.PasserelleIconBadge
+import fr.passerelle.client.core.designsystem.component.PasserellePasswordField
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
 import fr.passerelle.client.core.designsystem.error.resolveMessage
 import fr.passerelle.client.core.designsystem.resources.Res
@@ -400,15 +401,12 @@ internal fun InspectorAndSharePanel(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        OutlinedTextField(
+        PasserellePasswordField(
             value = form.password,
             onValueChange = onSharePasswordChanged,
-            label = { Text(stringResource(Res.string.files_password_optional)) },
+            label = stringResource(Res.string.files_password_optional),
             leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-            visualTransformation = PasswordVisualTransformation(),
-            singleLine = true,
             shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth(),
         )
 
         OutlinedTextField(
@@ -422,18 +420,7 @@ internal fun InspectorAndSharePanel(
         )
 
         form.error?.let { uiError ->
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = uiError.resolveMessage(),
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(Spacing.sm),
-                )
-            }
+            PasserelleErrorMessage(text = uiError.resolveMessage())
         }
 
         Button(

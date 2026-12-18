@@ -19,7 +19,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,8 +30,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import fr.passerelle.client.core.designsystem.component.PasserellePasswordField
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusPill
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
 import fr.passerelle.client.core.designsystem.component.PasserelleSurfaceCard
@@ -221,32 +220,23 @@ internal fun ChangePasswordDialog(
         title = { Text(stringResource(Res.string.settings_change_password)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(Spacing.sm)) {
-                OutlinedTextField(
+                PasserellePasswordField(
                     value = currentPassword,
                     onValueChange = { currentPassword = it },
-                    label = { Text(stringResource(Res.string.settings_current_password)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
+                    label = stringResource(Res.string.settings_current_password),
                     enabled = !isSubmitting,
-                    modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                PasserellePasswordField(
                     value = newPassword,
                     onValueChange = { newPassword = it },
-                    label = { Text(stringResource(Res.string.settings_new_password)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
+                    label = stringResource(Res.string.settings_new_password),
                     enabled = !isSubmitting,
-                    modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                PasserellePasswordField(
                     value = confirmPassword,
                     onValueChange = { confirmPassword = it },
-                    label = { Text(stringResource(Res.string.auth_confirm_password_label)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
+                    label = stringResource(Res.string.auth_confirm_password_label),
                     enabled = !isSubmitting,
-                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
