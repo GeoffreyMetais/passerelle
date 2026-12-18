@@ -4,6 +4,8 @@ import app.cash.turbine.test
 import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
 import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.error.Resource
+import fr.passerelle.client.core.domain.error.SecurityKeyErrorCode
+import fr.passerelle.client.core.domain.error.SecurityKeyException
 import fr.passerelle.client.core.domain.model.AuthSession
 import fr.passerelle.client.core.domain.model.LoginResult
 import fr.passerelle.client.core.domain.model.OnboardingTwoFactorResult
@@ -31,15 +33,11 @@ import fr.passerelle.client.core.domain.usecase.SetupFirstAdminUseCase
 import fr.passerelle.client.core.domain.usecase.StartWebAuthnLoginUseCase
 import fr.passerelle.client.core.domain.usecase.VerifyTwoFactorLoginUseCase
 import fr.passerelle.client.core.platform.PlatformActions
-import fr.passerelle.client.core.platform.SecurityKeyErrorCode
-import fr.passerelle.client.core.platform.SecurityKeyException
 import fr.passerelle.client.core.platform.SecurityKeyProvider
 import fr.passerelle.client.core.platform.ServerUrlProvider
 import fr.passerelle.client.core.platform.ShareOutcome
 import fr.passerelle.client.core.platform.WebAuthnAssertionResult
-import fr.passerelle.client.core.platform.WebAuthnCreationOptions
 import fr.passerelle.client.core.platform.WebAuthnRegistrationResult
-import fr.passerelle.client.core.platform.WebAuthnRequestOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -272,10 +270,10 @@ private class FakeSecurityKeyProviderForVm(
         )
     )
 
-    override suspend fun createCredential(options: WebAuthnCreationOptions): Result<WebAuthnRegistrationResult> =
+    override suspend fun createCredential(challenge: WebAuthnCreationChallenge): Result<WebAuthnRegistrationResult> =
         nextRegistrationResult
 
-    override suspend fun getAssertion(options: WebAuthnRequestOptions): Result<WebAuthnAssertionResult> {
+    override suspend fun getAssertion(challenge: WebAuthnAssertionChallenge): Result<WebAuthnAssertionResult> {
         getAssertionCalls += 1
         return nextAssertionResult
     }

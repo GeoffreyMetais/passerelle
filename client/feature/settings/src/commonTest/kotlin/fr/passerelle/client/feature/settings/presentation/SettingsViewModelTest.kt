@@ -40,9 +40,7 @@ import fr.passerelle.client.core.domain.usecase.UpdateRootFolderUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateSecurityPolicyUseCase
 import fr.passerelle.client.core.platform.SecurityKeyProvider
 import fr.passerelle.client.core.platform.WebAuthnAssertionResult
-import fr.passerelle.client.core.platform.WebAuthnCreationOptions
 import fr.passerelle.client.core.platform.WebAuthnRegistrationResult
-import fr.passerelle.client.core.platform.WebAuthnRequestOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -474,7 +472,7 @@ private class FakeTwoFactorRepositoryForSettingsVm : TwoFactorRepository {
 
 private class FakeSecurityKeyProviderForSettingsVm : SecurityKeyProvider {
     override var isSupported: Boolean = true
-    var lastCreationOptions: WebAuthnCreationOptions? = null
+    var lastCreationChallenge: WebAuthnCreationChallenge? = null
     var nextCreateResult: Result<WebAuthnRegistrationResult> = Result.success(
         WebAuthnRegistrationResult(
             credentialId = "cred-id-1",
@@ -484,12 +482,12 @@ private class FakeSecurityKeyProviderForSettingsVm : SecurityKeyProvider {
         )
     )
 
-    override suspend fun createCredential(options: WebAuthnCreationOptions): Result<WebAuthnRegistrationResult> {
-        lastCreationOptions = options
+    override suspend fun createCredential(challenge: WebAuthnCreationChallenge): Result<WebAuthnRegistrationResult> {
+        lastCreationChallenge = challenge
         return nextCreateResult
     }
 
-    override suspend fun getAssertion(options: WebAuthnRequestOptions): Result<WebAuthnAssertionResult> =
+    override suspend fun getAssertion(challenge: WebAuthnAssertionChallenge): Result<WebAuthnAssertionResult> =
         error("Not used in SettingsViewModelTest")
 }
 
@@ -819,8 +817,8 @@ class SettingsViewModelTest {
 
         val afterAdd = viewModel.uiState.value
         assertFalse(afterAdd.isAddSecurityKeyOpen)
-        assertNotNull(securityKeyProvider.lastCreationOptions)
-        assertEquals("files.example.org", securityKeyProvider.lastCreationOptions?.rp?.id)
+        assertNotNull(securityKeyProvider.lastCreationChallenge)
+        assertEquals("files.example.org", securityKeyProvider.lastCreationChallenge?.rpId)
         assertEquals(listOf("KEY-11111", "KEY-22222"), afterAdd.generatedRecoveryCodes)
         assertEquals(1, afterAdd.twoFactorStatus?.securityKeys?.size)
         assertEquals("YubiKey 5C", afterAdd.twoFactorStatus?.securityKeys?.single()?.name)
