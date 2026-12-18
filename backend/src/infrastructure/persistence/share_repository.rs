@@ -392,7 +392,6 @@ impl ShareRepository for SqliteShareRepository {
         let mut updated = 0u64;
         for (id_str, rel_str) in rows {
             let mut rel = RelativeFilePath::from_trusted(rel_str);
-            let mut matched = false;
             for (old_prefix, new_prefix) in mappings {
                 if let Some(new_rel) = rel.replace_prefix(old_prefix, new_prefix) {
                     let new_target_name = if rel == *old_prefix {
@@ -401,7 +400,6 @@ impl ShareRepository for SqliteShareRepository {
                         None
                     };
                     rel = new_rel;
-                    matched = true;
                     if let Some(tn) = new_target_name {
                         sqlx::query("UPDATE share_links SET relative_path = ?, target_name = ? WHERE id = ?")
                             .bind(rel.as_str())
@@ -423,9 +421,6 @@ impl ShareRepository for SqliteShareRepository {
                     updated += 1;
                     break;
                 }
-            }
-            if !matched {
-                let _ = &matched;
             }
         }
 

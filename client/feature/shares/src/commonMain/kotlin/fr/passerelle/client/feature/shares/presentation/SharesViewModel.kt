@@ -163,8 +163,6 @@ class SharesViewModel(
                 burnAfterReadingInput = false,
                 textCustomSlugInput = "",
                 textPasswordInput = "",
-                textExpiresInSecondsInput = null,
-                textMaxDownloadsInput = null,
                 textShareError = null,
             )
         }
@@ -210,14 +208,6 @@ class SharesViewModel(
         _uiState.update { it.copy(textPasswordInput = password, textShareError = null) }
     }
 
-    fun updateTextExpires(expires: Long?) {
-        _uiState.update { it.copy(textExpiresInSecondsInput = expires) }
-    }
-
-    fun updateTextMaxDownloads(maxDownloads: Long?) {
-        _uiState.update { it.copy(textMaxDownloadsInput = maxDownloads) }
-    }
-
     fun createTextShare() {
         val state = _uiState.value
         if (state.isCreatingTextShare) return
@@ -229,7 +219,7 @@ class SharesViewModel(
             val content = state.textContentInput
             val isEncrypted = state.isEncryptedInput
             val encryptionMode = state.encryptionModeInput
-            val maxDownloads = if (state.burnAfterReadingInput) 1L else state.textMaxDownloadsInput
+            val maxDownloads = if (state.burnAfterReadingInput) 1L else null
 
             if (isEncrypted) {
                 when (encryptionMode) {
@@ -245,7 +235,6 @@ class SharesViewModel(
                             encryptionSalt = encrypted.saltBase64Url,
                             customSlug = state.textCustomSlugInput.takeIf { it.isNotBlank() },
                             password = state.textPasswordInput.takeIf { it.isNotBlank() },
-                            expiresInSeconds = state.textExpiresInSecondsInput,
                             maxDownloads = maxDownloads,
                         ).onSuccess { share ->
                             val fullSecretUrl = "${share.publicUrl}#key=${encrypted.keyBase64Url}"
@@ -275,7 +264,6 @@ class SharesViewModel(
                             encryptionSalt = encrypted.saltBase64Url,
                             customSlug = state.textCustomSlugInput.takeIf { it.isNotBlank() },
                             password = state.textPasswordInput.takeIf { it.isNotBlank() },
-                            expiresInSeconds = state.textExpiresInSecondsInput,
                             maxDownloads = maxDownloads,
                         ).onSuccess {
                             _uiState.update {
@@ -298,7 +286,6 @@ class SharesViewModel(
                     isEncrypted = false,
                     customSlug = state.textCustomSlugInput.takeIf { it.isNotBlank() },
                     password = state.textPasswordInput.takeIf { it.isNotBlank() },
-                    expiresInSeconds = state.textExpiresInSecondsInput,
                     maxDownloads = maxDownloads,
                 ).onSuccess {
                     _uiState.update {
@@ -323,8 +310,6 @@ class SharesViewModel(
                 uploadFile = file,
                 uploadCustomSlugInput = "",
                 uploadPasswordInput = "",
-                uploadExpiresInSecondsInput = null,
-                uploadMaxDownloadsInput = null,
                 uploadFileError = null,
             )
         }
@@ -346,14 +331,6 @@ class SharesViewModel(
         _uiState.update { it.copy(uploadPasswordInput = password) }
     }
 
-    fun updateUploadExpires(expires: Long?) {
-        _uiState.update { it.copy(uploadExpiresInSecondsInput = expires) }
-    }
-
-    fun updateUploadMaxDownloads(maxDownloads: Long?) {
-        _uiState.update { it.copy(uploadMaxDownloadsInput = maxDownloads) }
-    }
-
     fun uploadAndShareFile(file: PickedFile? = _uiState.value.uploadFile) {
         if (file == null) return
         val state = _uiState.value
@@ -367,8 +344,6 @@ class SharesViewModel(
                 fileBytes = file.bytes,
                 customSlug = state.uploadCustomSlugInput.takeIf { it.isNotBlank() },
                 password = state.uploadPasswordInput.takeIf { it.isNotBlank() },
-                expiresInSeconds = state.uploadExpiresInSecondsInput,
-                maxDownloads = state.uploadMaxDownloadsInput,
             ).onSuccess {
                 _uiState.update {
                     it.copy(

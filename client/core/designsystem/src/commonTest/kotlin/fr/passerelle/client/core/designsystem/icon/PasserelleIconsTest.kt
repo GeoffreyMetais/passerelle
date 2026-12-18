@@ -15,8 +15,6 @@ class PasserelleIconsTest {
         Triple("ArrowDownward", { PasserelleIcons.ArrowDownward }, false),
         Triple("ArrowUpward", { PasserelleIcons.ArrowUpward }, false),
         Triple("AudioFile", { PasserelleIcons.AudioFile }, false),
-        Triple("CheckBox", { PasserelleIcons.CheckBox }, false),
-        Triple("CheckBoxOutlineBlank", { PasserelleIcons.CheckBoxOutlineBlank }, false),
         Triple("ChevronRight", { PasserelleIcons.ChevronRight }, false),
         Triple("Cloud", { PasserelleIcons.Cloud }, false),
         Triple("ContentCopy", { PasserelleIcons.ContentCopy }, false),
@@ -51,8 +49,8 @@ class PasserelleIconsTest {
     )
 
     @Test
-    fun `all 37 PasserelleIcons have valid 24dp dimensions, viewport, paths, and autoMirror flags`() {
-        assertEquals(37, expectedIcons.size)
+    fun `all 35 PasserelleIcons have valid 24dp dimensions, viewport, paths, and autoMirror flags`() {
+        assertEquals(35, expectedIcons.size)
 
         expectedIcons.forEach { (name, provider, expectedAutoMirror) ->
             val icon = provider()

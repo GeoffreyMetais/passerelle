@@ -35,7 +35,6 @@ internal fun UploadFileShareDialog(
     onFilePicked: (PickedFile) -> Unit,
     onCustomSlugChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
-    onMaxDownloadsChanged: (Long?) -> Unit,
     onSubmit: () -> Unit,
 ) {
     val filePickerLauncher = rememberFilePickerLauncher(

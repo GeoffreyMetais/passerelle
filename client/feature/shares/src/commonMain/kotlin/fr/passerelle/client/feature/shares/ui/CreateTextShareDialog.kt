@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
@@ -21,7 +20,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import fr.passerelle.client.core.designsystem.error.resolveMessage
@@ -42,7 +40,6 @@ internal fun CreateTextShareDialog(
     onBurnAfterReadingChanged: (Boolean) -> Unit,
     onCustomSlugChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
-    onMaxDownloadsChanged: (Long?) -> Unit,
     onSubmit: () -> Unit,
 ) {
     AlertDialog(
