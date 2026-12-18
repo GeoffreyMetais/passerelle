@@ -16,6 +16,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -51,7 +54,6 @@ import fr.passerelle.client.core.designsystem.component.PasserelleStatusPill
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
 import fr.passerelle.client.core.designsystem.component.PasserelleSurfaceCard
 import fr.passerelle.client.core.designsystem.component.SvgQrCodeView
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
 import fr.passerelle.client.core.designsystem.resources.action_close
@@ -347,7 +349,7 @@ private fun SecurityKeyRow(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             PasserelleIconBadge(
-                icon = PasserelleIcons.Lock,
+                icon = Icons.Default.Lock,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             )
@@ -381,7 +383,7 @@ private fun SecurityKeyRow(
                     modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
                 ) {
                     Icon(
-                        imageVector = PasserelleIcons.Delete,
+                        imageVector = Icons.Default.Delete,
                         contentDescription = stringResource(Res.string.action_delete),
                         tint = MaterialTheme.colorScheme.error,
                     )
@@ -453,7 +455,7 @@ internal fun TotpSetupDialog(
                                 modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
                             ) {
                                 Icon(
-                                    imageVector = PasserelleIcons.ContentCopy,
+                                    imageVector = Icons.Default.ContentCopy,
                                     contentDescription = stringResource(Res.string.settings_2fa_totp_copy_key),
                                 )
                             }
@@ -622,7 +624,7 @@ internal fun RecoveryCodesDialog(
                 shape = CircleShape,
             ) {
                 Icon(
-                    imageVector = PasserelleIcons.ContentCopy,
+                    imageVector = Icons.Default.ContentCopy,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
                 )

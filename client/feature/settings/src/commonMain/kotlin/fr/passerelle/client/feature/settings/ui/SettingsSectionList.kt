@@ -8,6 +8,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,7 +30,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.passerelle.client.core.designsystem.component.PasserelleIconBadge
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.settings_section_connection_subtitle
 import fr.passerelle.client.core.designsystem.resources.settings_section_connection_title
@@ -81,9 +85,9 @@ internal fun settingsSectionTitle(section: SettingsSection): String = when (sect
 }
 
 internal fun settingsSectionIcon(section: SettingsSection): ImageVector = when (section) {
-    SettingsSection.CONNECTION -> PasserelleIcons.Lock
-    SettingsSection.FOLDERS -> PasserelleIcons.Folder
-    SettingsSection.USERS -> PasserelleIcons.Group
+    SettingsSection.CONNECTION -> Icons.Default.Lock
+    SettingsSection.FOLDERS -> Icons.Default.Folder
+    SettingsSection.USERS -> Icons.Default.Group
 }
 
 internal fun formatSettingsSummary(vararg parts: String?): String = parts
@@ -224,7 +228,7 @@ private fun SettingsSectionListItem(
 
             if (showTrailingChevron) {
                 Icon(
-                    imageVector = PasserelleIcons.ChevronRight,
+                    imageVector = Icons.Default.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),
