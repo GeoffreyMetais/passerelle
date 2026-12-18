@@ -4,6 +4,7 @@ mod local_fs;
 mod mutations;
 mod path_guard;
 mod search_index;
+mod sqlite_search_index;
 mod thumbnails;
 mod upload_storage;
 mod zip_stream;

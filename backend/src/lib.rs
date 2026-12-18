@@ -12,8 +12,10 @@ use crate::application::two_factor_use_cases::TwoFactorUseCases;
 use crate::application::user_use_cases::UserUseCases;
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{RootFolderRepository, RootRegistryPort};
-use crate::infrastructure::config::{Config, extract_url_path_prefix};
-use crate::infrastructure::fs::{LocalFileSystem, LocalUploadStorage, PathGuard, WebpThumbnailer};
+use crate::infrastructure::config::{Config, SearchIndexMode, extract_url_path_prefix};
+use crate::infrastructure::fs::{
+    LocalFileSystem, LocalUploadStorage, PathGuard, SearchIndex, WebpThumbnailer,
+};
 use crate::infrastructure::http::build_router;
 use crate::infrastructure::http::rate_limit::RateLimiter;
 use crate::infrastructure::http::state::AppState;
@@ -48,7 +50,20 @@ pub async fn build_app_with_limits(
     let stored_dynamic_roots = root_repo.list().await?;
     path_guard.set_dynamic_roots(stored_dynamic_roots)?;
 
-    let local_fs = Arc::new(LocalFileSystem::new(path_guard.clone()));
+    let search_index = match config.search_index_mode {
+        SearchIndexMode::Memory => {
+            tracing::info!("Search index mode: memory");
+            SearchIndex::new(path_guard.clone())
+        }
+        SearchIndexMode::Sqlite => {
+            tracing::info!("Search index mode: sqlite (FTS5)");
+            SearchIndex::new_sqlite(path_guard.clone(), &config.state_dir).await?
+        }
+    };
+    let local_fs = Arc::new(LocalFileSystem::with_search_index(
+        path_guard.clone(),
+        search_index,
+    ));
     local_fs
         .search_index()
         .spawn_background_refresher(Duration::from_secs(config.search_index_refresh_secs));

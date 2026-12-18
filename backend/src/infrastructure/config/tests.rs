@@ -95,3 +95,20 @@ fn parse_data_dirs_supports_ro_and_rw_suffixes() {
     assert!(parse_data_dirs(":ro").is_err());
     assert!(parse_data_dirs("Photos=:ro").is_err());
 }
+
+#[test]
+fn parse_search_index_mode_accepts_memory_and_sqlite_and_rejects_unknown() {
+    assert_eq!(
+        parse_search_index_mode("").unwrap(),
+        SearchIndexMode::Memory
+    );
+    assert_eq!(
+        parse_search_index_mode("memory").unwrap(),
+        SearchIndexMode::Memory
+    );
+    assert_eq!(
+        parse_search_index_mode("  SQLITE ").unwrap(),
+        SearchIndexMode::Sqlite
+    );
+    assert!(parse_search_index_mode("elastic").is_err());
+}
