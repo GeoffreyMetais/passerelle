@@ -337,7 +337,9 @@ async fn init_schema(pool: &SqlitePool) -> Result<(), DomainError> {
     sqlx::query("CREATE INDEX IF NOT EXISTS idx_search_entries_path ON search_entries(path)")
         .execute(pool)
         .await
-        .map_err(|e| DomainError::Internal(format!("Search SQLite schema path index error: {e}")))?;
+        .map_err(|e| {
+            DomainError::Internal(format!("Search SQLite schema path index error: {e}"))
+        })?;
 
     sqlx::query(
         "CREATE VIRTUAL TABLE IF NOT EXISTS search_entries_fts USING fts5(
