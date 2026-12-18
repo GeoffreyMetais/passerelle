@@ -13,7 +13,6 @@ use chrono::{DateTime, Utc};
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 use sqlx::{QueryBuilder, Row, Sqlite, SqlitePool};
 use std::path::Path;
-use std::str::FromStr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
@@ -50,10 +49,9 @@ impl SqliteSearchBackend {
             .map_err(|e| DomainError::Internal(format!("Failed to create STATE_DIR: {e}")))?;
 
         let db_path = state_dir.join("search_index.db");
-        let db_url = format!("sqlite://{}", db_path.display());
 
-        let opts = SqliteConnectOptions::from_str(&db_url)
-            .map_err(|e| DomainError::Internal(format!("Search SQLite URL error: {e}")))?
+        let opts = SqliteConnectOptions::new()
+            .filename(&db_path)
             .create_if_missing(true)
             .journal_mode(SqliteJournalMode::Wal)
             .synchronous(SqliteSynchronous::Normal)
@@ -213,11 +211,11 @@ impl SqliteSearchBackend {
 
         if !base_prefix.is_empty() {
             let prefix_with_slash = format!("{base_prefix}/");
-            let prefix_char_len = prefix_with_slash.chars().count() as i64;
-            qb.push(" AND SUBSTR(e.path, 1, ");
-            qb.push_bind(prefix_char_len);
-            qb.push(") = ");
+            let upper_bound = increment_last_char(&prefix_with_slash);
+            qb.push(" AND e.path >= ");
             qb.push_bind(prefix_with_slash);
+            qb.push(" AND e.path < ");
+            qb.push_bind(upper_bound);
         }
 
         if let Some(cat) = category {
@@ -336,6 +334,11 @@ async fn init_schema(pool: &SqlitePool) -> Result<(), DomainError> {
     .await
     .map_err(|e| DomainError::Internal(format!("Search SQLite schema entries error: {e}")))?;
 
+    sqlx::query("CREATE INDEX IF NOT EXISTS idx_search_entries_path ON search_entries(path)")
+        .execute(pool)
+        .await
+        .map_err(|e| DomainError::Internal(format!("Search SQLite schema path index error: {e}")))?;
+
     sqlx::query(
         "CREATE VIRTUAL TABLE IF NOT EXISTS search_entries_fts USING fts5(
             norm_name,
@@ -387,6 +390,16 @@ fn compute_roots_fingerprint(guard: &PathGuard) -> Result<String, DomainError> {
         ));
     }
     Ok(parts.join("\n"))
+}
+
+fn increment_last_char(s: &str) -> String {
+    let mut chars: Vec<char> = s.chars().collect();
+    if let Some(last) = chars.last_mut() {
+        if let Some(next) = char::from_u32(*last as u32 + 1) {
+            *last = next;
+        }
+    }
+    chars.into_iter().collect()
 }
 
 fn build_fts5_trigram_query(column: &str, tokens: &[&str]) -> String {
