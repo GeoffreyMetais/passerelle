@@ -2,16 +2,17 @@ use crate::application::two_factor_use_cases::{
     TWO_FACTOR_SETUP_TTL_SECONDS, TWO_FACTOR_VERIFY_TTL_SECONDS, TwoFactorMethod,
 };
 use crate::domain::entities::{
-    AccessScope, TwoFactorTokenKind, User, UserRole, UserRootPermission, UserSession,
+    AccessScope, ApiTokenScope, TwoFactorTokenKind, User, UserRole, UserRootPermission, UserSession,
 };
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
-    PasswordHasher, SessionRepository, ShareRepository, TokenService, TwoFactorRepository,
-    UserRepository,
+    ApiTokenRepository, PasswordHasher, SessionRepository, ShareRepository, TokenService,
+    TwoFactorRepository, UserRepository,
 };
 use crate::domain::value_objects::{Username, validate_password};
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 use std::sync::Arc;
 use uuid::Uuid;
 
@@ -108,6 +109,7 @@ pub struct AuthenticatedActor {
     pub username: String,
     pub role: UserRole,
     pub access_scope: AccessScope,
+    pub token_scopes: Option<HashSet<ApiTokenScope>>,
 }
 
 impl AuthenticatedActor {
@@ -118,6 +120,21 @@ impl AuthenticatedActor {
             Some(self.user_id)
         }
     }
+
+    pub fn require_session(&self) -> Result<(), DomainError> {
+        if self.token_scopes.is_some() {
+            return Err(DomainError::Forbidden);
+        }
+        Ok(())
+    }
+
+    pub fn require_scope(&self, scope: ApiTokenScope) -> Result<(), DomainError> {
+        match &self.token_scopes {
+            None => Ok(()),
+            Some(scopes) if scopes.contains(&scope) => Ok(()),
+            Some(_) => Err(DomainError::Forbidden),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -125,6 +142,7 @@ pub struct AuthUseCases {
     public_base_url: String,
     user_repo: Arc<dyn UserRepository>,
     session_repo: Arc<dyn SessionRepository>,
+    api_token_repo: Arc<dyn ApiTokenRepository>,
     share_repo: Arc<dyn ShareRepository>,
     two_factor_repo: Arc<dyn TwoFactorRepository>,
     hasher: Arc<dyn PasswordHasher>,
@@ -132,10 +150,12 @@ pub struct AuthUseCases {
 }
 
 impl AuthUseCases {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         public_base_url: String,
         user_repo: Arc<dyn UserRepository>,
         session_repo: Arc<dyn SessionRepository>,
+        api_token_repo: Arc<dyn ApiTokenRepository>,
         share_repo: Arc<dyn ShareRepository>,
         two_factor_repo: Arc<dyn TwoFactorRepository>,
         hasher: Arc<dyn PasswordHasher>,
@@ -145,6 +165,7 @@ impl AuthUseCases {
             public_base_url,
             user_repo,
             session_repo,
+            api_token_repo,
             share_repo,
             two_factor_repo,
             hasher,
@@ -384,6 +405,43 @@ impl AuthUseCases {
     }
 
     pub async fn authenticate_token(&self, token: &str) -> Result<AuthenticatedActor, DomainError> {
+        if token.starts_with("pat_") {
+            let token_hash = self.token_service.hash_refresh_token(token);
+            let api_token = self
+                .api_token_repo
+                .find_by_hash(&token_hash)
+                .await?
+                .ok_or(DomainError::Unauthorized)?;
+
+            let now = Utc::now();
+            if api_token.is_expired(now) {
+                return Err(DomainError::TokenExpired);
+            }
+
+            let user = self
+                .user_repo
+                .find_by_id(api_token.user_id)
+                .await?
+                .ok_or(DomainError::Unauthorized)?;
+
+            if !user.is_active {
+                return Err(DomainError::AccountDisabled);
+            }
+
+            if let Err(err) = self.api_token_repo.touch_last_used(api_token.id, now).await {
+                tracing::warn!(token_id = %api_token.id, error = %err, "Failed to update API token last_used_at");
+            }
+
+            return Ok(AuthenticatedActor {
+                session_id: api_token.id,
+                user_id: user.id,
+                username: user.username.as_str().to_string(),
+                role: user.role,
+                access_scope: user.access_scope(),
+                token_scopes: Some(api_token.scopes.into_iter().collect()),
+            });
+        }
+
         let claims = self.token_service.verify_access_token(token)?;
         let session = self
             .session_repo
@@ -412,6 +470,7 @@ impl AuthUseCases {
             username: user.username.as_str().to_string(),
             role: user.role,
             access_scope: user.access_scope(),
+            token_scopes: None,
         })
     }
 

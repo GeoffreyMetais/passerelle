@@ -27,7 +27,7 @@ Any API error (`4xx` / `5xx`) returns:
   "message": "Identifiants administrateur invalides."
 }
 ```
-Standard codes: `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `TOKEN_EXPIRED`, `FORBIDDEN`, `FORBIDDEN_PATH`, `READ_ONLY`, `NOT_FOUND`, `ALREADY_EXISTS`, `INVALID_OPERATION`, `SLUG_ALREADY_EXISTS`, `RESERVED_SLUG`, `ROOT_ALREADY_EXISTS`, `USER_ALREADY_EXISTS`, `SETUP_ALREADY_COMPLETED`, `INVALID_INVITE`, `INVITE_EXPIRED`, `INVITE_ALREADY_USED`, `ACCOUNT_DISABLED`, `LAST_ADMIN_PROTECTED`, `PAYLOAD_TOO_LARGE`, `SHARE_EXPIRED`, `SHARE_REVOKED`, `QUOTA_EXCEEDED`, `INVALID_PASSWORD`, `INVALID_TWO_FACTOR_CODE`, `TWO_FACTOR_REQUIRED`, `TWO_FACTOR_CHALLENGE_EXPIRED`, `SECURITY_KEY_NOT_FOUND`, `VALIDATION_ERROR`, `RATE_LIMITED`, `INTERNAL_ERROR`.
+Standard codes: `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `TOKEN_EXPIRED`, `FORBIDDEN`, `FORBIDDEN_PATH`, `READ_ONLY`, `NOT_FOUND`, `ALREADY_EXISTS`, `CONFLICT`, `INVALID_OPERATION`, `SLUG_ALREADY_EXISTS`, `RESERVED_SLUG`, `ROOT_ALREADY_EXISTS`, `USER_ALREADY_EXISTS`, `SETUP_ALREADY_COMPLETED`, `INVALID_INVITE`, `INVITE_EXPIRED`, `INVITE_ALREADY_USED`, `ACCOUNT_DISABLED`, `LAST_ADMIN_PROTECTED`, `PAYLOAD_TOO_LARGE`, `SHARE_EXPIRED`, `SHARE_REVOKED`, `QUOTA_EXCEEDED`, `INVALID_PASSWORD`, `INVALID_TWO_FACTOR_CODE`, `TWO_FACTOR_REQUIRED`, `TWO_FACTOR_CHALLENGE_EXPIRED`, `SECURITY_KEY_NOT_FOUND`, `VALIDATION_ERROR`, `RATE_LIMITED`, `INTERNAL_ERROR`.
 
 > Note: `message` is the literal human-readable string returned by the server (currently in French); only `code` is part of the machine-readable contract.
 
@@ -635,6 +635,87 @@ Response (`200 OK`):
 }
 ```
 
+### `POST /api/v1/files/mkdir`
+Creates a new subdirectory inside `parentPath` on a writable root folder.
+
+Request:
+```json
+{
+  "parentPath": "Photos",
+  "name": "2026"
+}
+```
+- `name`: single path segment (no `/`, `\`, `\0`, not empty, `.` or `..`).
+- Returns `403 Forbidden` (`READ_ONLY`) if `parentPath` is read-only or refers to the virtual multi-root top level.
+- Returns `409 Conflict` (`ALREADY_EXISTS`) if an entry with `name` already exists in `parentPath`.
+- Returns `400 Bad Request` (`VALIDATION_ERROR`) if `name` is invalid, or `INVALID_OPERATION` if `parentPath` is not an existing directory.
+
+Response (`201 Created`):
+```json
+{
+  "entry": { /* FileEntry */ }
+}
+```
+
+### `POST /api/v1/files/upload`
+Streams one or more files directly into `destinationDir` via `multipart/form-data` using atomic temp-file writes (temp file renamed into place on completion, cleaned up on error or cancellation).
+
+- Optional query parameters: `?destinationDir=Photos/2026&overwrite=false`
+- Optional leading multipart form fields (parsed before `file` parts if query parameters are omitted): `destinationDir`, `overwrite` (`"true"` | `"false"`, default `false`).
+- One or more `file` parts containing the uploaded binary payload and filename.
+- Validates each file size `<= MAX_UPLOAD_SIZE_BYTES` (`413 Payload Too Large` `PAYLOAD_TOO_LARGE`).
+- Returns `403 Forbidden` (`READ_ONLY`) if `destinationDir` is read-only or refers to the virtual multi-root top level.
+- Returns `409 Conflict` (`ALREADY_EXISTS`) if a target file already exists and `overwrite` is `false`.
+- Returns `400 Bad Request` (`INVALID_OPERATION`) if a target is a directory or symlink, or `VALIDATION_ERROR` if filename is invalid or no `file` part is provided.
+
+Response (`201 Created`):
+```json
+{
+  "entries": [ /* FileEntry[] */ ]
+}
+```
+
+### `GET /api/v1/files/content?path=...`
+Reads the UTF-8 text content of a file for in-app viewing or editing.
+
+- Enforces size `<= MAX_TEXT_SIZE_BYTES` (`413 Payload Too Large` `PAYLOAD_TOO_LARGE`).
+- Rejects directories and non-UTF-8 / binary files with `400 Bad Request` (`INVALID_OPERATION`).
+
+Response (`200 OK`):
+```json
+{
+  "path": "Notes/todo.md",
+  "name": "todo.md",
+  "content": "# Todo\n- Item 1\n",
+  "sizeBytes": 16,
+  "modifiedAt": "2026-10-14T08:15:30Z",
+  "isWritable": true
+}
+```
+
+### `PUT /api/v1/files/content`
+Replaces the UTF-8 content of an existing file atomically via temp-file write + rename.
+
+Request:
+```json
+{
+  "path": "Notes/todo.md",
+  "content": "# Todo\n- Updated\n",
+  "expectedModifiedAt": "2026-10-14T08:15:30Z"
+}
+```
+- `expectedModifiedAt` (optional ISO-8601 UTC): when provided, checks millisecond equality against the current file's modification timestamp; returns `409 Conflict` (`CONFLICT`) if the file was modified concurrently.
+- Enforces size `<= MAX_TEXT_SIZE_BYTES` (`413 Payload Too Large` `PAYLOAD_TOO_LARGE`).
+- Returns `403 Forbidden` (`READ_ONLY`) if the owning root is read-only or the user lacks write permission.
+- Rejects directories and symlinks with `400 Bad Request` (`INVALID_OPERATION`).
+
+Response (`200 OK`):
+```json
+{
+  "entry": { /* FileEntry */ }
+}
+```
+
 ---
 
 ## 5. Share Link Management (`Authorization: Bearer <accessToken>`)
@@ -650,6 +731,8 @@ Response (`200 OK`):
   "relativePath": "Photos/Holidays",
   "isDirectory": true,
   "kind": "file",
+  "allowFolderBrowse": true,
+  "collectionItemCount": 0,
   "fileSizeBytes": null,
   "mimeType": null,
   "isMarkdown": false,
@@ -668,7 +751,7 @@ Response (`200 OK`):
   "createdByUsername": "admin"
 }
 ```
-*(Where `isActive` is `true` iff `!isRevoked && !expired && (maxDownloads == null || downloadCount < maxDownloads)`. `kind` can be `"file"`, `"uploadedFile"`, or `"text"` (default `"file"` for existing file/folder shares). `fileSizeBytes` is `number | null` for uploaded files or files. `mimeType` is `string | null`. `isMarkdown` is boolean (`false` for non-text). `isEncrypted` is boolean (`false` for non-text or plaintext). `encryptionMode` can be `"fragmentKey"`, `"passphrase"`, or `null`. `encryptionIv` is `string | null` (base64url). `encryptionSalt` is `string | null` (base64url, set when `encryptionMode == "passphrase"`). Standard users only see and manage their own shares; administrators see and manage all shares.)*
+*(Where `isActive` is `true` iff `!isRevoked && !expired && (maxDownloads == null || downloadCount < maxDownloads)`. `kind` can be `"file"`, `"uploadedFile"`, `"text"`, or `"collection"` (default `"file"` for existing file/folder shares). `allowFolderBrowse` controls whether recipients can browse a directory share on `/{slug}` (always `true` for collections, default `true` for directories). `collectionItemCount` is the number of selected items for `"collection"` shares (`0` otherwise). `fileSizeBytes` is `number | null` for uploaded files or files. `mimeType` is `string | null`. `isMarkdown` is boolean (`false` for non-text). `isEncrypted` is boolean (`false` for non-text or plaintext). `encryptionMode` can be `"fragmentKey"`, `"passphrase"`, or `null`. `encryptionIv` is `string | null` (base64url). `encryptionSalt` is `string | null` (base64url, set when `encryptionMode == "passphrase"`). Standard users only see and manage their own shares; administrators see and manage all shares.)*
 
 ### `POST /api/v1/shares` (File or Folder Share)
 Request:
@@ -678,15 +761,34 @@ Request:
   "customSlug": "summer-holidays",
   "password": null,
   "expiresInSeconds": 604800,
-  "maxDownloads": 10
+  "maxDownloads": 10,
+  "allowFolderBrowse": true
 }
 ```
-- `customSlug`: `null` or a string `[a-zA-Z0-9_-]{3,64}` excluding reserved words (`api`, `d`, `health`, `assets`, `robots.txt`, `favicon.ico`). If `null`, generates a short random slug of 8 alphanumeric characters.
+- `customSlug`: `null` or a string `[a-zA-Z0-9_-]{3,64}` excluding reserved words (`api`, `d`, `r`, `health`, `assets`, `robots.txt`, `favicon.ico`). If `null`, generates a short random slug of 8 alphanumeric characters.
 - `expiresInSeconds`: `null` (permanent) or a positive integer (`> 0`).
 - `maxDownloads`: `null` (unlimited) or a positive integer (`> 0`).
 - `password`: `null` or a non-empty string (Argon2id-hashed).
+- `allowFolderBrowse`: optional boolean (default `true`). When `false` on a directory share, `/{slug}` displays only the ZIP download card and `/d/{slug}/item` & `/d/{slug}/thumb` return `403`.
 
 `201 Created` response: `ShareDto`.
+
+### `POST /api/v1/shares/collection` (Multi-File Collection Share)
+Request:
+```json
+{
+  "paths": ["Photos/a.jpg", "Docs/guide.pdf", "Trips/2026"],
+  "title": "Selection",
+  "customSlug": "selection-2026",
+  "password": null,
+  "expiresInSeconds": 604800,
+  "maxDownloads": 10
+}
+```
+- `paths`: non-empty list (max 200) of relative paths under accessible roots; root paths are rejected. Duplicates are removed.
+- Every path is validated against the caller's read permissions (`access_scope.check_read`) and existence.
+- Total recursive size must not exceed `MAX_ZIP_SIZE_BYTES` (`413 PAYLOAD_TOO_LARGE`).
+- `201 Created` response: `ShareDto` with `kind: "collection"`, `isDirectory: true`, `allowFolderBrowse: true`, and `collectionItemCount`.
 
 ### `POST /api/v1/shares/text` (Text or Secret Share)
 Request:
@@ -737,7 +839,8 @@ Request (optional fields for partial update):
   "maxDownloads": 25,
   "clearMaxDownloads": false,
   "newPassword": null,
-  "clearPassword": false
+  "clearPassword": false,
+  "allowFolderBrowse": false
 }
 ```
 `200 OK` response: `ShareDto`.
@@ -816,14 +919,16 @@ Removes a dynamically added root folder by its UUID.
 
 ## 7. Public Recipient Routes (`https://s.domaine.fr`)
 
-1. **`GET /{slug}`**:
-   - Renders lightweight Material 3 HTML/CSS (`< 20 KB`, automatic light/dark theme via `@media (prefers-color-scheme: dark)`), OpenGraph tags (`og:title`, `og:description`, `og:type`).
+1. **`GET /{slug}`** (optional query param `?subpath=<rel>`):
+   - Renders lightweight Material 3 HTML/CSS (`< 35 KB`, automatic light/dark theme via `@media (prefers-color-scheme: dark)`), OpenGraph tags (`og:title`, `og:description`, `og:type`).
    - If the link is expired, revoked, or its quota is reached: displays a clear status page (`410 Gone`).
    - If the link is password-protected and not unlocked: displays the password form (`POST /{slug}/unlock`).
-   - **For `uploadedFile`**: renders the download page (like a single file).
+   - **For `uploadedFile`**: renders the download page with inline preview when applicable (image, audio, video, PDF).
    - **For `text`**: renders the text viewer page **WITHOUT** incrementing `downloadCount` on page load (so OpenGraph bots don't burn 1-time secrets!). If `maxDownloads != null` (or burn-after-reading) or password-protected, shows a "Reveal" button or unlocks first; otherwise can fetch content via `POST /{slug}/reveal` (or `GET /d/{slug}`).
    - **For `isEncrypted == true`**: includes lightweight Web Crypto JS (`crypto.subtle`) to decrypt AES-256-GCM from `window.location.hash` (`#key=...`) or user-entered passphrase (PBKDF2-SHA256) and render plaintext/Markdown safely (XSS-safe).
-   - **For file/folder**: displays the file/folder name (with a `.zip` suffix for a folder), size, expiration date, and **Download** button pointing to `/d/{slug}`.
+   - **For single file**: displays file name, size, expiration date, optional inline preview (image / `<audio>` / `<video preload="metadata">` / PDF `<iframe>`), and **Download** button pointing to `/d/{slug}`.
+   - **For folder (`allowFolderBrowse == true`) or `collection`**: displays relative breadcrumbs, visible entries (hidden files excluded), WebP thumbnails, vanilla JS lightbox gallery (`←`/`→`/`Esc`), inline media/PDF preview, per-file download links (`/d/{slug}/item`), and **Download all (.zip)** button pointing to `/d/{slug}`. Does **NOT** increment `downloadCount`.
+   - **For folder (`allowFolderBrowse == false`)**: displays only the `.zip` archive download card.
 2. **`POST /{slug}/unlock`** (`application/x-www-form-urlencoded` `password=...`, Rate-limited):
    - Verifies the Argon2id hash; if valid, sets a signed `HttpOnly; SameSite=Lax` cookie valid for 1 hour for this `slug` and redirects (`303 See Other`) to `/{slug}`.
 3. **`POST /{slug}/reveal`** (Public, cookie/Basic auth if password-protected):
@@ -845,4 +950,194 @@ Removes a dynamically added root folder by its UUID.
    - Increments `download_count` and updates `last_accessed_at` atomically in SQLite (`UPDATE share_links SET download_count = download_count + 1 ... WHERE id = ? AND is_revoked = 0 AND (max_downloads IS NULL OR download_count < max_downloads)`).
    - **If file or uploadedFile**: serves the file with `Range` support (`206 Partial Content`; note: do not re-increment the quota on continuation `Range` requests `bytes=N-` with `N > 0`, so as not to penalize a download manager or media player!).
    - **If text**: returns `text/plain; charset=utf-8` (or raw ciphertext) and increments quota.
-   - **If folder**: generates a continuous stream (`Content-Type: application/zip`, `Content-Disposition: attachment; filename="<name>.zip"`) of a **ZIP64** archive in `Stored` mode (constant memory) containing the folder's relative tree (skipping hidden NAS files).
+   - **If folder or collection**: generates a continuous stream (`Content-Type: application/zip`, `Content-Disposition: attachment; filename="<name>.zip"`) of a **ZIP64** archive in `Stored` mode (constant memory) containing the folder's relative tree or collection items (deduplicating colliding names and skipping hidden NAS files).
+5. **`GET /d/{slug}/item?path=<relpath>&inline=true|false`**:
+   - Downloads or serves inline a single file from a browsable directory share (`allowFolderBrowse == true`) or a `collection` share, or serves a single-file share inline (`inline=true`).
+   - Enforces the exact same unlock cookie / BasicAuth check and strict double-boundary `PathGuard` confinement (blocks `..`, sibling escapes, and escaping symlinks).
+   - Supports `Range` / `206 Partial Content`.
+   - Quota rule: increments `download_count` ONLY when `inline == false` AND request is NOT a continuation `Range` (`bytes=N-` with `N > 0`). Inline previews never consume the recipient's download quota.
+6. **`GET /d/{slug}/thumb?path=<relpath>`**:
+   - Serves a cached WebP thumbnail for an image scoped strictly to the share (single file, browsable directory subtree, or collection item/descendant).
+   - Requires the same unlock cookie / BasicAuth if password-protected.
+   - NEVER increments `download_count`.
+
+---
+
+## 8. File Requests / Dropboxes (`/api/v1/requests` & `/r/{slug}`)
+
+Allows users with `canWrite == true` on a writable `:rw` folder to create public upload links so external recipients can deposit files directly into `destinationPath` without an account.
+
+### `FileRequestDto` JSON Model
+```json
+{
+  "id": "01936d8a-7c10-7000-8000-000000000099",
+  "slug": "drop-photos",
+  "publicUrl": "https://s.domaine.fr/r/drop-photos",
+  "title": "Wedding Photos",
+  "description": "Upload your photos here",
+  "destinationPath": "Photos/Wedding",
+  "hasPassword": false,
+  "expiresAt": "2026-12-31T23:59:59Z",
+  "maxFiles": 100,
+  "uploadedFilesCount": 3,
+  "maxFileSizeBytes": 104857600,
+  "maxTotalBytes": 5368709120,
+  "uploadedTotalBytes": 1245184,
+  "allowedExtensions": ["jpg", "jpeg", "png", "heic"],
+  "isRevoked": false,
+  "isActive": true,
+  "createdAt": "2026-11-27T09:30:00Z",
+  "lastUploadAt": "2026-11-28T14:15:00Z",
+  "createdByUsername": "admin"
+}
+```
+
+### Admin Endpoints (`Authorization: Bearer <accessToken>`)
+- **`POST /api/v1/requests`**: `{ "destinationPath", "title", "description"?, "customSlug"?, "password"?, "expiresInSeconds"?, "maxFiles"?, "maxFileSizeBytes"?, "maxTotalBytes"?, "allowedExtensions"? }` → `201 Created` (`FileRequestDto`). Requires `canWrite == true` on a writable `:rw` directory.
+- **`GET /api/v1/requests`**: → `200 OK` `[FileRequestDto]` (standard users see only their own requests; admins see all).
+- **`PATCH /api/v1/requests/{id}`**: partial update (`title`?, `description`?, `isRevoked`?, `expiresAt`?, `clearExpiration`?, `maxFiles`?, `clearMaxFiles`?, `maxFileSizeBytes`?, `clearMaxFileSizeBytes`?, `maxTotalBytes`?, `clearMaxTotalBytes`?, `allowedExtensions`?, `clearAllowedExtensions`?, `newPassword`?, `clearPassword`?) → `200 OK` (`FileRequestDto`).
+- **`DELETE /api/v1/requests/{id}`**: → `204 No Content` (does not delete files already deposited in `/data`).
+- **`GET /api/v1/requests/{id}/qr`**: → `200 OK` (`image/svg+xml`).
+
+### Public Deposit Routes
+- **`GET /r/{slug}`**: lightweight Material 3 HTML page (`< 20 KB`, drag & drop, XHR progress bar, limits summary, unlock form if password-protected, `410 Gone` if expired/revoked/quota reached).
+- **`POST /r/{slug}/unlock`**: form `password=...` (rate-limited), sets `passerelle_req_unlock_{slug}` cookie (`HttpOnly; SameSite=Lax`) and redirects (`303`) to `/r/{slug}`.
+- **`POST /r/{slug}/upload`**: `multipart/form-data` with one or more `file` parts (rate-limited, streaming, **never overwrites** existing files — auto-renames `photo (1).jpg`, sanitizes filenames, rejects hidden dotfiles, enforces `allowedExtensions`, per-file size limit, and atomic `maxFiles`/`maxTotalBytes` quotas). Returns `201 Created` `{ "uploaded": [{ "originalName", "storedName", "sizeBytes" }] }`.
+
+---
+
+## 9. Admin Operations — Audit Log, Webhooks & Storage Maintenance
+
+All endpoints in this section require an active administrator (`role == "admin"`); non-admins receive `403 Forbidden`.
+
+### 9.1 Audit Log
+- **`GET /api/v1/admin/audit?eventType=&actor=&limit=&cursor=`** → `200 OK`:
+  ```json
+  {
+    "events": [
+      {
+        "id": "01936d8a-7c10-7000-8000-000000000101",
+        "createdAt": "2026-12-19T12:00:00Z",
+        "eventType": "share.created",
+        "actorUserId": "01936d8a-7c10-7000-8000-000000000001",
+        "actorUsername": "admin",
+        "targetType": "share",
+        "targetId": "01936d8a-7c10-7000-8000-000000000042",
+        "summary": "Created share 'my-slug' for Photos/beach.jpg",
+        "ipRedacted": "203.0.113.0",
+        "metadata": { "slug": "my-slug" }
+      }
+    ],
+    "nextCursor": "2026-12-19T12:00:00Z|01936d8a-7c10-7000-8000-000000000101"
+  }
+  ```
+- Event types include: `auth.login`, `auth.login_failed`, `share.created`, `share.downloaded`, `share.revealed`, `request.created`, `request.uploaded`, `user.created`, `user.deleted`, `file.deleted`, `file.uploaded`.
+- `AUDIT_IP_MODE`: `anonymized` (default — IPv4 `/24`, IPv6 `/48`), `full`, or `off`.
+
+### 9.2 Webhooks / Notifications
+- Presets: `"generic"`, `"ntfy"`, `"gotify"`, `"discord"`.
+- **`WebhookDto`**:
+  ```json
+  {
+    "id": "01936d8a-7c10-7000-8000-000000000201",
+    "name": "Homelab ntfy",
+    "preset": "ntfy",
+    "url": "https://ntfy.example.com/passerelle",
+    "hasSecret": true,
+    "events": ["share.downloaded", "request.uploaded"],
+    "isEnabled": true,
+    "lastStatus": 200,
+    "lastError": null,
+    "lastTriggeredAt": "2026-12-19T12:05:00Z",
+    "createdAt": "2026-12-19T10:00:00Z"
+  }
+  ```
+  (Note: the raw `secret` is never returned in API responses.)
+- **`GET /api/v1/admin/webhooks`** → `200 OK` `[WebhookDto]`
+- **`POST /api/v1/admin/webhooks`**: `{ "name", "preset", "url", "secret"?, "events": string[], "isEnabled"? }` → `201 Created` (`WebhookDto`). Enforces SSRF protection (blocks private/loopback/link-local/CGNAT/ULA/multicast/unspecified IPs unless `WEBHOOK_ALLOW_PRIVATE_NETWORKS=true`).
+- **`PATCH /api/v1/admin/webhooks/{id}`**: `{ "name"?, "preset"?, "url"?, "secret"?, "clearSecret"?, "events"?, "isEnabled"? }` → `200 OK` (`WebhookDto`).
+- **`DELETE /api/v1/admin/webhooks/{id}`** → `204 No Content`.
+- **`POST /api/v1/admin/webhooks/{id}/test`** → `200 OK`: `{ "ok": true, "statusCode": 200, "error": null }`.
+- For `"generic"` webhooks with a `secret`, outgoing requests include `X-Passerelle-Signature: sha256=<hmac-sha256-hex>`.
+
+### 9.3 Storage & Maintenance
+- **`GET /api/v1/admin/storage`** → `200 OK`:
+  ```json
+  {
+    "dbBytes": 524288,
+    "uploadsBytes": 10485760,
+    "thumbnailsBytes": 2097152,
+    "expiredOrRevokedSharesCount": 4,
+    "orphanUploadsCount": 2,
+    "orphanUploadsBytes": 1048576
+  }
+  ```
+- **`POST /api/v1/admin/storage/cleanup`**:
+  ```json
+  {
+    "purgeExpiredShares": true,
+    "purgeOrphanUploads": true,
+    "clearThumbnailCache": false
+  }
+  ```
+  → `200 OK`: `{ "freedBytes": 1048576, "removedItems": 3 }`. Never deletes files in `/data` roots or uploads still referenced by active shares.
+
+---
+
+## 10. Personal Access Tokens (PAT) & CLI Automation
+
+Allows authenticated users to create scoped, revocable Personal Access Tokens (`pat_...`) for scripts, CI pipelines, and the official `passerelle-cli` binary.
+
+### Allowed Scopes
+- `"files:read"` — browse, search, thumbnails, download, read text files, list roots (`GET /api/v1/roots`).
+- `"files:write"` — rename, delete, delete-preview, copy, move, mkdir, upload, edit text files.
+- `"shares:read"` — list shares (`GET /api/v1/shares`), download share QR SVG.
+- `"shares:write"` — create/collection/text/upload/update/delete shares.
+- `"requests:write"` — create/list/update/delete/QR file requests.
+
+### Management Endpoints (Interactive Session JWT Only — PATs receive `403 Forbidden`)
+- **`GET /api/v1/auth/tokens`** → `200 OK` `[ApiTokenDto]`:
+  ```json
+  [
+    {
+      "id": "01936d8a-7c10-7000-8000-000000000301",
+      "name": "Laptop CLI",
+      "tokenPrefix": "pat_a1b2c3d4",
+      "scopes": ["files:read", "shares:write", "requests:write"],
+      "expiresAt": "2027-01-19T12:00:00Z",
+      "lastUsedAt": "2026-12-19T12:05:00Z",
+      "createdAt": "2026-12-19T12:00:00Z"
+    }
+  ]
+  ```
+  (Raw token secret is **never** returned by `GET`.)
+- **`POST /api/v1/auth/tokens`**:
+  ```json
+  {
+    "name": "Laptop CLI",
+    "scopes": ["files:read", "files:write", "shares:read", "shares:write", "requests:write"],
+    "expiresInSeconds": 2592000
+  }
+  ```
+  (`expiresInSeconds` is optional; omit or `null` for non-expiring token.)
+  → `201 Created`:
+  ```json
+  {
+    "token": { /* ApiTokenDto */ },
+    "secret": "pat_..."
+  }
+  ```
+  The raw `secret` is returned **exactly once**.
+- **`DELETE /api/v1/auth/tokens/{id}`** → `204 No Content` (immediate revocation; subsequent requests with the token return `401 Unauthorized`).
+
+### Authentication & Session-Only Matrix
+- Send `Authorization: Bearer pat_...` on API calls.
+- Backend resolves SHA-256 hash in SQLite `api_tokens`, verifies expiration (`401 TOKEN_EXPIRED` if expired), verifies owning user is active (`403 ACCOUNT_DISABLED` or `401`), and updates `last_used_at`.
+- `GET /api/v1/auth/me` is **allowed** for any valid PAT.
+- **Session-only endpoints** (return `403 Forbidden` when called with a PAT):
+  - `POST /api/v1/auth/password`, `GET/DELETE /api/v1/auth/sessions*`, `GET/POST/DELETE /api/v1/auth/tokens*`
+  - All `/api/v1/auth/2fa/*` and `/api/v1/security/policy` endpoints
+  - All `/api/v1/users*` endpoints
+  - All `/api/v1/admin/*` endpoints (audit, webhooks, storage)
+  - Root mutations (`POST /api/v1/roots`, `PATCH/DELETE /api/v1/roots/{id}`)
+  - `DELETE /api/v1/auth/logout`

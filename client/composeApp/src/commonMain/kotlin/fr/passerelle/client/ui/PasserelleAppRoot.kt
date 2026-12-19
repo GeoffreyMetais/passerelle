@@ -201,8 +201,12 @@ fun PasserelleAppRoot(
             val navController = rememberNavController()
             val backStackEntry by navController.currentBackStackEntryAsState()
 
+            val browseDirectoryUseCase: fr.passerelle.client.core.domain.usecase.BrowseDirectoryUseCase = koinInject()
+            val uploadFilesToFolderUseCase: fr.passerelle.client.core.domain.usecase.UploadFilesToFolderUseCase = koinInject()
+            val uploadAndShareFileUseCase: fr.passerelle.client.core.domain.usecase.UploadAndShareFileUseCase = koinInject()
+
             LaunchedEffect(incomingShare) {
-                if (incomingShare != null) {
+                if (incomingShare is IncomingSharePayload.Text || incomingShare is IncomingSharePayload.File) {
                     navController.navigate(AppDestination.Shares) {
                         popUpTo(navController.graph.findStartDestination().id) {
                             saveState = true
@@ -452,6 +456,36 @@ fun PasserelleAppRoot(
                         }
                     }
                 }
+            }
+
+            if (incomingShare is IncomingSharePayload.MultipleFiles) {
+                IncomingMultipleFilesDialog(
+                    files = incomingShare.pickedFiles,
+                    roots = rootFolders,
+                    browseDirectoryUseCase = browseDirectoryUseCase,
+                    uploadFilesToFolderUseCase = uploadFilesToFolderUseCase,
+                    uploadAndShareFileUseCase = uploadAndShareFileUseCase,
+                    onUploadedToFolder = { targetDir ->
+                        onIncomingShareConsumed()
+                        navController.navigate(AppDestination.Files(path = targetDir)) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = false
+                            }
+                            launchSingleTop = true
+                        }
+                    },
+                    onSharesCreated = {
+                        onIncomingShareConsumed()
+                        navController.navigate(AppDestination.Shares) {
+                            popUpTo(navController.graph.findStartDestination().id) {
+                                saveState = true
+                            }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                    onDismiss = onIncomingShareConsumed,
+                )
             }
         }
     }

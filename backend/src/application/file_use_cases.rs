@@ -1,19 +1,20 @@
 use crate::application::auth_use_cases::AuthenticatedActor;
 use crate::domain::entities::{
-    AccessScope, BreadcrumbItem, DirectoryListing, FileEntry, RootFolder, SearchOptions,
-    SearchResult, SortBy, SortOrder,
+    AccessScope, ApiTokenScope, BreadcrumbItem, DirectoryListing, FileEntry, RootFolder,
+    SearchOptions, SearchResult, SortBy, SortOrder,
 };
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
-    FileMetadata, FileMutationPort, FileSystemPort, RootRegistryPort, ShareRepository,
-    ThumbnailPayload, ThumbnailPort,
+    FileMetadata, FileMutationPort, FileSystemPort, FileTextContent, RootRegistryPort,
+    ShareRepository, ThumbnailPayload, ThumbnailPort,
 };
 use crate::domain::value_objects::{EntryName, RelativeFilePath};
-use chrono::Utc;
+use chrono::{DateTime, Utc};
 use serde::Serialize;
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::sync::Arc;
+use tokio::io::AsyncRead;
 use uuid::Uuid;
 
 pub const DEFAULT_SEARCH_LIMIT: usize = 200;
@@ -52,6 +53,48 @@ pub struct MoveResult {
     pub updated_share_count: u64,
 }
 
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateDirectoryResult {
+    pub entry: FileEntry,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadFilesResult {
+    pub entries: Vec<FileEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FileTextContentDto {
+    pub path: String,
+    pub name: String,
+    pub content: String,
+    pub size_bytes: u64,
+    pub modified_at: DateTime<Utc>,
+    pub is_writable: bool,
+}
+
+impl From<FileTextContent> for FileTextContentDto {
+    fn from(value: FileTextContent) -> Self {
+        Self {
+            path: value.path.as_str().to_string(),
+            name: value.name,
+            content: value.content,
+            size_bytes: value.size_bytes,
+            modified_at: value.modified_at,
+            is_writable: value.is_writable,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteTextFileResult {
+    pub entry: FileEntry,
+}
+
 #[derive(Clone)]
 pub struct FileUseCases {
     fs: Arc<dyn FileSystemPort>,
@@ -59,6 +102,8 @@ pub struct FileUseCases {
     shares: Arc<dyn ShareRepository>,
     thumbnailer: Arc<dyn ThumbnailPort>,
     roots: Arc<dyn RootRegistryPort>,
+    max_upload_size_bytes: u64,
+    max_text_size_bytes: u64,
 }
 
 impl FileUseCases {
@@ -68,6 +113,8 @@ impl FileUseCases {
         shares: Arc<dyn ShareRepository>,
         thumbnailer: Arc<dyn ThumbnailPort>,
         roots: Arc<dyn RootRegistryPort>,
+        max_upload_size_bytes: u64,
+        max_text_size_bytes: u64,
     ) -> Self {
         Self {
             fs,
@@ -75,6 +122,8 @@ impl FileUseCases {
             shares,
             thumbnailer,
             roots,
+            max_upload_size_bytes,
+            max_text_size_bytes,
         }
     }
 
@@ -86,6 +135,7 @@ impl FileUseCases {
         sort_order: SortOrder,
         show_hidden: bool,
     ) -> Result<DirectoryListing, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesRead)?;
         let rel_path = RelativeFilePath::parse(raw_path)?;
         let all_roots = self.roots.list_all_roots();
 
@@ -147,6 +197,7 @@ impl FileUseCases {
         actor: &AuthenticatedActor,
         options: SearchOptions,
     ) -> Result<SearchResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesRead)?;
         let trimmed = options.query.trim();
         if trimmed.is_empty() {
             return Err(DomainError::ValidationError(
@@ -212,6 +263,7 @@ impl FileUseCases {
         actor: &AuthenticatedActor,
         raw_path: &str,
     ) -> Result<ThumbnailPayload, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesRead)?;
         let rel_path = RelativeFilePath::parse(raw_path)?;
         if rel_path.is_root() {
             return Err(DomainError::NotFound);
@@ -231,6 +283,9 @@ impl FileUseCases {
         actor: Option<&AuthenticatedActor>,
         raw_path: &str,
     ) -> Result<FileMetadata, DomainError> {
+        if let Some(a) = actor {
+            a.require_scope(ApiTokenScope::FilesRead)?;
+        }
         let rel_path = RelativeFilePath::parse(raw_path)?;
         if rel_path.is_root() {
             return Err(DomainError::NotFound);
@@ -255,6 +310,7 @@ impl FileUseCases {
         raw_new_name: &str,
         overwrite: bool,
     ) -> Result<RenameResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
         let rel_path = RelativeFilePath::parse(raw_path)?;
         if rel_path.is_root() {
             return Err(DomainError::InvalidOperation(
@@ -291,6 +347,7 @@ impl FileUseCases {
         actor: &AuthenticatedActor,
         raw_paths: &[String],
     ) -> Result<DeletePreviewResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
         let paths = parse_non_empty_paths(raw_paths)?;
         let all_roots = self.roots.list_all_roots();
         for p in &paths {
@@ -315,6 +372,7 @@ impl FileUseCases {
         actor: &AuthenticatedActor,
         raw_paths: &[String],
     ) -> Result<DeleteResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
         let paths = parse_non_empty_paths(raw_paths)?;
         let all_roots = self.roots.list_all_roots();
         for p in &paths {
@@ -342,6 +400,7 @@ impl FileUseCases {
         raw_destination_dir: &str,
         overwrite: bool,
     ) -> Result<CopyResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
         let paths = parse_non_empty_paths(raw_paths)?;
         let all_roots = self.roots.list_all_roots();
         for p in &paths {
@@ -376,6 +435,7 @@ impl FileUseCases {
         raw_destination_dir: &str,
         overwrite: bool,
     ) -> Result<MoveResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
         let paths = parse_non_empty_paths(raw_paths)?;
         let all_roots = self.roots.list_all_roots();
         for p in &paths {
@@ -420,6 +480,125 @@ impl FileUseCases {
             entries,
             updated_share_count,
         })
+    }
+
+    pub async fn create_directory(
+        &self,
+        actor: &AuthenticatedActor,
+        raw_parent_path: &str,
+        raw_name: &str,
+    ) -> Result<CreateDirectoryResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
+        let parent_dir = RelativeFilePath::parse(raw_parent_path)?;
+        let all_roots = self.roots.list_all_roots();
+        actor.access_scope.check_write(&parent_dir, &all_roots)?;
+
+        let name = EntryName::parse(raw_name)?;
+        let mut entry = self.mutations.create_directory(&parent_dir, &name).await?;
+        self.thumbnailer.invalidate_all().await?;
+        self.enrich_share_counts(std::slice::from_mut(&mut entry), actor.owner_filter())
+            .await?;
+
+        Ok(CreateDirectoryResult { entry })
+    }
+
+    pub fn check_upload_destination(
+        &self,
+        actor: &AuthenticatedActor,
+        raw_destination_dir: &str,
+    ) -> Result<RelativeFilePath, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
+        let destination_dir = RelativeFilePath::parse(raw_destination_dir)?;
+        let all_roots = self.roots.list_all_roots();
+        actor
+            .access_scope
+            .check_write(&destination_dir, &all_roots)?;
+        Ok(destination_dir)
+    }
+
+    pub async fn upload_file(
+        &self,
+        actor: &AuthenticatedActor,
+        raw_destination_dir: &str,
+        raw_filename: &str,
+        stream: &mut (dyn AsyncRead + Unpin + Send),
+        overwrite: bool,
+    ) -> Result<FileEntry, DomainError> {
+        let destination_dir = self.check_upload_destination(actor, raw_destination_dir)?;
+        let name = EntryName::parse(raw_filename)?;
+        let mut entry = self
+            .mutations
+            .write_uploaded_file(
+                &destination_dir,
+                &name,
+                stream,
+                self.max_upload_size_bytes,
+                overwrite,
+            )
+            .await?;
+        self.thumbnailer.invalidate_all().await?;
+        self.enrich_share_counts(std::slice::from_mut(&mut entry), actor.owner_filter())
+            .await?;
+        Ok(entry)
+    }
+
+    pub async fn read_text_file(
+        &self,
+        actor: &AuthenticatedActor,
+        raw_path: &str,
+    ) -> Result<FileTextContentDto, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesRead)?;
+        let rel_path = RelativeFilePath::parse(raw_path)?;
+        if rel_path.is_root() {
+            return Err(DomainError::InvalidOperation(
+                "Cannot read content of the root directory.".to_string(),
+            ));
+        }
+        let all_roots = self.roots.list_all_roots();
+        actor.access_scope.check_read(&rel_path, &all_roots)?;
+
+        let mut content = self
+            .fs
+            .read_text_file(&rel_path, self.max_text_size_bytes)
+            .await?;
+        if !actor.access_scope.is_admin() {
+            let can_write = AccessScope::resolve_root_name(&rel_path, &all_roots)
+                .map(|root| actor.access_scope.can_write_root(root))
+                .unwrap_or(false);
+            content.is_writable = content.is_writable && can_write;
+        }
+        Ok(content.into())
+    }
+
+    pub async fn write_text_file(
+        &self,
+        actor: &AuthenticatedActor,
+        raw_path: &str,
+        content: &str,
+        expected_modified_at: Option<DateTime<Utc>>,
+    ) -> Result<WriteTextFileResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
+        let rel_path = RelativeFilePath::parse(raw_path)?;
+        if rel_path.is_root() {
+            return Err(DomainError::InvalidOperation(
+                "Cannot edit the root directory.".to_string(),
+            ));
+        }
+        let all_roots = self.roots.list_all_roots();
+        actor.access_scope.check_write(&rel_path, &all_roots)?;
+
+        if (content.len() as u64) > self.max_text_size_bytes {
+            return Err(DomainError::PayloadTooLarge);
+        }
+
+        let mut entry = self
+            .mutations
+            .write_text_file(&rel_path, content, expected_modified_at)
+            .await?;
+        self.thumbnailer.invalidate_all().await?;
+        self.enrich_share_counts(std::slice::from_mut(&mut entry), actor.owner_filter())
+            .await?;
+        Ok(WriteTextFileResult { entry })
     }
 
     async fn enrich_share_counts(

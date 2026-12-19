@@ -36,6 +36,8 @@ import fr.passerelle.client.core.domain.repository.UserManagementRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlin.time.Instant
 
 class FakeAuthRepository : AuthRepository {
@@ -150,6 +152,31 @@ class FakeFileRepository : FileRepository {
     var lastDeletePaths: List<String>? = null
     var lastCopyCall: TransferCall? = null
     var lastMoveCall: TransferCall? = null
+    var lastCreateDirCall: CreateDirCall? = null
+    var lastUploadCall: UploadCall? = null
+    var lastReadTextPath: String? = null
+    var lastWriteTextCall: WriteTextCall? = null
+    var nextCreateDirError: AppError? = null
+    var nextUploadError: AppError? = null
+    var nextReadTextResult: Resource<fr.passerelle.client.core.domain.model.FileTextContent>? = null
+    var nextWriteTextResult: Resource<FileItem>? = null
+
+    data class CreateDirCall(
+        val parentPath: String,
+        val name: String,
+    )
+
+    data class UploadCall(
+        val destinationDir: String,
+        val files: List<fr.passerelle.client.core.domain.model.UploadFilePayload>,
+        val overwrite: Boolean,
+    )
+
+    data class WriteTextCall(
+        val path: String,
+        val content: String,
+        val expectedModifiedAt: Instant?,
+    )
 
     data class BrowseQuery(
         val path: String,
@@ -306,6 +333,104 @@ class FakeFileRepository : FileRepository {
             )
         )
     }
+
+    override suspend fun createDirectory(
+        parentPath: String,
+        name: String,
+    ): Resource<FileItem> {
+        lastCreateDirCall = CreateDirCall(parentPath, name)
+        nextCreateDirError?.let { return Resource.Error(it) }
+        val newPath = if (parentPath.isEmpty()) name else "$parentPath/$name"
+        return Resource.Success(
+            FileItem(
+                name = name,
+                path = newPath,
+                isDirectory = true,
+                sizeBytes = null,
+                modifiedAt = Instant.parse("2026-11-27T09:30:00Z"),
+                mimeType = null,
+                hasThumbnail = false,
+                activeShareCount = 0,
+                isWritable = true,
+            )
+        )
+    }
+
+    override suspend fun uploadFiles(
+        destinationDir: String,
+        files: List<fr.passerelle.client.core.domain.model.UploadFilePayload>,
+        overwrite: Boolean,
+        onProgress: (fr.passerelle.client.core.domain.model.UploadProgress) -> Unit,
+    ): Resource<List<FileItem>> {
+        lastUploadCall = UploadCall(destinationDir, files, overwrite)
+        nextUploadError?.let { return Resource.Error(it) }
+        val totalBytes = files.sumOf { it.bytes.size.toLong() }
+        var sentBytes = 0L
+        val entries = files.mapIndexed { index, file ->
+            sentBytes += file.bytes.size.toLong()
+            onProgress(
+                fr.passerelle.client.core.domain.model.UploadProgress(
+                    completedFiles = index + 1,
+                    totalFiles = files.size,
+                    currentFileName = file.name,
+                    bytesSent = sentBytes,
+                    totalBytes = totalBytes,
+                )
+            )
+            val destPath = if (destinationDir.isEmpty()) file.name else "$destinationDir/${file.name}"
+            FileItem(
+                name = file.name,
+                path = destPath,
+                isDirectory = false,
+                sizeBytes = file.bytes.size.toLong(),
+                modifiedAt = Instant.parse("2026-11-27T09:30:00Z"),
+                mimeType = file.mimeType,
+                hasThumbnail = false,
+                activeShareCount = 0,
+                isWritable = true,
+            )
+        }
+        return Resource.Success(entries)
+    }
+
+    override suspend fun readTextFile(
+        path: String,
+    ): Resource<fr.passerelle.client.core.domain.model.FileTextContent> {
+        lastReadTextPath = path
+        nextReadTextResult?.let { return it }
+        return Resource.Success(
+            fr.passerelle.client.core.domain.model.FileTextContent(
+                path = path,
+                name = path.substringAfterLast('/'),
+                content = "initial",
+                sizeBytes = 7L,
+                modifiedAt = Instant.parse("2026-11-27T09:30:00Z"),
+                isWritable = true,
+            )
+        )
+    }
+
+    override suspend fun writeTextFile(
+        path: String,
+        content: String,
+        expectedModifiedAt: Instant?,
+    ): Resource<FileItem> {
+        lastWriteTextCall = WriteTextCall(path, content, expectedModifiedAt)
+        nextWriteTextResult?.let { return it }
+        return Resource.Success(
+            FileItem(
+                name = path.substringAfterLast('/'),
+                path = path,
+                isDirectory = false,
+                sizeBytes = content.encodeToByteArray().size.toLong(),
+                modifiedAt = Instant.parse("2026-11-27T09:35:00Z"),
+                mimeType = "text/plain",
+                hasThumbnail = false,
+                activeShareCount = 0,
+                isWritable = true,
+            )
+        )
+    }
 }
 
 class FakeShareRepository : ShareRepository {
@@ -319,6 +444,8 @@ class FakeShareRepository : ShareRepository {
 
     override fun observeShares(): Flow<List<ShareLink>> = sharesFlow
 
+    var lastCollectionParams: fr.passerelle.client.core.domain.model.CreateCollectionShareParams? = null
+
     override suspend fun createShare(params: CreateShareParams): Resource<ShareLink> {
         lastCreateParams = params
         nextCreateError?.let { return Resource.Error(it) }
@@ -331,6 +458,38 @@ class FakeShareRepository : ShareRepository {
             targetName = params.relativePath.substringAfterLast('/').ifEmpty { "Racine" },
             relativePath = params.relativePath,
             isDirectory = false,
+            allowFolderBrowse = params.allowFolderBrowse,
+            hasPassword = !params.password.isNullOrEmpty(),
+            expiresAt = null,
+            maxDownloads = params.maxDownloads,
+            downloadCount = 0,
+            isRevoked = false,
+            isActive = true,
+            createdAt = Instant.parse("2026-11-27T09:30:00Z"),
+            lastAccessedAt = null,
+        )
+        shares.add(0, created)
+        sharesFlow.value = shares.toList()
+        return Resource.Success(created)
+    }
+
+    override suspend fun createCollectionShare(
+        params: fr.passerelle.client.core.domain.model.CreateCollectionShareParams,
+    ): Resource<ShareLink> {
+        lastCollectionParams = params
+        nextCreateError?.let { return Resource.Error(it) }
+        val slug = params.customSlug ?: "col12345"
+        val created = ShareLink(
+            id = "share-${shares.size + 1}",
+            slug = slug,
+            publicUrl = "https://s.domaine.fr/$slug",
+            directDownloadUrl = "https://s.domaine.fr/d/$slug",
+            targetName = params.title ?: "Collection (${params.paths.size})",
+            relativePath = "",
+            isDirectory = true,
+            kind = ShareKind.COLLECTION,
+            allowFolderBrowse = true,
+            collectionItemCount = params.paths.size,
             hasPassword = !params.password.isNullOrEmpty(),
             expiresAt = null,
             maxDownloads = params.maxDownloads,
@@ -814,6 +973,85 @@ class FakeTwoFactorRepository : TwoFactorRepository {
         val policy = SecurityPolicy(requireTwoFactorGlobal = requireTwoFactorGlobal)
         policyFlow.value = policy
         return Resource.Success(policy)
+    }
+}
+
+class FakeFileRequestRepository : fr.passerelle.client.core.domain.repository.FileRequestRepository {
+    private val requestsFlow = MutableStateFlow<List<fr.passerelle.client.core.domain.model.FileRequest>>(emptyList())
+    var lastCreateParams: fr.passerelle.client.core.domain.model.CreateFileRequestParams? = null
+    var lastUpdateParams: fr.passerelle.client.core.domain.model.UpdateFileRequestParams? = null
+    var lastDeletedId: String? = null
+    var nextError: AppError? = null
+    private var idCounter = 1
+
+    override fun observeFileRequests(): StateFlow<List<fr.passerelle.client.core.domain.model.FileRequest>> =
+        requestsFlow.asStateFlow()
+
+    override suspend fun getFileRequests(): Resource<List<fr.passerelle.client.core.domain.model.FileRequest>> {
+        nextError?.let { return Resource.Error(it) }
+        return Resource.Success(requestsFlow.value)
+    }
+
+    override suspend fun createFileRequest(
+        params: fr.passerelle.client.core.domain.model.CreateFileRequestParams,
+    ): Resource<fr.passerelle.client.core.domain.model.FileRequest> {
+        lastCreateParams = params
+        nextError?.let { return Resource.Error(it) }
+        val id = "req-${idCounter++}"
+        val slug = params.customSlug ?: "slug-$id"
+        val created = fr.passerelle.client.core.domain.model.FileRequest(
+            id = id,
+            slug = slug,
+            publicUrl = "https://s.domaine.fr/r/$slug",
+            title = params.title,
+            description = params.description,
+            destinationPath = params.destinationPath,
+            hasPassword = !params.password.isNullOrEmpty(),
+            maxFiles = params.maxFiles,
+            maxFileSizeBytes = params.maxFileSizeBytes,
+            maxTotalBytes = params.maxTotalBytes,
+            allowedExtensions = params.allowedExtensions,
+            isRevoked = false,
+            isActive = true,
+            createdAt = Instant.parse("2026-12-19T10:00:00Z"),
+        )
+        requestsFlow.update { listOf(created) + it }
+        return Resource.Success(created)
+    }
+
+    override suspend fun updateFileRequest(
+        params: fr.passerelle.client.core.domain.model.UpdateFileRequestParams,
+    ): Resource<fr.passerelle.client.core.domain.model.FileRequest> {
+        lastUpdateParams = params
+        nextError?.let { return Resource.Error(it) }
+        val existing = requestsFlow.value.firstOrNull { it.id == params.id }
+            ?: return Resource.Error(AppError.NotFound)
+        val isRevoked = params.isRevoked ?: existing.isRevoked
+        val updated = existing.copy(
+            title = params.title ?: existing.title,
+            description = if (params.clearDescription) null else (params.description ?: existing.description),
+            isRevoked = isRevoked,
+            isActive = !isRevoked,
+            hasPassword = when {
+                params.clearPassword -> false
+                !params.newPassword.isNullOrEmpty() -> true
+                else -> existing.hasPassword
+            },
+        )
+        requestsFlow.update { list -> list.map { if (it.id == updated.id) updated else it } }
+        return Resource.Success(updated)
+    }
+
+    override suspend fun deleteFileRequest(id: String): Resource<Unit> {
+        lastDeletedId = id
+        nextError?.let { return Resource.Error(it) }
+        requestsFlow.update { list -> list.filterNot { it.id == id } }
+        return Resource.Success(Unit)
+    }
+
+    override suspend fun getFileRequestQrSvg(id: String): Resource<String> {
+        nextError?.let { return Resource.Error(it) }
+        return Resource.Success("<svg>req-$id</svg>")
     }
 }
 

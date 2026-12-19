@@ -1,9 +1,13 @@
+pub mod body_drain;
 pub mod error;
+pub mod handlers_admin;
 pub mod handlers_auth;
 pub mod handlers_files;
 pub mod handlers_public;
+pub mod handlers_requests;
 pub mod handlers_roots;
 pub mod handlers_shares;
+pub mod handlers_tokens;
 pub mod handlers_two_factor;
 pub mod handlers_users;
 pub mod rate_limit;
@@ -38,6 +42,14 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
         .route(
             "/api/v1/auth/sessions/{id}",
             delete(handlers_auth::revoke_session),
+        )
+        .route(
+            "/api/v1/auth/tokens",
+            get(handlers_tokens::list_tokens).post(handlers_tokens::create_token),
+        )
+        .route(
+            "/api/v1/auth/tokens/{id}",
+            delete(handlers_tokens::delete_token),
         )
         // Two-factor login verification & onboarding
         .route(
@@ -107,6 +119,28 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
             get(handlers_two_factor::get_security_policy)
                 .patch(handlers_two_factor::update_security_policy),
         )
+        // Admin operations: audit log, webhooks & storage maintenance
+        .route("/api/v1/admin/audit", get(handlers_admin::get_audit_log))
+        .route(
+            "/api/v1/admin/webhooks",
+            get(handlers_admin::list_webhooks).post(handlers_admin::create_webhook),
+        )
+        .route(
+            "/api/v1/admin/webhooks/{id}",
+            patch(handlers_admin::update_webhook).delete(handlers_admin::delete_webhook),
+        )
+        .route(
+            "/api/v1/admin/webhooks/{id}/test",
+            post(handlers_admin::test_webhook),
+        )
+        .route(
+            "/api/v1/admin/storage",
+            get(handlers_admin::get_storage_stats),
+        )
+        .route(
+            "/api/v1/admin/storage/cleanup",
+            post(handlers_admin::cleanup_storage),
+        )
         .route(
             "/api/v1/invites/{token}",
             get(handlers_users::preview_invite),
@@ -162,6 +196,20 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
         .route("/api/v1/files/copy", post(handlers_files::copy_files))
         .route("/api/v1/files/move", post(handlers_files::move_files))
         .route(
+            "/api/v1/files/mkdir",
+            post(handlers_files::create_directory),
+        )
+        .route(
+            "/api/v1/files/upload",
+            post(handlers_files::upload_files)
+                .layer(axum::extract::DefaultBodyLimit::disable())
+                .layer(axum::middleware::from_fn(body_drain::drain_unread_body)),
+        )
+        .route(
+            "/api/v1/files/content",
+            get(handlers_files::get_file_content).put(handlers_files::put_file_content),
+        )
+        .route(
             "/api/v1/roots",
             get(handlers_roots::list_roots).post(handlers_roots::add_root),
         )
@@ -174,20 +222,56 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
             post(handlers_shares::create_share).get(handlers_shares::list_shares),
         )
         .route(
+            "/api/v1/shares/collection",
+            post(handlers_shares::create_collection_share),
+        )
+        .route(
             "/api/v1/shares/text",
             post(handlers_shares::create_text_share),
         )
         .route(
             "/api/v1/shares/upload",
             post(handlers_shares::create_uploaded_file_share)
-                .layer(axum::extract::DefaultBodyLimit::disable()),
+                .layer(axum::extract::DefaultBodyLimit::disable())
+                .layer(axum::middleware::from_fn(body_drain::drain_unread_body)),
         )
         .route(
             "/api/v1/shares/{id}",
             patch(handlers_shares::update_share).delete(handlers_shares::delete_share),
         )
         .route("/api/v1/shares/{id}/qr", get(handlers_shares::get_share_qr))
+        .route(
+            "/api/v1/requests",
+            post(handlers_requests::create_request).get(handlers_requests::list_requests),
+        )
+        .route(
+            "/api/v1/requests/{id}",
+            patch(handlers_requests::update_request).delete(handlers_requests::delete_request),
+        )
+        .route(
+            "/api/v1/requests/{id}/qr",
+            get(handlers_requests::get_request_qr),
+        )
+        .route("/r/{slug}", get(handlers_requests::get_public_request))
+        .route(
+            "/r/{slug}/unlock",
+            post(handlers_requests::unlock_public_request),
+        )
+        .route(
+            "/r/{slug}/upload",
+            post(handlers_requests::upload_to_public_request)
+                .layer(axum::extract::DefaultBodyLimit::disable())
+                .layer(axum::middleware::from_fn(body_drain::drain_unread_body)),
+        )
         .route("/d/{slug}", get(handlers_public::download_public_share))
+        .route(
+            "/d/{slug}/item",
+            get(handlers_public::download_public_share_item),
+        )
+        .route(
+            "/d/{slug}/thumb",
+            get(handlers_public::get_public_share_thumbnail),
+        )
         .route("/{slug}", get(handlers_public::get_public_share))
         .route("/{slug}/unlock", post(handlers_public::unlock_public_share))
         .route("/{slug}/reveal", post(handlers_public::reveal_public_share))
@@ -222,6 +306,7 @@ fn build_cors_layer(allowed_origins: &[String]) -> CorsLayer {
         .allow_methods([
             Method::GET,
             Method::POST,
+            Method::PUT,
             Method::PATCH,
             Method::DELETE,
             Method::OPTIONS,

@@ -135,6 +135,7 @@ pub async fn get_status(
     State(state): State<AppState>,
     AuthUser(actor): AuthUser,
 ) -> Result<Json<TwoFactorStatusDto>, ApiError> {
+    actor.require_session()?;
     let status = state.two_factor.get_status(actor.user_id).await?;
     Ok(Json(status))
 }
@@ -143,6 +144,7 @@ pub async fn setup_totp(
     State(state): State<AppState>,
     AuthUser(actor): AuthUser,
 ) -> Result<Json<TotpSetupDto>, ApiError> {
+    actor.require_session()?;
     let dto = state.two_factor.setup_totp(actor.user_id).await?;
     Ok(Json(dto))
 }
@@ -152,6 +154,7 @@ pub async fn confirm_totp(
     AuthUser(actor): AuthUser,
     Json(payload): Json<ConfirmTotpCommand>,
 ) -> Result<Json<RecoveryCodesDto>, ApiError> {
+    actor.require_session()?;
     let dto = state
         .two_factor
         .confirm_totp(actor.user_id, &payload.code)
@@ -164,6 +167,7 @@ pub async fn disable_totp(
     AuthUser(actor): AuthUser,
     Json(payload): Json<PasswordConfirmCommand>,
 ) -> Result<StatusCode, ApiError> {
+    actor.require_session()?;
     state
         .two_factor
         .disable_totp(actor.user_id, &payload.current_password)
@@ -176,6 +180,7 @@ pub async fn regenerate_recovery_codes(
     AuthUser(actor): AuthUser,
     Json(payload): Json<PasswordConfirmCommand>,
 ) -> Result<Json<RecoveryCodesDto>, ApiError> {
+    actor.require_session()?;
     let dto = state
         .two_factor
         .regenerate_recovery_codes(actor.user_id, &payload.current_password)
@@ -188,6 +193,7 @@ pub async fn start_webauthn_registration(
     AuthUser(actor): AuthUser,
     headers: HeaderMap,
 ) -> Result<Json<WebAuthnRegisterStartDto>, ApiError> {
+    actor.require_session()?;
     let dto = state
         .two_factor
         .start_webauthn_registration(actor.user_id, extract_origin(&headers))
@@ -200,6 +206,7 @@ pub async fn finish_webauthn_registration(
     AuthUser(actor): AuthUser,
     Json(payload): Json<WebAuthnRegisterFinishCommand>,
 ) -> Result<Json<RegisterSecurityKeyResultDto>, ApiError> {
+    actor.require_session()?;
     let dto = state
         .two_factor
         .finish_webauthn_registration(actor.user_id, payload)
@@ -212,6 +219,7 @@ pub async fn delete_security_key(
     AuthUser(actor): AuthUser,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    actor.require_session()?;
     state
         .two_factor
         .delete_security_key(actor.user_id, id)

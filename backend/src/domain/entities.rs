@@ -12,6 +12,16 @@ pub enum ShareKind {
     #[serde(rename = "uploadedFile")]
     UploadedFile,
     Text,
+    Collection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectionItem {
+    pub relative_path: RelativeFilePath,
+    pub display_name: String,
+    pub is_directory: bool,
+    pub sort_order: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +40,8 @@ pub struct ShareLink {
     pub target_name: String,
     pub is_directory: bool,
     pub kind: ShareKind,
+    pub allow_folder_browse: bool,
+    pub collection_items: Vec<CollectionItem>,
     pub file_size_bytes: Option<u64>,
     pub mime_type: Option<String>,
     pub text_content: Option<String>,
@@ -58,6 +70,8 @@ impl Default for ShareLink {
             target_name: "test.txt".to_string(),
             is_directory: false,
             kind: ShareKind::File,
+            allow_folder_browse: true,
+            collection_items: Vec::new(),
             file_size_bytes: Some(100),
             mime_type: None,
             text_content: None,
@@ -108,6 +122,76 @@ impl ShareLink {
             return Err(DomainError::QuotaExceeded);
         }
         Ok(())
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileRequest {
+    pub id: Uuid,
+    pub slug: Slug,
+    pub title: String,
+    pub description: Option<String>,
+    pub destination_path: RelativeFilePath,
+    pub password_hash: Option<String>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub max_files: Option<u64>,
+    pub uploaded_files_count: u64,
+    pub max_file_size_bytes: Option<u64>,
+    pub max_total_bytes: Option<u64>,
+    pub uploaded_total_bytes: u64,
+    pub allowed_extensions: Vec<String>,
+    pub is_revoked: bool,
+    pub created_by_user_id: Option<Uuid>,
+    pub created_by_username: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub last_upload_at: Option<DateTime<Utc>>,
+}
+
+impl FileRequest {
+    pub fn has_password(&self) -> bool {
+        self.password_hash.is_some()
+    }
+
+    pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
+        self.expires_at.is_some_and(|exp| now >= exp)
+    }
+
+    pub fn is_quota_reached(&self) -> bool {
+        self.max_files
+            .is_some_and(|max| self.uploaded_files_count >= max)
+            || self
+                .max_total_bytes
+                .is_some_and(|max| self.uploaded_total_bytes >= max)
+    }
+
+    pub fn is_active(&self, now: DateTime<Utc>) -> bool {
+        !self.is_revoked && !self.is_expired(now) && !self.is_quota_reached()
+    }
+
+    pub fn verify_access(&self, now: DateTime<Utc>) -> Result<(), DomainError> {
+        if self.is_revoked {
+            return Err(DomainError::ShareRevoked);
+        }
+        if self.is_expired(now) {
+            return Err(DomainError::ShareExpired);
+        }
+        if self.is_quota_reached() {
+            return Err(DomainError::QuotaExceeded);
+        }
+        Ok(())
+    }
+
+    pub fn is_extension_allowed(&self, filename: &str) -> bool {
+        if self.allowed_extensions.is_empty() {
+            return true;
+        }
+        let ext = filename
+            .rsplit_once('.')
+            .map(|(_, e)| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        self.allowed_extensions
+            .iter()
+            .any(|allowed| allowed.eq_ignore_ascii_case(&ext))
     }
 }
 
@@ -302,6 +386,51 @@ pub struct AccessTokenClaims {
     pub user_id: Uuid,
     pub username: String,
     pub role: UserRole,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ApiTokenScope {
+    #[serde(rename = "files:read")]
+    FilesRead,
+    #[serde(rename = "files:write")]
+    FilesWrite,
+    #[serde(rename = "shares:read")]
+    SharesRead,
+    #[serde(rename = "shares:write")]
+    SharesWrite,
+    #[serde(rename = "requests:write")]
+    RequestsWrite,
+}
+
+impl ApiTokenScope {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::FilesRead => "files:read",
+            Self::FilesWrite => "files:write",
+            Self::SharesRead => "shares:read",
+            Self::SharesWrite => "shares:write",
+            Self::RequestsWrite => "requests:write",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ApiToken {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub name: String,
+    pub token_prefix: String,
+    pub token_hash: String,
+    pub scopes: Vec<ApiTokenScope>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub last_used_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+}
+
+impl ApiToken {
+    pub fn is_expired(&self, now: DateTime<Utc>) -> bool {
+        self.expires_at.is_some_and(|exp| now >= exp)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -1,3 +1,4 @@
+use crate::application::audit_use_cases::AuditRecordInput;
 use crate::application::auth_use_cases::{
     AuthTokensResult, ChangePasswordCommand, CurrentUserDto, LoginCommand, LoginOutcome,
     SessionDto, SetupCommand,
@@ -9,6 +10,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{Extensions, HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use uuid::Uuid;
 
 #[derive(Debug, Serialize)]
@@ -62,7 +64,52 @@ pub async fn login(
         return Err(ApiError(DomainError::RateLimited));
     }
 
-    let outcome = state.auth.login(payload).await?;
+    let attempted_username = payload.username.clone();
+    let outcome = match state.auth.login(payload).await {
+        Ok(outcome) => outcome,
+        Err(err) => {
+            state.audit.record_async(AuditRecordInput {
+                event_type: "auth.login_failed".to_string(),
+                actor_user_id: None,
+                actor_username: Some(attempted_username.clone()),
+                target_type: Some("user".to_string()),
+                target_id: None,
+                summary: format!("Failed login attempt for '{attempted_username}'"),
+                client_ip: ip,
+                metadata: Some(json!({ "reason": err.to_string() })),
+            });
+            return Err(ApiError(err));
+        }
+    };
+
+    let (actor_user_id, actor_username, summary) = match &outcome {
+        LoginOutcome::Authenticated(tokens) => (
+            Some(tokens.user.id),
+            Some(tokens.user.username.clone()),
+            format!("User '{}' logged in", tokens.user.username),
+        ),
+        LoginOutcome::TwoFactorRequired { .. } => (
+            None,
+            Some(attempted_username.clone()),
+            format!("User '{attempted_username}' passed password check (2FA required)"),
+        ),
+        LoginOutcome::TwoFactorSetupRequired { .. } => (
+            None,
+            Some(attempted_username.clone()),
+            format!("User '{attempted_username}' passed password check (2FA setup required)"),
+        ),
+    };
+    state.audit.record_async(AuditRecordInput {
+        event_type: "auth.login".to_string(),
+        actor_user_id,
+        actor_username,
+        target_type: Some("user".to_string()),
+        target_id: actor_user_id.map(|id| id.to_string()),
+        summary,
+        client_ip: ip,
+        metadata: None,
+    });
+
     Ok(Json(outcome))
 }
 
@@ -84,6 +131,7 @@ pub async fn logout(
     State(state): State<AppState>,
     AuthUser(actor): AuthUser,
 ) -> Result<StatusCode, ApiError> {
+    actor.require_session()?;
     state.auth.logout(actor.session_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -101,6 +149,7 @@ pub async fn change_password(
     AuthUser(actor): AuthUser,
     Json(payload): Json<ChangePasswordCommand>,
 ) -> Result<StatusCode, ApiError> {
+    actor.require_session()?;
     state
         .auth
         .change_password(actor.user_id, actor.session_id, payload)
@@ -118,6 +167,7 @@ pub async fn list_sessions(
     State(state): State<AppState>,
     AuthUser(actor): AuthUser,
 ) -> Result<Json<SessionsResponse>, ApiError> {
+    actor.require_session()?;
     let sessions = state
         .auth
         .list_sessions(actor.user_id, actor.session_id)
@@ -130,6 +180,7 @@ pub async fn revoke_session(
     AuthUser(actor): AuthUser,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    actor.require_session()?;
     state.auth.revoke_session(actor.user_id, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -138,6 +189,7 @@ pub async fn revoke_other_sessions(
     State(state): State<AppState>,
     AuthUser(actor): AuthUser,
 ) -> Result<StatusCode, ApiError> {
+    actor.require_session()?;
     state
         .auth
         .revoke_other_sessions(actor.user_id, actor.session_id)

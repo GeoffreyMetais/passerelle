@@ -46,43 +46,64 @@ class MainActivity : ComponentActivity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
-        if (intent.action == Intent.ACTION_SEND) {
-            val type = intent.type
-            val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-            if (type == "text/plain" && !text.isNullOrEmpty()) {
-                val title = intent.getStringExtra(Intent.EXTRA_SUBJECT)
-                incomingShareFlow.value = IncomingSharePayload.Text(content = text, title = title)
-            } else {
-                val uri = @Suppress("DEPRECATION") intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-                if (uri != null) {
-                    lifecycleScope.launch {
-                        try {
-                            val pickedFile = withContext(Dispatchers.IO) {
-                                val contentResolver: ContentResolver = contentResolver
-                                var name = "shared_file"
-                                var mimeType: String? = contentResolver.getType(uri)
-
-                                contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                                    val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                                    if (cursor.moveToFirst() && nameIndex != -1) {
-                                        cursor.getString(nameIndex)?.let { name = it }
-                                    }
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                val type = intent.type
+                val text = intent.getStringExtra(Intent.EXTRA_TEXT)
+                if (type == "text/plain" && !text.isNullOrEmpty()) {
+                    val title = intent.getStringExtra(Intent.EXTRA_SUBJECT)
+                    incomingShareFlow.value = IncomingSharePayload.Text(content = text, title = title)
+                } else {
+                    val uri = @Suppress("DEPRECATION") intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
+                    if (uri != null) {
+                        lifecycleScope.launch {
+                            try {
+                                val pickedFile = withContext(Dispatchers.IO) {
+                                    readUriToPickedFile(contentResolver, uri)
                                 }
-
-                                val bytes = contentResolver.openInputStream(uri)?.use { inputStream ->
-                                    inputStream.readBytes()
-                                } ?: throw IllegalStateException("Unable to read stream from $uri")
-
-                                PickedFile(name = name, mimeType = mimeType, bytes = bytes)
+                                incomingShareFlow.value = IncomingSharePayload.File(pickedFile)
+                            } catch (_: Exception) {
+                                // Ignore unreadable incoming stream
                             }
-                            incomingShareFlow.value = IncomingSharePayload.File(pickedFile)
-                        } catch (e: Exception) {
-                            // Ignore read error
+                        }
+                    }
+                }
+            }
+            Intent.ACTION_SEND_MULTIPLE -> {
+                val uris = @Suppress("DEPRECATION")
+                intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM).orEmpty()
+                if (uris.isNotEmpty()) {
+                    lifecycleScope.launch {
+                        val pickedFiles = withContext(Dispatchers.IO) {
+                            uris.mapNotNull { uri ->
+                                runCatching { readUriToPickedFile(contentResolver, uri) }.getOrNull()
+                            }
+                        }
+                        if (pickedFiles.isNotEmpty()) {
+                            incomingShareFlow.value = IncomingSharePayload.MultipleFiles(pickedFiles)
                         }
                     }
                 }
             }
         }
+    }
+
+    private fun readUriToPickedFile(contentResolver: ContentResolver, uri: Uri): PickedFile {
+        var name = "shared_file"
+        val mimeType: String? = contentResolver.getType(uri)
+
+        contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+            val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+            if (cursor.moveToFirst() && nameIndex != -1) {
+                cursor.getString(nameIndex)?.let { name = it }
+            }
+        }
+
+        val bytes = contentResolver.openInputStream(uri)?.use { inputStream ->
+            inputStream.readBytes()
+        } ?: throw IllegalStateException("Unable to read stream from $uri")
+
+        return PickedFile(name = name, mimeType = mimeType, bytes = bytes)
     }
 }
 

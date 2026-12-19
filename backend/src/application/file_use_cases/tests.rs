@@ -88,7 +88,25 @@ fn setup_fs() -> (
             },
             None,
         ));
+        lock.push((
+            "Photos/Vacances/zeta.txt".to_string(),
+            FileMetadata {
+                name: "zeta.txt".to_string(),
+                relative_path: RelativeFilePath::from_trusted("Photos/Vacances/zeta.txt"),
+                is_directory: false,
+                size_bytes: Some(15),
+                total_size_bytes: 15,
+                modified_at: now,
+                mime_type: Some("text/plain".to_string()),
+                has_thumbnail: false,
+            },
+            None,
+        ));
     }
+    fs.text_contents.lock().unwrap().insert(
+        "Photos/Vacances/zeta.txt".to_string(),
+        "initial content".to_string(),
+    );
 
     {
         let mut mlock = mutations.existing.lock().unwrap();
@@ -100,7 +118,15 @@ fn setup_fs() -> (
     }
 
     (
-        FileUseCases::new(fs, mutations.clone(), shares.clone(), thumb.clone(), roots),
+        FileUseCases::new(
+            fs,
+            mutations.clone(),
+            shares.clone(),
+            thumb.clone(),
+            roots,
+            1024 * 1024,
+            64 * 1024,
+        ),
         shares,
         mutations,
         thumb,
@@ -267,4 +293,173 @@ async fn mutations_sync_shares_and_invalidate_thumbnails() {
     assert_eq!(deleted.deleted_count, 1);
     assert_eq!(deleted.revoked_share_count, 1);
     assert_eq!(thumb.invalidations.load(Ordering::Relaxed), 2);
+}
+
+#[tokio::test]
+async fn create_directory_validates_name_and_scope() {
+    let (uc, _, mutations, _) = setup_fs();
+    let admin = test_admin_actor();
+
+    let created = uc
+        .create_directory(&admin, "Photos/Vacances", "2026")
+        .await
+        .unwrap();
+    assert_eq!(created.entry.path, "Photos/Vacances/2026");
+    assert!(created.entry.is_directory);
+    assert!(
+        mutations
+            .existing
+            .lock()
+            .unwrap()
+            .contains_key("Photos/Vacances/2026")
+    );
+
+    assert!(
+        uc.create_directory(&admin, "Photos/Vacances", "../escape")
+            .await
+            .is_err()
+    );
+
+    let ro_user = AuthenticatedActor {
+        user_id: Uuid::now_v7(),
+        session_id: Uuid::now_v7(),
+        username: "reader".to_string(),
+        role: crate::domain::entities::UserRole::User,
+        access_scope: AccessScope::from_permissions(
+            crate::domain::entities::UserRole::User,
+            &[crate::domain::entities::UserRootPermission {
+                root_name: "data".to_string(),
+                can_write: false,
+            }],
+        ),
+        token_scopes: None,
+    };
+    assert_eq!(
+        uc.create_directory(&ro_user, "Photos/Vacances", "blocked")
+            .await
+            .unwrap_err(),
+        DomainError::ReadOnly
+    );
+}
+
+#[tokio::test]
+async fn upload_file_checks_scope_and_enforces_size_limit() {
+    let (uc, _, mutations, _) = setup_fs();
+    let admin = test_admin_actor();
+
+    let mut reader = std::io::Cursor::new(b"hello upload".to_vec());
+    let entry = uc
+        .upload_file(&admin, "Archives", "note.txt", &mut reader, false)
+        .await
+        .unwrap();
+    assert_eq!(entry.path, "Archives/note.txt");
+    assert!(
+        mutations
+            .existing
+            .lock()
+            .unwrap()
+            .contains_key("Archives/note.txt")
+    );
+
+    let mut dup_reader = std::io::Cursor::new(b"updated".to_vec());
+    assert!(matches!(
+        uc.upload_file(&admin, "Archives", "note.txt", &mut dup_reader, false)
+            .await
+            .unwrap_err(),
+        DomainError::AlreadyExists(_)
+    ));
+
+    let mut overwrite_reader = std::io::Cursor::new(b"updated".to_vec());
+    let overwritten = uc
+        .upload_file(&admin, "Archives", "note.txt", &mut overwrite_reader, true)
+        .await
+        .unwrap();
+    assert_eq!(overwritten.path, "Archives/note.txt");
+
+    let ro_user = AuthenticatedActor {
+        user_id: Uuid::now_v7(),
+        session_id: Uuid::now_v7(),
+        username: "reader".to_string(),
+        role: crate::domain::entities::UserRole::User,
+        access_scope: AccessScope::from_permissions(
+            crate::domain::entities::UserRole::User,
+            &[crate::domain::entities::UserRootPermission {
+                root_name: "data".to_string(),
+                can_write: false,
+            }],
+        ),
+        token_scopes: None,
+    };
+    let mut blocked_reader = std::io::Cursor::new(b"no".to_vec());
+    assert_eq!(
+        uc.upload_file(&ro_user, "Archives", "nope.txt", &mut blocked_reader, false)
+            .await
+            .unwrap_err(),
+        DomainError::ReadOnly
+    );
+}
+
+#[tokio::test]
+async fn read_and_write_text_file_enforce_limits_scope_and_conflict() {
+    let (uc, _, _, _) = setup_fs();
+    let admin = test_admin_actor();
+
+    let content = uc
+        .read_text_file(&admin, "Photos/Vacances/zeta.txt")
+        .await
+        .unwrap();
+    assert_eq!(content.content, "initial content");
+    assert!(content.is_writable);
+
+    // Non-admin with read-only access can read with is_writable = false, cannot write.
+    let ro_user = AuthenticatedActor {
+        user_id: Uuid::now_v7(),
+        session_id: Uuid::now_v7(),
+        username: "reader".to_string(),
+        role: crate::domain::entities::UserRole::User,
+        access_scope: AccessScope::from_permissions(
+            crate::domain::entities::UserRole::User,
+            &[crate::domain::entities::UserRootPermission {
+                root_name: "data".to_string(),
+                can_write: false,
+            }],
+        ),
+        token_scopes: None,
+    };
+    let ro_content = uc
+        .read_text_file(&ro_user, "Photos/Vacances/zeta.txt")
+        .await
+        .unwrap();
+    assert!(!ro_content.is_writable);
+    assert_eq!(
+        uc.write_text_file(&ro_user, "Photos/Vacances/zeta.txt", "blocked", None)
+            .await
+            .unwrap_err(),
+        DomainError::ReadOnly
+    );
+
+    // Optimistic concurrency conflict check.
+    let stale_ts = content.modified_at - Duration::minutes(10);
+    assert!(matches!(
+        uc.write_text_file(
+            &admin,
+            "Photos/Vacances/zeta.txt",
+            "new text",
+            Some(stale_ts),
+        )
+        .await
+        .unwrap_err(),
+        DomainError::Conflict(_)
+    ));
+
+    let updated = uc
+        .write_text_file(
+            &admin,
+            "Photos/Vacances/zeta.txt",
+            "new text",
+            Some(content.modified_at),
+        )
+        .await
+        .unwrap();
+    assert_eq!(updated.entry.path, "Photos/Vacances/zeta.txt");
 }

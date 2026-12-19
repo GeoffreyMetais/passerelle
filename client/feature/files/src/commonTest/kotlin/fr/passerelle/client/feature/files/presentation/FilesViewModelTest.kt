@@ -108,8 +108,20 @@ private class FakeFileRepositoryForVm : FileRepository {
         )
     }
 
-    override suspend fun getThumbnail(path: String): Resource<ByteArray> =
-        Resource.Success(byteArrayOf(7, 8, 9))
+    val thumbnailCalls = mutableListOf<String>()
+    var nextThumbnailResult: ((String) -> Resource<ByteArray>)? = null
+    val fileBytesCalls = mutableListOf<String>()
+    var nextFileBytesResult: (suspend (String) -> Resource<ByteArray>)? = null
+
+    override suspend fun getThumbnail(path: String): Resource<ByteArray> {
+        thumbnailCalls.add(path)
+        return nextThumbnailResult?.invoke(path) ?: Resource.Success(byteArrayOf(7, 8, 9))
+    }
+
+    override suspend fun getFileBytes(path: String): Resource<ByteArray> {
+        fileBytesCalls.add(path)
+        return nextFileBytesResult?.invoke(path) ?: Resource.Success(byteArrayOf(11, 12, 13, 14))
+    }
 
     override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> =
         Resource.Success("https://s.domaine.fr/api/v1/files/download?path=$path&ticket=test-ticket")
@@ -193,6 +205,79 @@ private class FakeFileRepositoryForVm : FileRepository {
                     file.copy(name = name, path = destPath)
                 },
                 updatedShareCount = 0L,
+            )
+        )
+    }
+
+    var createDirCalls = mutableListOf<Pair<String, String>>()
+    var nextCreateDirResult: ((String, String) -> Resource<FileItem>)? = null
+
+    override suspend fun createDirectory(
+        parentPath: String,
+        name: String,
+    ): Resource<FileItem> {
+        createDirCalls.add(parentPath to name)
+        nextCreateDirResult?.let { return it(parentPath, name) }
+        val path = if (parentPath.isEmpty()) name else "$parentPath/$name"
+        return Resource.Success(file.copy(name = name, path = path, isDirectory = true, sizeBytes = null, mimeType = null))
+    }
+
+    var uploadCalls = mutableListOf<Triple<String, List<fr.passerelle.client.core.domain.model.UploadFilePayload>, Boolean>>()
+    var nextUploadResult: ((String, List<fr.passerelle.client.core.domain.model.UploadFilePayload>, Boolean) -> Resource<List<FileItem>>)? = null
+
+    override suspend fun uploadFiles(
+        destinationDir: String,
+        files: List<fr.passerelle.client.core.domain.model.UploadFilePayload>,
+        overwrite: Boolean,
+        onProgress: (fr.passerelle.client.core.domain.model.UploadProgress) -> Unit,
+    ): Resource<List<FileItem>> {
+        uploadCalls.add(Triple(destinationDir, files, overwrite))
+        nextUploadResult?.let { return it(destinationDir, files, overwrite) }
+        return Resource.Success(
+            files.map { f ->
+                val p = if (destinationDir.isEmpty()) f.name else "$destinationDir/${f.name}"
+                file.copy(name = f.name, path = p, sizeBytes = f.bytes.size.toLong(), mimeType = f.mimeType)
+            }
+        )
+    }
+
+    var readTextCalls = mutableListOf<String>()
+    var nextReadTextResult: ((String) -> Resource<fr.passerelle.client.core.domain.model.FileTextContent>)? = null
+
+    override suspend fun readTextFile(
+        path: String,
+    ): Resource<fr.passerelle.client.core.domain.model.FileTextContent> {
+        readTextCalls.add(path)
+        nextReadTextResult?.let { return it(path) }
+        return Resource.Success(
+            fr.passerelle.client.core.domain.model.FileTextContent(
+                path = path,
+                name = path.substringAfterLast('/'),
+                content = "# Hello",
+                sizeBytes = 7L,
+                modifiedAt = SAMPLE_DATE,
+                isWritable = true,
+            )
+        )
+    }
+
+    var writeTextCalls = mutableListOf<Triple<String, String, kotlin.time.Instant?>>()
+    var nextWriteTextResult: ((String, String, kotlin.time.Instant?) -> Resource<FileItem>)? = null
+
+    override suspend fun writeTextFile(
+        path: String,
+        content: String,
+        expectedModifiedAt: kotlin.time.Instant?,
+    ): Resource<FileItem> {
+        writeTextCalls.add(Triple(path, content, expectedModifiedAt))
+        nextWriteTextResult?.let { return it(path, content, expectedModifiedAt) }
+        return Resource.Success(
+            file.copy(
+                name = path.substringAfterLast('/'),
+                path = path,
+                sizeBytes = content.encodeToByteArray().size.toLong(),
+                modifiedAt = SAMPLE_DATE,
+                mimeType = "text/markdown",
             )
         )
     }
@@ -289,6 +374,34 @@ private class FakeShareRepositoryForFilesVm : ShareRepository {
         expiresInSeconds: Long?,
         maxDownloads: Long?,
     ): Resource<ShareLink> = Resource.Error(AppError.UnexpectedError("Not used"))
+
+    override suspend fun createCollectionShare(
+        params: fr.passerelle.client.core.domain.model.CreateCollectionShareParams,
+    ): Resource<ShareLink> {
+        val created = ShareLink(
+            id = "col-${shares.size + 1}",
+            slug = params.customSlug ?: "col12345",
+            publicUrl = "https://s.domaine.fr/${params.customSlug ?: "col12345"}",
+            directDownloadUrl = "https://s.domaine.fr/d/${params.customSlug ?: "col12345"}",
+            targetName = params.title ?: "Collection (${params.paths.size})",
+            relativePath = "",
+            isDirectory = true,
+            kind = fr.passerelle.client.core.domain.model.ShareKind.COLLECTION,
+            allowFolderBrowse = true,
+            collectionItemCount = params.paths.size,
+            hasPassword = !params.password.isNullOrEmpty(),
+            expiresAt = null,
+            maxDownloads = params.maxDownloads,
+            downloadCount = 0,
+            isRevoked = false,
+            isActive = true,
+            createdAt = SAMPLE_DATE,
+            lastAccessedAt = null,
+        )
+        shares.add(0, created)
+        sharesFlow.value = shares.toList()
+        return Resource.Success(created)
+    }
 }
 
 private class FakePlatformActionsForFilesVm : PlatformActions {
@@ -333,6 +446,10 @@ class FilesViewModelTest {
             deleteFilesUseCase = fr.passerelle.client.core.domain.usecase.DeleteFilesUseCase(fileRepo),
             copyFilesUseCase = fr.passerelle.client.core.domain.usecase.CopyFilesUseCase(fileRepo),
             moveFilesUseCase = fr.passerelle.client.core.domain.usecase.MoveFilesUseCase(fileRepo),
+            createFolderUseCase = fr.passerelle.client.core.domain.usecase.CreateFolderUseCase(fileRepo),
+            uploadFilesToFolderUseCase = fr.passerelle.client.core.domain.usecase.UploadFilesToFolderUseCase(fileRepo),
+            readTextFileUseCase = fr.passerelle.client.core.domain.usecase.ReadTextFileUseCase(fileRepo),
+            saveTextFileUseCase = fr.passerelle.client.core.domain.usecase.SaveTextFileUseCase(fileRepo),
         )
     }
 
@@ -1241,6 +1358,275 @@ class FilesViewModelTest {
         assertFalse(state.canDeleteItem(rootOne))
         assertTrue(state.canCopyItem(rootOne))
         assertTrue(state.canCopyItem(rootTwo))
+    }
+
+    @Test
+    fun `createFolder dialog validates name, creates folder in current dir, and emits snackbar`() = runTest {
+        viewModel.openCreateFolderDialog()
+        assertNotNull(viewModel.uiState.value.createFolderDialog)
+
+        viewModel.onCreateFolderNameChanged("bad/name")
+        viewModel.confirmCreateFolder()
+        assertTrue(viewModel.uiState.value.createFolderDialog?.validationError == true)
+        assertTrue(fileRepo.createDirCalls.isEmpty())
+
+        viewModel.onCreateFolderNameChanged("2026")
+        viewModel.events.test {
+            viewModel.confirmCreateFolder()
+            assertEquals(listOf("" to "2026"), fileRepo.createDirCalls)
+            assertNull(viewModel.uiState.value.createFolderDialog)
+            assertEquals(
+                FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.FOLDER_CREATED),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `uploadFiles handles overwrite confirmation on AlreadyExists and emits snackbar`() = runTest {
+        val picked = listOf(
+            fr.passerelle.client.core.platform.PickedFile("note.txt", "text/plain", "hello".encodeToByteArray())
+        )
+        fileRepo.nextUploadResult = { _, files, overwrite ->
+            if (!overwrite) {
+                Resource.Error(AppError.AlreadyExists())
+            } else {
+                Resource.Success(files.map { fileRepo.file.copy(name = it.name, path = it.name) })
+            }
+        }
+
+        viewModel.uploadFiles(picked)
+        val confirm = viewModel.uiState.value.overwriteConfirm
+        assertNotNull(confirm)
+        assertTrue(confirm.action is PendingOverwriteAction.Upload)
+
+        viewModel.events.test {
+            viewModel.confirmOverwrite()
+            assertEquals(2, fileRepo.uploadCalls.size)
+            assertFalse(fileRepo.uploadCalls[0].third)
+            assertTrue(fileRepo.uploadCalls[1].third)
+            assertNull(viewModel.uiState.value.overwriteConfirm)
+            assertNull(viewModel.uiState.value.uploadProgress)
+            assertEquals(
+                FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.FILES_UPLOADED, count = 1),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `text editor tracks dirty state, detects conflict, and supports reload or force overwrite`() = runTest {
+        val mdItem = FileItem("todo.md", "todo.md", false, 7L, SAMPLE_DATE, "text/markdown", false, 0, isWritable = true)
+        assertTrue(isEditableTextFile(mdItem))
+        assertFalse(isEditableTextFile(fileRepo.file))
+
+        viewModel.openTextEditor(mdItem)
+        val opened = viewModel.uiState.value.textEditor
+        assertNotNull(opened)
+        assertEquals("# Hello", opened.content)
+        assertFalse(opened.isDirty)
+
+        viewModel.onTextEditorContentChanged("# Updated")
+        assertTrue(viewModel.uiState.value.textEditor!!.isDirty)
+
+        // Closing while dirty prompts discard confirmation
+        viewModel.requestCloseTextEditor()
+        assertTrue(viewModel.uiState.value.textEditor!!.showDiscardConfirm)
+        viewModel.dismissDiscardTextEditorConfirm()
+        assertFalse(viewModel.uiState.value.textEditor!!.showDiscardConfirm)
+
+        // Save conflict surfaces conflict banner
+        fileRepo.nextWriteTextResult = { _, _, expected ->
+            if (expected != null) Resource.Error(AppError.Conflict()) else Resource.Success(mdItem)
+        }
+        viewModel.saveTextEditor()
+        assertTrue(viewModel.uiState.value.textEditor!!.hasConflict)
+
+        // Force overwrite passes expectedModifiedAt = null and clears conflict
+        viewModel.events.test {
+            viewModel.saveTextEditor(forceOverwrite = true)
+            assertEquals(2, fileRepo.writeTextCalls.size)
+            assertEquals(SAMPLE_DATE, fileRepo.writeTextCalls[0].third)
+            assertNull(fileRepo.writeTextCalls[1].third)
+            assertFalse(viewModel.uiState.value.textEditor!!.hasConflict)
+            assertFalse(viewModel.uiState.value.textEditor!!.isDirty)
+            assertEquals(
+                FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.FILE_SAVED),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `confirmCollectionShare creates collection from multi-selection and clears selection`() = runTest {
+        val shareRepo = FakeShareRepositoryForFilesVm()
+        val fileRepo = FakeFileRepositoryForVm()
+        val vm = FilesViewModel(
+            browseDirectoryUseCase = BrowseDirectoryUseCase(fileRepo),
+            searchFilesUseCase = SearchFilesUseCase(fileRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = fileRepo,
+            platformActions = FakePlatformActionsForFilesVm(),
+            createCollectionShareUseCase = fr.passerelle.client.core.domain.usecase.CreateCollectionShareUseCase(shareRepo),
+        )
+        vm.enterSelectionMode(fileRepo.file)
+        vm.openCollectionShareDialog()
+        vm.onCollectionTitleChanged("My Bundle")
+        vm.events.test {
+            vm.confirmCollectionShare()
+            assertEquals(
+                FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.COLLECTION_CREATED),
+                awaitItem(),
+            )
+        }
+        assertFalse(vm.uiState.value.isSelectionMode)
+        assertEquals(1, shareRepo.shares.size)
+        assertEquals("My Bundle", shareRepo.shares.first().targetName)
+        assertEquals(
+            fr.passerelle.client.core.domain.model.ShareKind.COLLECTION,
+            shareRepo.shares.first().kind,
+        )
+        assertNotNull(vm.uiState.value.createdCollectionUrl)
+    }
+
+    @Test
+    fun `openFilePreview shows cached thumbnail then loads full resolution image bytes`() = runTest {
+        val shareRepo = FakeShareRepositoryForFilesVm()
+        val fileRepo = FakeFileRepositoryForVm()
+        val deferredFull = kotlinx.coroutines.CompletableDeferred<Resource<ByteArray>>()
+        val cachedThumb = byteArrayOf(7, 8, 9)
+        val fullImage = byteArrayOf(42, 43, 44, 45, 46)
+        fileRepo.nextThumbnailResult = { Resource.Success(cachedThumb) }
+        fileRepo.nextFileBytesResult = { deferredFull.await() }
+
+        val vm = FilesViewModel(
+            browseDirectoryUseCase = BrowseDirectoryUseCase(fileRepo),
+            searchFilesUseCase = SearchFilesUseCase(fileRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = fileRepo,
+            platformActions = FakePlatformActionsForFilesVm(),
+        )
+        advanceUntilIdle()
+        // Wait for thumbnail prefetch from initial browse to populate thumbnailCache
+        assertTrue(fileRepo.file.path in vm.uiState.value.thumbnails)
+
+        vm.openFilePreview(fileRepo.file)
+        val loadingState = vm.uiState.value.filePreviewDialog
+        assertNotNull(loadingState)
+        assertTrue(loadingState.isLoading)
+        assertEquals(cachedThumb.toList(), loadingState.thumbnailBytes?.toList())
+        assertNull(loadingState.imageBytes)
+
+        deferredFull.complete(Resource.Success(fullImage))
+        advanceUntilIdle()
+
+        val loadedState = vm.uiState.value.filePreviewDialog
+        assertNotNull(loadedState)
+        assertFalse(loadedState.isLoading)
+        assertEquals(fullImage.toList(), loadedState.imageBytes?.toList())
+        assertEquals(cachedThumb.toList(), loadedState.thumbnailBytes?.toList())
+        assertNull(loadedState.error)
+        assertEquals(listOf(fileRepo.file.path), fileRepo.fileBytesCalls)
+    }
+
+    @Test
+    fun `openFilePreview falls back to thumbnail when getFileBytes fails`() = runTest {
+        val shareRepo = FakeShareRepositoryForFilesVm()
+        val fileRepo = FakeFileRepositoryForVm()
+        val fallbackThumb = byteArrayOf(1, 2, 3)
+        fileRepo.nextThumbnailResult = { Resource.Success(fallbackThumb) }
+        fileRepo.nextFileBytesResult = { Resource.Error(AppError.NetworkError) }
+
+        val vm = FilesViewModel(
+            browseDirectoryUseCase = BrowseDirectoryUseCase(fileRepo),
+            searchFilesUseCase = SearchFilesUseCase(fileRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = fileRepo,
+            platformActions = FakePlatformActionsForFilesVm(),
+        )
+        val uncachedImage = fileRepo.file.copy(name = "other.jpg", path = "Photos/other.jpg", hasThumbnail = false)
+        vm.openFilePreview(uncachedImage)
+        advanceUntilIdle()
+
+        val preview = vm.uiState.value.filePreviewDialog
+        assertNotNull(preview)
+        assertFalse(preview.isLoading)
+        assertNull(preview.imageBytes)
+        assertEquals(fallbackThumb.toList(), preview.thumbnailBytes?.toList())
+        assertTrue(uncachedImage.path in fileRepo.thumbnailCalls)
+    }
+
+    @Test
+    fun `openFilePreview skips getFileBytes and uses thumbnail for images over 20 MiB`() = runTest {
+        val shareRepo = FakeShareRepositoryForFilesVm()
+        val fileRepo = FakeFileRepositoryForVm()
+        val thumb = byteArrayOf(5, 6, 7)
+        fileRepo.nextThumbnailResult = { Resource.Success(thumb) }
+
+        val vm = FilesViewModel(
+            browseDirectoryUseCase = BrowseDirectoryUseCase(fileRepo),
+            searchFilesUseCase = SearchFilesUseCase(fileRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = fileRepo,
+            platformActions = FakePlatformActionsForFilesVm(),
+        )
+        val hugeImage = fileRepo.file.copy(
+            name = "panorama.jpg",
+            path = "Photos/panorama.jpg",
+            sizeBytes = 25L * 1024L * 1024L,
+            hasThumbnail = false,
+        )
+        vm.openFilePreview(hugeImage)
+        advanceUntilIdle()
+
+        val preview = vm.uiState.value.filePreviewDialog
+        assertNotNull(preview)
+        assertFalse(preview.isLoading)
+        assertNull(preview.imageBytes)
+        assertEquals(thumb.toList(), preview.thumbnailBytes?.toList())
+        assertTrue(fileRepo.fileBytesCalls.isEmpty())
+        assertEquals(listOf(hugeImage.path), fileRepo.thumbnailCalls.filter { it == hugeImage.path })
+    }
+
+    @Test
+    fun `openFilePreview ignores stale response after dismissFilePreview`() = runTest {
+        val shareRepo = FakeShareRepositoryForFilesVm()
+        val fileRepo = FakeFileRepositoryForVm()
+        val deferredFull = kotlinx.coroutines.CompletableDeferred<Resource<ByteArray>>()
+        fileRepo.nextFileBytesResult = { deferredFull.await() }
+
+        val vm = FilesViewModel(
+            browseDirectoryUseCase = BrowseDirectoryUseCase(fileRepo),
+            searchFilesUseCase = SearchFilesUseCase(fileRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = fileRepo,
+            platformActions = FakePlatformActionsForFilesVm(),
+        )
+        vm.openFilePreview(fileRepo.file)
+        assertNotNull(vm.uiState.value.filePreviewDialog)
+
+        vm.dismissFilePreview()
+        assertNull(vm.uiState.value.filePreviewDialog)
+
+        deferredFull.complete(Resource.Success(byteArrayOf(99, 100)))
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.filePreviewDialog)
     }
 }
 

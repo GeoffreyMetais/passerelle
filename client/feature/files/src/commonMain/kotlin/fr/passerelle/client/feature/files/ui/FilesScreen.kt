@@ -71,6 +71,8 @@ import fr.passerelle.client.core.designsystem.resources.files_select_hint
 import fr.passerelle.client.core.designsystem.resources.shares_qr_title
 import fr.passerelle.client.core.designsystem.resources.snackbar_file_renamed
 import fr.passerelle.client.core.designsystem.resources.snackbar_file_renamed_shares_updated
+import fr.passerelle.client.core.designsystem.resources.snackbar_file_saved
+import fr.passerelle.client.core.designsystem.resources.snackbar_collection_created
 import fr.passerelle.client.core.designsystem.resources.snackbar_files_copied_plural
 import fr.passerelle.client.core.designsystem.resources.snackbar_files_copied_single
 import fr.passerelle.client.core.designsystem.resources.snackbar_files_deleted_plural
@@ -79,20 +81,29 @@ import fr.passerelle.client.core.designsystem.resources.snackbar_files_deleted_s
 import fr.passerelle.client.core.designsystem.resources.snackbar_files_moved_plural
 import fr.passerelle.client.core.designsystem.resources.snackbar_files_moved_shares_updated
 import fr.passerelle.client.core.designsystem.resources.snackbar_files_moved_single
+import fr.passerelle.client.core.designsystem.resources.snackbar_files_uploaded_plural
+import fr.passerelle.client.core.designsystem.resources.snackbar_files_uploaded_single
+import fr.passerelle.client.core.designsystem.resources.snackbar_folder_created
 import fr.passerelle.client.core.designsystem.resources.snackbar_link_copied
 import fr.passerelle.client.core.designsystem.resources.snackbar_share_created
+import fr.passerelle.client.core.designsystem.resources.upload_drop_hint
+import fr.passerelle.client.core.designsystem.resources.snackbar_request_created
+import fr.passerelle.client.core.designsystem.resources.upload_progress_label
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.Breadcrumb
 import fr.passerelle.client.core.domain.model.FileCategory
 import fr.passerelle.client.core.domain.model.FileItem
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.SortOption
+import fr.passerelle.client.core.platform.platformFileDropTarget
+import fr.passerelle.client.core.platform.rememberMultiFilePickerLauncher
 import fr.passerelle.client.feature.files.presentation.ExpiryPreset
 import fr.passerelle.client.feature.files.presentation.FilesEvent
 import fr.passerelle.client.feature.files.presentation.FilesUiState
 import fr.passerelle.client.feature.files.presentation.FilesViewMode
 import fr.passerelle.client.feature.files.presentation.FilesViewModel
 import fr.passerelle.client.feature.files.presentation.QuotaPreset
+import fr.passerelle.client.feature.files.presentation.isEditableTextFile
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -151,6 +162,20 @@ fun FilesRoute(
                                 event.count == 1 -> getString(Res.string.snackbar_files_moved_single)
                                 else -> getString(Res.string.snackbar_files_moved_plural, event.count)
                             }
+                        FilesEvent.ShowMessage.MessageType.FOLDER_CREATED ->
+                            getString(Res.string.snackbar_folder_created)
+                        FilesEvent.ShowMessage.MessageType.FILES_UPLOADED ->
+                            if (event.count == 1) {
+                                getString(Res.string.snackbar_files_uploaded_single)
+                            } else {
+                                getString(Res.string.snackbar_files_uploaded_plural, event.count)
+                            }
+                        FilesEvent.ShowMessage.MessageType.FILE_SAVED ->
+                            getString(Res.string.snackbar_file_saved)
+                        FilesEvent.ShowMessage.MessageType.COLLECTION_CREATED ->
+                            getString(fr.passerelle.client.core.designsystem.resources.Res.string.snackbar_collection_created)
+                        FilesEvent.ShowMessage.MessageType.REQUEST_CREATED ->
+                            getString(fr.passerelle.client.core.designsystem.resources.Res.string.snackbar_request_created)
                     }
                     snackbarHostState.showSnackbar(msg)
                 }
@@ -158,6 +183,10 @@ fun FilesRoute(
             }
         }
     }
+
+    val multiFilePicker = rememberMultiFilePickerLauncher(
+        onFilesPicked = { files -> viewModel.uploadFiles(files) },
+    )
 
     FilesScreenContent(
         uiState = uiState,
@@ -233,6 +262,37 @@ fun FilesRoute(
         onDismissPicker = viewModel::dismissDestinationPicker,
         onConfirmOverwrite = viewModel::confirmOverwrite,
         onDismissOverwrite = viewModel::dismissOverwriteConfirm,
+        onOpenCreateFolder = viewModel::openCreateFolderDialog,
+        onCreateFolderNameChanged = viewModel::onCreateFolderNameChanged,
+        onConfirmCreateFolder = viewModel::confirmCreateFolder,
+        onDismissCreateFolder = viewModel::dismissCreateFolderDialog,
+        onUploadFilesClick = multiFilePicker,
+        onFilesDropped = viewModel::uploadFiles,
+        onDragOverChanged = viewModel::onDragOverChanged,
+        onOpenEditor = viewModel::openTextEditor,
+        onEditorContentChanged = viewModel::onTextEditorContentChanged,
+        onSaveEditor = viewModel::saveTextEditor,
+        onReloadEditor = viewModel::reloadTextEditor,
+        onRequestCloseEditor = viewModel::requestCloseTextEditor,
+        onDismissEditorDiscard = viewModel::dismissDiscardTextEditorConfirm,
+        onConfirmEditorDiscard = viewModel::forceCloseTextEditor,
+        onAllowFolderBrowseChanged = viewModel::onAllowFolderBrowseChanged,
+        onOpenCollectionShare = viewModel::openCollectionShareDialog,
+        onDismissCollectionShare = viewModel::dismissCollectionShareDialog,
+        onCollectionTitleChanged = viewModel::onCollectionTitleChanged,
+        onCollectionExpiryChanged = viewModel::onCollectionExpiryChanged,
+        onCollectionPasswordChanged = viewModel::onCollectionPasswordChanged,
+        onCollectionSlugChanged = viewModel::onCollectionSlugChanged,
+        onConfirmCollectionShare = viewModel::confirmCollectionShare,
+        onDismissCreatedCollection = viewModel::dismissCreatedCollectionUrl,
+        onOpenPreview = viewModel::openFilePreview,
+        onDismissPreview = viewModel::dismissFilePreview,
+        onOpenInlineInBrowser = viewModel::openItemInlineInBrowser,
+        onOpenFileRequest = viewModel::openFileRequestDialog,
+        onUpdateFileRequest = viewModel::updateFileRequestDialog,
+        onDismissFileRequest = viewModel::dismissFileRequestDialog,
+        onConfirmFileRequest = viewModel::submitFileRequest,
+        onDismissCreatedFileRequest = viewModel::dismissCreatedFileRequestUrl,
         modifier = modifier,
     )
 }
@@ -289,6 +349,37 @@ fun FilesScreenContent(
     onDismissPicker: () -> Unit = {},
     onConfirmOverwrite: () -> Unit = {},
     onDismissOverwrite: () -> Unit = {},
+    onOpenCreateFolder: () -> Unit = {},
+    onCreateFolderNameChanged: (String) -> Unit = {},
+    onConfirmCreateFolder: () -> Unit = {},
+    onDismissCreateFolder: () -> Unit = {},
+    onUploadFilesClick: () -> Unit = {},
+    onFilesDropped: (List<fr.passerelle.client.core.platform.PickedFile>) -> Unit = {},
+    onDragOverChanged: (Boolean) -> Unit = {},
+    onOpenEditor: (FileItem) -> Unit = {},
+    onEditorContentChanged: (String) -> Unit = {},
+    onSaveEditor: (Boolean) -> Unit = {},
+    onReloadEditor: () -> Unit = {},
+    onRequestCloseEditor: () -> Unit = {},
+    onDismissEditorDiscard: () -> Unit = {},
+    onConfirmEditorDiscard: () -> Unit = {},
+    onAllowFolderBrowseChanged: (Boolean) -> Unit = {},
+    onOpenCollectionShare: () -> Unit = {},
+    onDismissCollectionShare: () -> Unit = {},
+    onCollectionTitleChanged: (String) -> Unit = {},
+    onCollectionExpiryChanged: (ExpiryPreset) -> Unit = {},
+    onCollectionPasswordChanged: (String) -> Unit = {},
+    onCollectionSlugChanged: (String) -> Unit = {},
+    onConfirmCollectionShare: () -> Unit = {},
+    onDismissCreatedCollection: () -> Unit = {},
+    onOpenPreview: (FileItem) -> Unit = {},
+    onDismissPreview: () -> Unit = {},
+    onOpenInlineInBrowser: (FileItem) -> Unit = {},
+    onOpenFileRequest: (FileItem) -> Unit = {},
+    onUpdateFileRequest: (fr.passerelle.client.feature.files.presentation.FileRequestDialogState) -> Unit = {},
+    onDismissFileRequest: () -> Unit = {},
+    onConfirmFileRequest: () -> Unit = {},
+    onDismissCreatedFileRequest: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val searchFocusRequester = remember { FocusRequester() }
@@ -321,6 +412,11 @@ fun FilesScreenContent(
     Scaffold(
         modifier = modifier
             .fillMaxSize()
+            .platformFileDropTarget(
+                enabled = uiState.isCurrentDirectoryWritable && !uiState.isSearchActive && uiState.textEditor == null,
+                onDragStateChanged = onDragOverChanged,
+                onFilesDropped = onFilesDropped,
+            )
             .onPreviewKeyEvent { event ->
                 if (event.type == KeyEventType.KeyDown) {
                     when {
@@ -333,6 +429,14 @@ fun FilesScreenContent(
                             when {
                                 uiState.overwriteConfirm != null -> {
                                     onDismissOverwrite()
+                                    true
+                                }
+                                uiState.createFolderDialog != null -> {
+                                    onDismissCreateFolder()
+                                    true
+                                }
+                                uiState.textEditor != null -> {
+                                    onRequestCloseEditor()
                                     true
                                 }
                                 uiState.renameDialog != null -> {
@@ -407,13 +511,51 @@ fun FilesScreenContent(
                         onToggleViewMode = onToggleViewMode,
                         onToggleShowHidden = onToggleShowHidden,
                         onRefresh = onRefresh,
+                        onCreateFolder = onOpenCreateFolder,
+                        onUploadFiles = onUploadFilesClick,
                         onEnterSelectionMode = onEnterSelectionMode,
                         onSelectAll = onSelectAll,
                         onClearSelection = onClearSelection,
                         onCopySelected = { onOpenCopy(uiState.selectedEntries) },
                         onMoveSelected = { onOpenMove(uiState.selectedEntries) },
                         onDeleteSelected = { onOpenDelete(uiState.selectedEntries) },
+                        onShareSelected = onOpenCollectionShare,
                     )
+
+                    uiState.uploadProgress?.let { progress ->
+                        Surface(
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.xs),
+                            ) {
+                                Text(
+                                    text = stringResource(
+                                        Res.string.upload_progress_label,
+                                        progress.completedFiles.coerceAtLeast(1),
+                                        progress.totalFiles,
+                                        progress.currentFileName,
+                                    ),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (progress.fraction > 0f) {
+                                    LinearProgressIndicator(
+                                        progress = { progress.fraction },
+                                        modifier = Modifier.fillMaxWidth(),
+                                    )
+                                } else {
+                                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                                }
+                            }
+                        }
+                    }
 
                     if (uiState.isLoadingIndicatorVisible) {
                         LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
@@ -572,6 +714,8 @@ fun FilesScreenContent(
                                 onCustomQuotaChanged = onCustomQuotaChanged,
                                 onSharePasswordChanged = onSharePasswordChanged,
                                 onCustomSlugChanged = onCustomSlugChanged,
+                                onAllowFolderBrowseChanged = onAllowFolderBrowseChanged,
+                                onPreview = { onOpenPreview(selected) },
                                 onCreateShare = onCreateShare,
                                 onCopyLink = onCopyLink,
                                 onShareLink = onShareLink,
@@ -585,10 +729,13 @@ fun FilesScreenContent(
                                 canCopy = uiState.canCopyItem(selected),
                                 canMove = uiState.canMoveItem(selected),
                                 canDelete = uiState.canDeleteItem(selected),
+                                canEditText = isEditableTextFile(selected),
+                                onOpenEditor = { onOpenEditor(selected) },
                                 onRename = { onOpenRename(selected) },
                                 onCopy = { onOpenCopy(listOf(selected)) },
                                 onMove = { onOpenMove(listOf(selected)) },
                                 onDelete = { onOpenDelete(listOf(selected)) },
+                                onCreateFileRequest = { onOpenFileRequest(selected) },
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
@@ -622,6 +769,8 @@ fun FilesScreenContent(
                         onCustomQuotaChanged = onCustomQuotaChanged,
                         onSharePasswordChanged = onSharePasswordChanged,
                         onCustomSlugChanged = onCustomSlugChanged,
+                        onAllowFolderBrowseChanged = onAllowFolderBrowseChanged,
+                        onPreview = { onOpenPreview(selected) },
                         onCreateShare = onCreateShare,
                         onCopyLink = onCopyLink,
                         onShareLink = onShareLink,
@@ -635,10 +784,13 @@ fun FilesScreenContent(
                         canCopy = uiState.canCopyItem(selected),
                         canMove = uiState.canMoveItem(selected),
                         canDelete = uiState.canDeleteItem(selected),
+                        canEditText = isEditableTextFile(selected),
+                        onOpenEditor = { onOpenEditor(selected) },
                         onRename = { onOpenRename(selected) },
                         onCopy = { onOpenCopy(listOf(selected)) },
                         onMove = { onOpenMove(listOf(selected)) },
                         onDelete = { onOpenDelete(listOf(selected)) },
+                        onCreateFileRequest = { onOpenFileRequest(selected) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .imePadding()
@@ -646,6 +798,22 @@ fun FilesScreenContent(
                             .padding(horizontal = Spacing.md)
                             .padding(bottom = Spacing.lg),
                     )
+                }
+            }
+
+            if (uiState.isDragOver) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.88f),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Text(
+                            text = stringResource(Res.string.upload_drop_hint),
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(Spacing.lg),
+                        )
+                    }
                 }
             }
         }
@@ -710,6 +878,73 @@ fun FilesScreenContent(
             state = overwriteState,
             onConfirm = onConfirmOverwrite,
             onDismiss = onDismissOverwrite,
+        )
+    }
+
+    uiState.createFolderDialog?.let { folderState ->
+        CreateFolderDialog(
+            state = folderState,
+            onNameChange = onCreateFolderNameChanged,
+            onConfirm = onConfirmCreateFolder,
+            onDismiss = onDismissCreateFolder,
+        )
+    }
+
+    uiState.textEditor?.let { editorState ->
+        TextEditorDialog(
+            state = editorState,
+            onContentChange = onEditorContentChanged,
+            onSave = onSaveEditor,
+            onReload = onReloadEditor,
+            onRequestClose = onRequestCloseEditor,
+            onDismissDiscardConfirm = onDismissEditorDiscard,
+            onConfirmDiscard = onConfirmEditorDiscard,
+        )
+    }
+
+    uiState.collectionShareDialog?.let { colState ->
+        CollectionShareDialog(
+            state = colState,
+            onDismiss = onDismissCollectionShare,
+            onTitleChanged = onCollectionTitleChanged,
+            onExpiryChanged = onCollectionExpiryChanged,
+            onPasswordChanged = onCollectionPasswordChanged,
+            onSlugChanged = onCollectionSlugChanged,
+            onConfirm = onConfirmCollectionShare,
+        )
+    }
+
+    uiState.createdCollectionUrl?.let { url ->
+        CreatedCollectionDialog(
+            url = url,
+            onCopy = { onCopyLink(url) },
+            onDismiss = onDismissCreatedCollection,
+        )
+    }
+
+    uiState.filePreviewDialog?.let { previewState ->
+        FilePreviewDialog(
+            state = previewState,
+            onOpenInBrowser = { onOpenInlineInBrowser(previewState.item) },
+            onDownload = { onDownloadDirect(previewState.item) },
+            onDismiss = onDismissPreview,
+        )
+    }
+
+    uiState.fileRequestDialog?.let { reqState ->
+        CreateFileRequestDialog(
+            state = reqState,
+            onDismiss = onDismissFileRequest,
+            onUpdate = onUpdateFileRequest,
+            onConfirm = onConfirmFileRequest,
+        )
+    }
+
+    uiState.createdFileRequestUrl?.let { url ->
+        CreatedFileRequestDialog(
+            url = url,
+            onCopy = { onCopyLink(url) },
+            onDismiss = onDismissCreatedFileRequest,
         )
     }
 }

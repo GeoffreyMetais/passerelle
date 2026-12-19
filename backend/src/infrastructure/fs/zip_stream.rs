@@ -60,6 +60,57 @@ fn walk_zip_entries(
     Ok(files)
 }
 
+/// Collects ZIP-ready entries for a heterogeneous collection of files and directories,
+/// deduplicating colliding archive names cleanly while skipping hidden files and escaping symlinks.
+pub async fn collect_collection_zip_entries(
+    guard: &PathGuard,
+    items: Vec<(crate::domain::value_objects::RelativeFilePath, String, bool)>,
+) -> Result<Vec<(PathBuf, String)>, DomainError> {
+    let guard = guard.clone();
+    tokio::task::spawn_blocking(move || {
+        let mut used_names = std::collections::HashSet::new();
+        let mut files = Vec::new();
+        for (rel, display_name, is_directory) in items {
+            let abs = match guard.resolve(&rel) {
+                Ok(p) => p,
+                Err(_) => continue,
+            };
+            let unique_name = deduplicate_archive_name(&display_name, &mut used_names);
+            if is_directory && abs.is_dir() {
+                if let Ok(mut sub) = walk_zip_entries(&guard, &abs, &unique_name) {
+                    files.append(&mut sub);
+                }
+            } else if abs.is_file() {
+                files.push((abs, unique_name));
+            }
+        }
+        Ok(files)
+    })
+    .await
+    .map_err(|e| DomainError::Internal(format!("ZIP collection listing join error: {e}")))?
+}
+
+fn deduplicate_archive_name(raw: &str, used: &mut std::collections::HashSet<String>) -> String {
+    let clean = raw.replace(['/', '\\'], "_");
+    if used.insert(clean.to_ascii_lowercase()) {
+        return clean;
+    }
+    let (stem, ext) = match clean.rsplit_once('.') {
+        Some((s, e)) if !s.is_empty() => (s, Some(e)),
+        _ => (clean.as_str(), None),
+    };
+    for i in 1..10_000u32 {
+        let candidate = match ext {
+            Some(e) => format!("{stem} ({i}).{e}"),
+            None => format!("{stem} ({i})"),
+        };
+        if used.insert(candidate.to_ascii_lowercase()) {
+            return candidate;
+        }
+    }
+    clean
+}
+
 /// Generates a ZIP64 stream at constant memory (`Stored` mode, no temporary disk storage).
 pub fn stream_directory_zip(
     files: Vec<(PathBuf, String)>,

@@ -1,7 +1,7 @@
 use super::*;
 use crate::application::fakes::{
-    FakePasswordHasher, FakeSessionRepository, FakeShareRepository, FakeTokenService,
-    FakeTwoFactorRepository, FakeUserRepository,
+    FakeApiTokenRepository, FakePasswordHasher, FakeSessionRepository, FakeShareRepository,
+    FakeTokenService, FakeTwoFactorRepository, FakeUserRepository,
 };
 
 async fn make_auth() -> (
@@ -12,6 +12,7 @@ async fn make_auth() -> (
 ) {
     let user_repo = Arc::new(FakeUserRepository::default());
     let session_repo = Arc::new(FakeSessionRepository::default());
+    let api_token_repo = Arc::new(FakeApiTokenRepository::default());
     let share_repo = Arc::new(FakeShareRepository::default());
     let two_factor_repo = Arc::new(FakeTwoFactorRepository::default());
     let hasher = Arc::new(FakePasswordHasher);
@@ -20,6 +21,7 @@ async fn make_auth() -> (
         "https://s.domaine.fr".to_string(),
         user_repo.clone(),
         session_repo.clone(),
+        api_token_repo,
         share_repo,
         two_factor_repo.clone(),
         hasher,

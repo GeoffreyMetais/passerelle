@@ -58,3 +58,63 @@ actual fun rememberFilePickerLauncher(
         }
     }
 }
+
+@Composable
+actual fun rememberMultiFilePickerLauncher(
+    onFilesPicked: (List<PickedFile>) -> Unit,
+    onError: (String) -> Unit,
+): () -> Unit {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val launcher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris: List<Uri> ->
+        if (uris.isEmpty()) return@rememberLauncherForActivityResult
+        coroutineScope.launch {
+            try {
+                val picked = withContext(Dispatchers.IO) {
+                    val contentResolver: ContentResolver = context.contentResolver
+                    uris.map { uri -> readPickedFile(contentResolver, uri) }
+                }
+                onFilesPicked(picked)
+            } catch (e: Exception) {
+                onError(e.localizedMessage ?: "Failed to pick files")
+            }
+        }
+    }
+
+    return remember(launcher) {
+        {
+            launcher.launch(arrayOf("*/*"))
+        }
+    }
+}
+
+@Composable
+actual fun rememberPlatformFileDropListener(
+    enabled: Boolean,
+    onDragStateChanged: (Boolean) -> Unit,
+    onFilesDropped: (List<PickedFile>) -> Unit,
+    onError: (String) -> Unit,
+) {
+    // Drag-and-drop file import is only active on the Web target.
+}
+
+private fun readPickedFile(contentResolver: ContentResolver, uri: Uri): PickedFile {
+    var name = "unknown_file"
+    val mimeType: String? = contentResolver.getType(uri)
+
+    contentResolver.query(uri, null, null, null, null)?.use { cursor ->
+        val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        if (cursor.moveToFirst() && nameIndex != -1) {
+            cursor.getString(nameIndex)?.let { name = it }
+        }
+    }
+
+    val bytes = contentResolver.openInputStream(uri)?.use { inputStream ->
+        inputStream.readBytes()
+    } ?: throw IllegalStateException("Unable to open input stream for $uri")
+
+    return PickedFile(name = name, mimeType = mimeType, bytes = bytes)
+}

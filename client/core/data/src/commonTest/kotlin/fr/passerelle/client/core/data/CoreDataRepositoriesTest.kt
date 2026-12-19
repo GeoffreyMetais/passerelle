@@ -266,6 +266,15 @@ class CoreDataRepositoriesTest {
                     status = HttpStatusCode.OK,
                     headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
                 )
+                "/api/v1/files/download" -> {
+                    assertEquals("Photos/Vacances/plage.jpg", request.url.parameters["path"])
+                    assertEquals("true", request.url.parameters["inline"])
+                    respond(
+                        content = byteArrayOf(10, 20, 30, 40, 50),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "image/jpeg"),
+                    )
+                }
                 else -> respond("not found", HttpStatusCode.NotFound)
             }
         }
@@ -294,6 +303,10 @@ class CoreDataRepositoriesTest {
 
         val thumb = assertIs<Resource.Success<ByteArray>>(repo.getThumbnail("Photos/Vacances/plage.jpg"))
         assertEquals(4, thumb.data.size)
+
+        val fullBytes = assertIs<Resource.Success<ByteArray>>(repo.getFileBytes("Photos/Vacances/plage.jpg"))
+        assertEquals(5, fullBytes.data.size)
+        assertEquals(10.toByte(), fullBytes.data[0])
 
         val downloadUrl = assertIs<Resource.Success<String>>(
             repo.getDirectDownloadUrl("Photos/Vacances/plage.jpg", inline = true)
@@ -1115,5 +1128,496 @@ class CoreDataRepositoriesTest {
         ).data
         assertEquals(0L, moveRes.updatedShareCount)
         assertEquals(2, shareFetchCount)
+    }
+
+    @Test
+    fun `file repository handles mkdir, upload, content get and put, and maps CONFLICT`() = runTest {
+        val sampleEntryJson = """
+            {
+              "name": "todo.md",
+              "path": "Notes/todo.md",
+              "isDirectory": false,
+              "sizeBytes": 12,
+              "modifiedAt": "2026-11-27T09:30:00Z",
+              "mimeType": "text/markdown",
+              "hasThumbnail": false,
+              "activeShareCount": 0,
+              "isWritable": true
+            }
+        """.trimIndent()
+        val seenRequests = mutableListOf<String>()
+        var failPutWithConflict = true
+        val engine = MockEngine { request ->
+            seenRequests += "${request.method.value} ${request.url.encodedPath}"
+            when {
+                request.method == HttpMethod.Post && request.url.encodedPath == "/api/v1/files/mkdir" ->
+                    respond(
+                        content = """{"entry":{"name":"2026","path":"Notes/2026","isDirectory":true,"sizeBytes":null,"modifiedAt":"2026-11-27T09:30:00Z","mimeType":null,"hasThumbnail":false,"activeShareCount":0,"isWritable":true}}""",
+                        status = HttpStatusCode.Created,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                request.method == HttpMethod.Post && request.url.encodedPath == "/api/v1/files/upload" ->
+                    respond(
+                        content = """{"entries":[$sampleEntryJson]}""",
+                        status = HttpStatusCode.Created,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                request.method == HttpMethod.Get && request.url.encodedPath == "/api/v1/files/content" ->
+                    respond(
+                        content = """{"path":"Notes/todo.md","name":"todo.md","content":"# Hello","sizeBytes":7,"modifiedAt":"2026-11-27T09:30:00Z","isWritable":true}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                request.method == HttpMethod.Put && request.url.encodedPath == "/api/v1/files/content" ->
+                    if (failPutWithConflict) {
+                        respond(
+                            content = """{"code":"CONFLICT","message":"Modified"}""",
+                            status = HttpStatusCode.Conflict,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    } else {
+                        respond(
+                            content = """{"entry":$sampleEntryJson}""",
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    }
+                else -> respond("not found", HttpStatusCode.NotFound)
+            }
+        }
+        val sessionStore = InMemorySessionStore(StoredSession("tok", "ref", "https://s.domaine.fr"))
+        val urlProvider = FixedServerUrlProvider()
+        val client = createPasserelleHttpClient(engine, urlProvider, sessionStore)
+        val fileRepo = FileRepositoryImpl(client, urlProvider, sessionStore = sessionStore)
+
+        val dir = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.FileItem>>(
+            fileRepo.createDirectory("Notes", "2026")
+        ).data
+        assertEquals("Notes/2026", dir.path)
+
+        val uploaded = assertIs<Resource.Success<List<fr.passerelle.client.core.domain.model.FileItem>>>(
+            fileRepo.uploadFiles(
+                destinationDir = "Notes",
+                files = listOf(
+                    fr.passerelle.client.core.domain.model.UploadFilePayload(
+                        name = "todo.md",
+                        mimeType = "text/markdown",
+                        bytes = "# Hello".encodeToByteArray(),
+                    )
+                ),
+            )
+        ).data
+        assertEquals(1, uploaded.size)
+
+        val text = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.FileTextContent>>(
+            fileRepo.readTextFile("Notes/todo.md")
+        ).data
+        assertEquals("# Hello", text.content)
+
+        val conflict = assertIs<Resource.Error>(
+            fileRepo.writeTextFile("Notes/todo.md", "# Stale", text.modifiedAt)
+        )
+        assertIs<AppError.Conflict>(conflict.error)
+
+        failPutWithConflict = false
+        val saved = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.FileItem>>(
+            fileRepo.writeTextFile("Notes/todo.md", "# Updated", text.modifiedAt)
+        ).data
+        assertEquals("Notes/todo.md", saved.path)
+        assertTrue(seenRequests.contains("PUT /api/v1/files/content"))
+    }
+
+    @Test
+    fun `share repository creates collection share and maps allowFolderBrowse`() = runTest {
+        val mockEngine = MockEngine { request ->
+            if (request.url.encodedPath == "/api/v1/shares/collection" && request.method == HttpMethod.Post) {
+                respond(
+                    content = """
+                        {
+                          "id": "col-1",
+                          "slug": "my-col",
+                          "publicUrl": "https://s.domaine.fr/my-col",
+                          "directDownloadUrl": "https://s.domaine.fr/d/my-col",
+                          "targetName": "Selection",
+                          "relativePath": "",
+                          "isDirectory": true,
+                          "kind": "collection",
+                          "allowFolderBrowse": true,
+                          "collectionItemCount": 2,
+                          "hasPassword": false,
+                          "downloadCount": 0,
+                          "isRevoked": false,
+                          "isActive": true,
+                          "createdAt": "2026-11-27T09:30:00Z"
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.Created,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            } else {
+                respond(content = "{}", status = HttpStatusCode.NotFound)
+            }
+        }
+        val urlProvider = FixedServerUrlProvider("https://s.domaine.fr")
+        val client = createPasserelleHttpClient(
+            engine = mockEngine,
+            serverUrlProvider = urlProvider,
+            sessionStore = InMemorySessionStore(),
+        )
+        val shareRepo = ShareRepositoryImpl(client, urlProvider)
+        val result = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.ShareLink>>(
+            shareRepo.createCollectionShare(
+                fr.passerelle.client.core.domain.model.CreateCollectionShareParams(
+                    paths = listOf("a.jpg", "b.pdf"),
+                    title = "Selection",
+                )
+            )
+        ).data
+        assertEquals(fr.passerelle.client.core.domain.model.ShareKind.COLLECTION, result.kind)
+        assertEquals(2, result.collectionItemCount)
+        assertTrue(result.allowFolderBrowse)
+    }
+
+    @Test
+    fun `file request repository updates StateFlow SSOT on create list update delete`() = runTest {
+        val sampleJson = """
+            {
+              "id": "fr-1",
+              "slug": "drop-1",
+              "publicUrl": "https://s.domaine.fr/r/drop-1",
+              "title": "Invoices",
+              "destinationPath": "rw/Invoices",
+              "hasPassword": false,
+              "uploadedFilesCount": 0,
+              "uploadedTotalBytes": 0,
+              "allowedExtensions": ["pdf"],
+              "isRevoked": false,
+              "isActive": true,
+              "createdAt": "2026-12-19T10:00:00Z"
+            }
+        """.trimIndent()
+        val revokedJson = sampleJson.replace("\"isRevoked\": false", "\"isRevoked\": true").replace("\"isActive\": true", "\"isActive\": false")
+        val mockEngine = MockEngine { request ->
+            when {
+                request.url.encodedPath == "/api/v1/requests" && request.method == HttpMethod.Post -> respond(
+                    content = sampleJson,
+                    status = HttpStatusCode.Created,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+                request.url.encodedPath == "/api/v1/requests" && request.method == HttpMethod.Get -> respond(
+                    content = "[$sampleJson]",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+                request.url.encodedPath == "/api/v1/requests/fr-1" && request.method == HttpMethod.Patch -> respond(
+                    content = revokedJson,
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+                request.url.encodedPath == "/api/v1/requests/fr-1" && request.method == HttpMethod.Delete -> respond(
+                    content = "",
+                    status = HttpStatusCode.NoContent,
+                )
+                else -> respond("{}", HttpStatusCode.NotFound)
+            }
+        }
+        val urlProvider = FixedServerUrlProvider("https://s.domaine.fr")
+        val client = createPasserelleHttpClient(
+            engine = mockEngine,
+            serverUrlProvider = urlProvider,
+            sessionStore = InMemorySessionStore(),
+        )
+        val repo = fr.passerelle.client.core.data.repository.FileRequestRepositoryImpl(client, urlProvider)
+
+        assertIs<Resource.Success<*>>(
+            repo.createFileRequest(
+                fr.passerelle.client.core.domain.model.CreateFileRequestParams(
+                    destinationPath = "rw/Invoices",
+                    title = "Invoices",
+                    allowedExtensions = listOf("pdf"),
+                )
+            )
+        )
+        assertEquals(1, repo.observeFileRequests().value.size)
+
+        assertIs<Resource.Success<*>>(
+            repo.updateFileRequest(
+                fr.passerelle.client.core.domain.model.UpdateFileRequestParams(id = "fr-1", isRevoked = true)
+            )
+        )
+        assertTrue(repo.observeFileRequests().value.first().isRevoked)
+
+        assertIs<Resource.Success<Unit>>(repo.deleteFileRequest("fr-1"))
+        assertTrue(repo.observeFileRequests().value.isEmpty())
+    }
+
+    @Test
+    fun `admin ops repository maps audit log query params and metadata`() = runTest {
+        var capturedRequest: HttpRequestData? = null
+        val mockEngine = MockEngine { request ->
+            capturedRequest = request
+            respond(
+                content = """
+                    {
+                      "events": [
+                        {
+                          "id": "01936d8a-7c10-7000-8000-000000000101",
+                          "createdAt": "2026-12-19T12:00:00Z",
+                          "eventType": "share.created",
+                          "actorUserId": "01936d8a-7c10-7000-8000-000000000001",
+                          "actorUsername": "admin",
+                          "targetType": "share",
+                          "targetId": "01936d8a-7c10-7000-8000-000000000042",
+                          "summary": "Created share 'my-slug' for Photos/beach.jpg",
+                          "ipRedacted": "203.0.113.0",
+                          "metadata": { "slug": "my-slug", "count": 2 }
+                        }
+                      ],
+                      "nextCursor": "2026-12-19T12:00:00Z|01936d8a-7c10-7000-8000-000000000101"
+                    }
+                """.trimIndent(),
+                status = HttpStatusCode.OK,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+        val urlProvider = FixedServerUrlProvider("https://s.domaine.fr")
+        val client = createPasserelleHttpClient(
+            engine = mockEngine,
+            serverUrlProvider = urlProvider,
+            sessionStore = InMemorySessionStore(),
+        )
+        val repo = fr.passerelle.client.core.data.repository.AdminOpsRepositoryImpl(client, urlProvider)
+
+        val res = repo.getAuditEvents(eventType = "share.created", actor = "admin", limit = 25, cursor = "cur-1")
+
+        val page = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.AuditPage>>(res).data
+        assertEquals("/api/v1/admin/audit", capturedRequest?.url?.encodedPath)
+        assertEquals("share.created", capturedRequest?.url?.parameters?.get("eventType"))
+        assertEquals("admin", capturedRequest?.url?.parameters?.get("actor"))
+        assertEquals("25", capturedRequest?.url?.parameters?.get("limit"))
+        assertEquals("cur-1", capturedRequest?.url?.parameters?.get("cursor"))
+        assertEquals(1, page.events.size)
+        assertEquals("share.created", page.events[0].eventType)
+        assertEquals("my-slug", page.events[0].metadata["slug"])
+        assertEquals("2", page.events[0].metadata["count"])
+        assertEquals("2026-12-19T12:00:00Z|01936d8a-7c10-7000-8000-000000000101", page.nextCursor)
+    }
+
+    @Test
+    fun `admin ops repository manages webhook SSOT lifecycle and tests webhook`() = runTest {
+        val sampleJson = """
+            {
+              "id": "wh-1",
+              "name": "Homelab ntfy",
+              "preset": "ntfy",
+              "url": "https://ntfy.example.com/passerelle",
+              "hasSecret": true,
+              "events": ["share.downloaded", "request.uploaded"],
+              "isEnabled": true,
+              "lastStatus": 200,
+              "lastError": null,
+              "lastTriggeredAt": "2026-12-19T12:05:00Z",
+              "createdAt": "2026-12-19T10:00:00Z"
+            }
+        """.trimIndent()
+        val disabledJson = sampleJson.replace("\"isEnabled\": true", "\"isEnabled\": false")
+        var lastCreateBody: String? = null
+        var lastPatchBody: String? = null
+        val mockEngine = MockEngine { request ->
+            when {
+                request.url.encodedPath == "/api/v1/admin/webhooks" && request.method == HttpMethod.Post -> {
+                    lastCreateBody = (request.body as TextContent).text
+                    respond(sampleJson, HttpStatusCode.Created, headersOf(HttpHeaders.ContentType, "application/json"))
+                }
+                request.url.encodedPath == "/api/v1/admin/webhooks" && request.method == HttpMethod.Get -> {
+                    respond("[$sampleJson]", HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                }
+                request.url.encodedPath == "/api/v1/admin/webhooks/wh-1" && request.method == HttpMethod.Patch -> {
+                    lastPatchBody = (request.body as TextContent).text
+                    respond(disabledJson, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                }
+                request.url.encodedPath == "/api/v1/admin/webhooks/wh-1/test" && request.method == HttpMethod.Post -> {
+                    respond(
+                        """{"ok":true,"statusCode":204,"error":null}""",
+                        HttpStatusCode.OK,
+                        headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+                request.url.encodedPath == "/api/v1/admin/webhooks/wh-1" && request.method == HttpMethod.Delete -> {
+                    respond("", HttpStatusCode.NoContent)
+                }
+                else -> respond("{}", HttpStatusCode.NotFound)
+            }
+        }
+        val urlProvider = FixedServerUrlProvider("https://s.domaine.fr")
+        val client = createPasserelleHttpClient(mockEngine, urlProvider, InMemorySessionStore())
+        val repo = fr.passerelle.client.core.data.repository.AdminOpsRepositoryImpl(client, urlProvider)
+
+        assertIs<Resource.Success<*>>(
+            repo.createWebhook(
+                fr.passerelle.client.core.domain.model.CreateWebhookParams(
+                    name = "Homelab ntfy",
+                    preset = fr.passerelle.client.core.domain.model.WebhookPreset.NTFY,
+                    url = "https://ntfy.example.com/passerelle",
+                    secret = "s3cr3t",
+                    events = listOf("share.downloaded", "request.uploaded"),
+                )
+            )
+        )
+        assertTrue(lastCreateBody!!.contains(""""preset":"ntfy""""))
+        assertEquals(1, repo.observeWebhooks().value.size)
+
+        assertIs<Resource.Success<*>>(
+            repo.updateWebhook(
+                fr.passerelle.client.core.domain.model.UpdateWebhookParams(
+                    id = "wh-1",
+                    isEnabled = false,
+                    clearSecret = true,
+                )
+            )
+        )
+        assertTrue(lastPatchBody!!.contains(""""clearSecret":true"""))
+        assertFalse(repo.observeWebhooks().value.single().isEnabled)
+
+        val testResult = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.WebhookTestResult>>(
+            repo.testWebhook("wh-1")
+        ).data
+        assertTrue(testResult.ok)
+        assertEquals(204, testResult.statusCode)
+
+        assertIs<Resource.Success<Unit>>(repo.deleteWebhook("wh-1"))
+        assertTrue(repo.observeWebhooks().value.isEmpty())
+    }
+
+    @Test
+    fun `admin ops repository reads storage stats and runs cleanup`() = runTest {
+        var cleanupBody: String? = null
+        val mockEngine = MockEngine { request ->
+            when {
+                request.url.encodedPath == "/api/v1/admin/storage" && request.method == HttpMethod.Get -> respond(
+                    content = """
+                        {
+                          "dbBytes": 524288,
+                          "uploadsBytes": 10485760,
+                          "thumbnailsBytes": 2097152,
+                          "expiredOrRevokedSharesCount": 4,
+                          "orphanUploadsCount": 2,
+                          "orphanUploadsBytes": 1048576
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+                request.url.encodedPath == "/api/v1/admin/storage/cleanup" && request.method == HttpMethod.Post -> {
+                    cleanupBody = (request.body as TextContent).text
+                    respond(
+                        content = """{"freedBytes":1048576,"removedItems":3}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+                else -> respond("{}", HttpStatusCode.NotFound)
+            }
+        }
+        val urlProvider = FixedServerUrlProvider("https://s.domaine.fr")
+        val client = createPasserelleHttpClient(mockEngine, urlProvider, InMemorySessionStore())
+        val repo = fr.passerelle.client.core.data.repository.AdminOpsRepositoryImpl(client, urlProvider)
+
+        val stats = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.StorageStats>>(
+            repo.getStorageStats()
+        ).data
+        assertEquals(524_288L, stats.dbBytes)
+        assertEquals(2L, stats.orphanUploadsCount)
+
+        val cleanup = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.StorageCleanupResult>>(
+            repo.runStorageCleanup(
+                fr.passerelle.client.core.domain.model.StorageCleanupRequest(
+                    purgeExpiredShares = true,
+                    purgeOrphanUploads = true,
+                    clearThumbnailCache = false,
+                )
+            )
+        ).data
+        assertTrue(cleanupBody!!.contains(""""purgeExpiredShares":true"""))
+        assertTrue(cleanupBody!!.contains(""""clearThumbnailCache":false"""))
+        assertEquals(1_048_576L, cleanup.freedBytes)
+        assertEquals(3L, cleanup.removedItems)
+    }
+
+    @Test
+    fun `api token repository lists creates and revokes tokens with reactive SSOT`() = runTest {
+        val tokenJson = """
+            {
+              "id": "01936d8a-7c10-7000-8000-000000000301",
+              "name": "Laptop CLI",
+              "tokenPrefix": "pat_a1b2c3d4",
+              "scopes": ["files:read", "shares:write", "requests:write"],
+              "expiresAt": "2027-01-19T12:00:00Z",
+              "lastUsedAt": "2026-12-19T12:05:00Z",
+              "createdAt": "2026-12-19T12:00:00Z"
+            }
+        """.trimIndent()
+        var lastCreateBody: String? = null
+        val mockEngine = MockEngine { request ->
+            when {
+                request.url.encodedPath == "/api/v1/auth/tokens" && request.method == HttpMethod.Get -> respond(
+                    content = "[$tokenJson]",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+                request.url.encodedPath == "/api/v1/auth/tokens" && request.method == HttpMethod.Post -> {
+                    lastCreateBody = (request.body as TextContent).text
+                    respond(
+                        content = """{"token":$tokenJson,"secret":"pat_a1b2c3d4_fullsecret"}""",
+                        status = HttpStatusCode.Created,
+                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+                request.url.encodedPath == "/api/v1/auth/tokens/01936d8a-7c10-7000-8000-000000000301" &&
+                    request.method == HttpMethod.Delete -> respond("", HttpStatusCode.NoContent)
+                else -> respond("{}", HttpStatusCode.NotFound)
+            }
+        }
+        val urlProvider = FixedServerUrlProvider("https://s.domaine.fr")
+        val client = createPasserelleHttpClient(mockEngine, urlProvider, InMemorySessionStore())
+        val repo = fr.passerelle.client.core.data.repository.ApiTokenRepositoryImpl(client, urlProvider)
+
+        assertTrue(repo.observeTokens().value.isEmpty())
+
+        val created = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.CreatedApiToken>>(
+            repo.createToken(
+                name = "Laptop CLI",
+                scopes = listOf(
+                    fr.passerelle.client.core.domain.model.ApiTokenScope.FILES_READ,
+                    fr.passerelle.client.core.domain.model.ApiTokenScope.SHARES_WRITE,
+                    fr.passerelle.client.core.domain.model.ApiTokenScope.REQUESTS_WRITE,
+                ),
+                expiresInSeconds = 2_592_000L,
+            )
+        ).data
+
+        assertEquals("pat_a1b2c3d4_fullsecret", created.secret)
+        assertEquals("pat_a1b2c3d4", created.token.tokenPrefix)
+        assertEquals(
+            listOf(
+                fr.passerelle.client.core.domain.model.ApiTokenScope.FILES_READ,
+                fr.passerelle.client.core.domain.model.ApiTokenScope.SHARES_WRITE,
+                fr.passerelle.client.core.domain.model.ApiTokenScope.REQUESTS_WRITE,
+            ),
+            created.token.scopes,
+        )
+        assertTrue(lastCreateBody!!.contains(""""name":"Laptop CLI""""))
+        assertTrue(lastCreateBody!!.contains(""""files:read""""))
+        assertTrue(lastCreateBody!!.contains(""""expiresInSeconds":2592000"""))
+        assertEquals(1, repo.observeTokens().value.size)
+
+        val listed = assertIs<Resource.Success<List<fr.passerelle.client.core.domain.model.ApiTokenInfo>>>(
+            repo.getTokens()
+        ).data
+        assertEquals(1, listed.size)
+        assertEquals("01936d8a-7c10-7000-8000-000000000301", repo.observeTokens().value.single().id)
+
+        assertIs<Resource.Success<Unit>>(repo.deleteToken("01936d8a-7c10-7000-8000-000000000301"))
+        assertTrue(repo.observeTokens().value.isEmpty())
     }
 }

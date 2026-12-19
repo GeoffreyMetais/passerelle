@@ -284,6 +284,17 @@ internal fun FileMoveResultDto.toDomain(): FileMoveResult = FileMoveResult(
     updatedShareCount = updatedShareCount,
 )
 
+internal fun fr.passerelle.client.core.data.remote.dto.FileTextContentDto.toDomain():
+    fr.passerelle.client.core.domain.model.FileTextContent =
+    fr.passerelle.client.core.domain.model.FileTextContent(
+        path = path,
+        name = name,
+        content = content,
+        sizeBytes = sizeBytes,
+        modifiedAt = Instant.parse(modifiedAt),
+        isWritable = isWritable,
+    )
+
 internal fun fr.passerelle.client.core.data.remote.dto.SearchResponseDto.toDomain():
     fr.passerelle.client.core.domain.model.SearchResult =
     fr.passerelle.client.core.domain.model.SearchResult(
@@ -304,8 +315,11 @@ internal fun ShareDto.toDomain(): ShareLink = ShareLink(
     kind = when (kind.lowercase()) {
         "uploadedfile", "uploaded_file" -> ShareKind.UPLOADED_FILE
         "text" -> ShareKind.TEXT
+        "collection" -> ShareKind.COLLECTION
         else -> ShareKind.FILE
     },
+    allowFolderBrowse = allowFolderBrowse,
+    collectionItemCount = collectionItemCount,
     fileSizeBytes = fileSizeBytes,
     mimeType = mimeType,
     isMarkdown = isMarkdown,
@@ -332,7 +346,19 @@ internal fun CreateShareParams.toDto(): CreateShareRequestDto = CreateShareReque
     password = password,
     expiresInSeconds = expiresInSeconds,
     maxDownloads = maxDownloads,
+    allowFolderBrowse = allowFolderBrowse,
 )
+
+internal fun fr.passerelle.client.core.domain.model.CreateCollectionShareParams.toDto():
+    fr.passerelle.client.core.data.remote.dto.CreateCollectionShareRequestDto =
+    fr.passerelle.client.core.data.remote.dto.CreateCollectionShareRequestDto(
+        paths = paths,
+        title = title,
+        customSlug = customSlug,
+        password = password,
+        expiresInSeconds = expiresInSeconds,
+        maxDownloads = maxDownloads,
+    )
 
 internal fun UpdateShareParams.toDto(): UpdateShareRequestDto = UpdateShareRequestDto(
     isRevoked = isRevoked,
@@ -342,6 +368,7 @@ internal fun UpdateShareParams.toDto(): UpdateShareRequestDto = UpdateShareReque
     clearMaxDownloads = clearMaxDownloads,
     newPassword = newPassword,
     clearPassword = clearPassword,
+    allowFolderBrowse = allowFolderBrowse,
 )
 
 internal fun fr.passerelle.client.core.data.remote.dto.RootFolderDto.toDomain():

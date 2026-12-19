@@ -1,16 +1,42 @@
+use crate::application::audit_use_cases::AuditRecordInput;
+use crate::application::auth_use_cases::AuthenticatedActor;
 use crate::application::share_use_cases::{
-    CreateShareCommand, CreateTextShareCommand, CreateUploadedFileShareCommand, ShareDto,
-    UpdateShareCommand,
+    CreateCollectionShareCommand, CreateShareCommand, CreateTextShareCommand,
+    CreateUploadedFileShareCommand, ShareDto, UpdateShareCommand,
 };
 use crate::domain::errors::DomainError;
 use crate::infrastructure::http::error::ApiError;
-use crate::infrastructure::http::state::{AppState, AuthUser};
+use crate::infrastructure::http::state::{AppState, AuthUser, extract_client_ip};
 use axum::Json;
 use axum::extract::{Multipart, Path, Query, State};
-use axum::http::{StatusCode, header};
+use axum::http::{Extensions, HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
+use std::net::IpAddr;
 use uuid::Uuid;
+
+fn record_share_created(
+    state: &AppState,
+    actor: &AuthenticatedActor,
+    dto: &ShareDto,
+    client_ip: Option<IpAddr>,
+) {
+    state.audit.record_async(AuditRecordInput {
+        event_type: "share.created".to_string(),
+        actor_user_id: Some(actor.user_id),
+        actor_username: Some(actor.username.clone()),
+        target_type: Some("share".to_string()),
+        target_id: Some(dto.id.to_string()),
+        summary: format!("Created share '{}' for {}", dto.slug, dto.target_name),
+        client_ip,
+        metadata: Some(json!({
+            "slug": dto.slug,
+            "kind": dto.kind,
+            "relativePath": dto.relative_path,
+        })),
+    });
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -29,26 +55,54 @@ pub struct ListSharesResponse {
 pub async fn create_share(
     State(state): State<AppState>,
     AuthUser(actor): AuthUser,
+    headers: HeaderMap,
+    extensions: Extensions,
     Json(payload): Json<CreateShareCommand>,
 ) -> Result<(StatusCode, Json<ShareDto>), ApiError> {
+    let ip = extract_client_ip(&headers, &extensions);
     let dto = state.shares.create_share(&actor, payload).await?;
+    record_share_created(&state, &actor, &dto, ip);
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+pub async fn create_collection_share(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    headers: HeaderMap,
+    extensions: Extensions,
+    Json(payload): Json<CreateCollectionShareCommand>,
+) -> Result<(StatusCode, Json<ShareDto>), ApiError> {
+    let ip = extract_client_ip(&headers, &extensions);
+    let dto = state
+        .shares
+        .create_collection_share(&actor, payload)
+        .await?;
+    record_share_created(&state, &actor, &dto, ip);
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
 pub async fn create_text_share(
     State(state): State<AppState>,
     AuthUser(actor): AuthUser,
+    headers: HeaderMap,
+    extensions: Extensions,
     Json(payload): Json<CreateTextShareCommand>,
 ) -> Result<(StatusCode, Json<ShareDto>), ApiError> {
+    let ip = extract_client_ip(&headers, &extensions);
     let dto = state.shares.create_text_share(&actor, payload).await?;
+    record_share_created(&state, &actor, &dto, ip);
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
 pub async fn create_uploaded_file_share(
     State(state): State<AppState>,
     AuthUser(actor): AuthUser,
+    headers: HeaderMap,
+    extensions: Extensions,
     mut multipart: Multipart,
 ) -> Result<(StatusCode, Json<ShareDto>), ApiError> {
+    let ip = extract_client_ip(&headers, &extensions);
+    actor.require_scope(crate::domain::entities::ApiTokenScope::SharesWrite)?;
     let mut filename = "file".to_string();
     let mut mime_type = None;
     let mut custom_slug = None;
@@ -108,6 +162,7 @@ pub async fn create_uploaded_file_share(
         .shares
         .create_uploaded_file_share(&actor, cmd, &filename, mime_type, &mut cursor)
         .await?;
+    record_share_created(&state, &actor, &dto, ip);
     Ok((StatusCode::CREATED, Json(dto)))
 }
 

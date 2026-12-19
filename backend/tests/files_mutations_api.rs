@@ -552,3 +552,503 @@ async fn copy_and_move_across_roots_enforce_read_only_cycles_and_share_sync() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(bytes, b"pic-data");
 }
+
+fn build_multipart_body(boundary: &str, parts: &[(&str, Option<&str>, &[u8])]) -> Vec<u8> {
+    let mut body = Vec::new();
+    for (name, filename, content) in parts {
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        if let Some(fname) = filename {
+            body.extend_from_slice(
+                format!(
+                    "Content-Disposition: form-data; name=\"{name}\"; filename=\"{fname}\"\r\nContent-Type: application/octet-stream\r\n\r\n"
+                )
+                .as_bytes(),
+            );
+        } else {
+            body.extend_from_slice(
+                format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes(),
+            );
+        }
+        body.extend_from_slice(content);
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    body
+}
+
+#[tokio::test]
+async fn mkdir_creates_folder_and_enforces_constraints() {
+    let env = MultiRootEnv::new().await;
+    let token = env.login().await;
+
+    // 1. Create folder in WorkA -> 201 Created
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/mkdir")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "parentPath": "WorkA", "name": "NewFolder2026" }).to_string(),
+        ))
+        .unwrap();
+    let (status, bytes) = env.send(req).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let body: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["entry"]["path"], "WorkA/NewFolder2026");
+    assert_eq!(body["entry"]["isDirectory"], true);
+    assert!(env._rw_a_dir.path().join("NewFolder2026").is_dir());
+
+    // 2. Duplicate -> 409 ALREADY_EXISTS
+    let dup_req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/mkdir")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "parentPath": "WorkA", "name": "NewFolder2026" }).to_string(),
+        ))
+        .unwrap();
+    let (status, bytes) = env.send(dup_req).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(err["code"], "ALREADY_EXISTS");
+
+    // 3. Read-only root & virtual multi-root -> 403 READ_ONLY
+    for parent in ["ReadOnlyRoot", ""] {
+        let ro_req = Request::builder()
+            .method("POST")
+            .uri("/api/v1/files/mkdir")
+            .header(header::AUTHORIZATION, format!("Bearer {token}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({ "parentPath": parent, "name": "Blocked" }).to_string(),
+            ))
+            .unwrap();
+        let (status, bytes) = env.send(ro_req).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "parent={parent}");
+        let err: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(err["code"], "READ_ONLY");
+    }
+
+    // 4. Invalid name / traversal -> 400
+    let bad_req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/mkdir")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "parentPath": "WorkA", "name": "../escape" }).to_string(),
+        ))
+        .unwrap();
+    let (status, _) = env.send(bad_req).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn upload_streams_multiple_files_handles_overwrite_and_rejects_ro() {
+    let env = MultiRootEnv::new().await;
+    let token = env.login().await;
+    let boundary = "----PasserelleTestBoundary";
+
+    // 1. Multi-file upload into WorkA -> 201 Created
+    let body = build_multipart_body(
+        boundary,
+        &[
+            ("destinationDir", None, b"WorkA"),
+            ("overwrite", None, b"false"),
+            ("file", Some("first.txt"), b"hello-1"),
+            ("file", Some("second.txt"), b"hello-2"),
+        ],
+    );
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/upload")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let (status, bytes) = env.send(req).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let resp: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(resp["entries"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        std::fs::read(env._rw_a_dir.path().join("first.txt")).unwrap(),
+        b"hello-1"
+    );
+    assert_eq!(
+        std::fs::read(env._rw_a_dir.path().join("second.txt")).unwrap(),
+        b"hello-2"
+    );
+
+    // 2. Duplicate without overwrite -> 409 ALREADY_EXISTS
+    let dup_body = build_multipart_body(
+        boundary,
+        &[
+            ("destinationDir", None, b"WorkA"),
+            ("file", Some("first.txt"), b"new-content"),
+        ],
+    );
+    let dup_req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/upload")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(dup_body))
+        .unwrap();
+    let (status, bytes) = env.send(dup_req).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(err["code"], "ALREADY_EXISTS");
+
+    // 3. Duplicate with overwrite=true -> 201 Created and replaces content
+    let ov_body = build_multipart_body(
+        boundary,
+        &[
+            ("destinationDir", None, b"WorkA"),
+            ("overwrite", None, b"true"),
+            ("file", Some("first.txt"), b"overwritten-1"),
+        ],
+    );
+    let ov_req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/upload")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(ov_body))
+        .unwrap();
+    let (status, _) = env.send(ov_req).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(
+        std::fs::read(env._rw_a_dir.path().join("first.txt")).unwrap(),
+        b"overwritten-1"
+    );
+
+    // 4. Reject upload to ReadOnlyRoot -> 403 READ_ONLY
+    let ro_body = build_multipart_body(
+        boundary,
+        &[
+            ("destinationDir", None, b"ReadOnlyRoot"),
+            ("file", Some("blocked.txt"), b"nope"),
+        ],
+    );
+    let ro_req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/upload")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(ro_body))
+        .unwrap();
+    let (status, bytes) = env.send(ro_req).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(err["code"], "READ_ONLY");
+
+    // 5. Reject traversal filename -> 400
+    let bad_body = build_multipart_body(
+        boundary,
+        &[
+            ("destinationDir", None, b"WorkA"),
+            ("file", Some("../evil.txt"), b"evil"),
+        ],
+    );
+    let bad_req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/upload")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(bad_body))
+        .unwrap();
+    let (status, _) = env.send(bad_req).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(!env._rw_a_dir.path().join("evil.txt").exists());
+}
+
+#[tokio::test]
+async fn upload_enforces_max_size_and_cleans_up_temp_files() {
+    let data_dir = TempDir::new().unwrap();
+    let state_dir = TempDir::new().unwrap();
+    let config = Config {
+        bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
+        data_dirs: vec![DataDirConfig {
+            name: None,
+            path: data_dir.path().to_path_buf(),
+            is_read_only: false,
+        }],
+        state_dir: state_dir.path().to_path_buf(),
+        admin_username: "admin".to_string(),
+        admin_password: Some("super-admin-password".to_string()),
+        jwt_secret: "test-hmac-secret-at-least-32-bytes-long!".to_string(),
+        public_base_url: "https://s.domaine.fr".to_string(),
+        base_path: String::new(),
+        allowed_origins: vec!["http://localhost:3000".to_string()],
+        max_zip_size_bytes: DEFAULT_MAX_ZIP_SIZE_BYTES,
+        max_upload_size_bytes: 10,
+        max_text_size_bytes: 16,
+        search_index_refresh_secs: 0,
+        ..Config::default()
+    };
+    let app = build_app_with_limits(&config, 50, 50, Duration::from_secs(60))
+        .await
+        .unwrap();
+
+    let login_req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({ "username": "admin", "password": "super-admin-password" }).to_string(),
+        ))
+        .unwrap();
+    let resp = app.clone().oneshot(login_req).await.unwrap();
+    let login_json: Value =
+        serde_json::from_slice(&resp.into_body().collect().await.unwrap().to_bytes()).unwrap();
+    let token = login_json["accessToken"].as_str().unwrap().to_string();
+
+    let boundary = "----PasserelleLimitBoundary";
+    let body = build_multipart_body(boundary, &[("file", Some("big.txt"), b"0123456789abcdef")]);
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/upload")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let remaining: Vec<_> = std::fs::read_dir(data_dir.path()).unwrap().collect();
+    assert!(
+        remaining.is_empty(),
+        "Expected no leftover files or .tmp files, found {remaining:?}"
+    );
+}
+
+#[tokio::test]
+async fn text_content_get_and_put_handle_utf8_conflict_and_readonly() {
+    let env = MultiRootEnv::new().await;
+    let token = env.login().await;
+
+    // Seed a binary file to ensure GET rejects non-UTF-8
+    std::fs::write(
+        env._rw_a_dir.path().join("bin.dat"),
+        [0xff, 0xfe, 0x00, 0x80],
+    )
+    .unwrap();
+
+    // 1. GET text file
+    let get_req = Request::builder()
+        .uri("/api/v1/files/content?path=WorkA/root_a.txt")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, bytes) = env.send(get_req).await;
+    assert_eq!(status, StatusCode::OK);
+    let doc: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(doc["content"], "a-data");
+    assert_eq!(doc["isWritable"], true);
+    let modified_at = doc["modifiedAt"].as_str().unwrap().to_string();
+
+    // 2. GET binary file -> 400 INVALID_OPERATION
+    let bin_req = Request::builder()
+        .uri("/api/v1/files/content?path=WorkA/bin.dat")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .body(Body::empty())
+        .unwrap();
+    let (status, _) = env.send(bin_req).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+
+    // 3. PUT with stale expectedModifiedAt -> 409 CONFLICT
+    let conflict_req = Request::builder()
+        .method("PUT")
+        .uri("/api/v1/files/content")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "path": "WorkA/root_a.txt",
+                "content": "stale update",
+                "expectedModifiedAt": "2020-01-01T00:00:00Z"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let (status, bytes) = env.send(conflict_req).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(err["code"], "CONFLICT");
+
+    // 4. PUT with matching expectedModifiedAt -> 200 OK
+    let save_req = Request::builder()
+        .method("PUT")
+        .uri("/api/v1/files/content")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "path": "WorkA/root_a.txt",
+                "content": "fresh content\n",
+                "expectedModifiedAt": modified_at
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let (status, _) = env.send(save_req).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        std::fs::read_to_string(env._rw_a_dir.path().join("root_a.txt")).unwrap(),
+        "fresh content\n"
+    );
+
+    // 5. PUT on ReadOnlyRoot -> 403 READ_ONLY
+    let ro_req = Request::builder()
+        .method("PUT")
+        .uri("/api/v1/files/content")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "path": "ReadOnlyRoot/ro_file.txt",
+                "content": "blocked"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let (status, bytes) = env.send(ro_req).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(err["code"], "READ_ONLY");
+}
+
+fn build_tracked_multipart_body(
+    destination_dir: &str,
+    file_size: usize,
+) -> (
+    String,
+    Body,
+    usize,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) {
+    use futures::StreamExt as _;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let boundary = "----passerelle-drain-test-boundary";
+    let mut payload = Vec::with_capacity(file_size + 512);
+    payload.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"destinationDir\"\r\n\r\n{destination_dir}\r\n"
+        )
+        .as_bytes(),
+    );
+    payload.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"big.txt\"\r\nContent-Type: text/plain\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    payload.resize(payload.len() + file_size, b'A');
+    payload.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+    let total_len = payload.len();
+    let consumed = Arc::new(AtomicUsize::new(0));
+    let consumed_clone = Arc::clone(&consumed);
+    let chunks: Vec<Result<Vec<u8>, std::io::Error>> = payload
+        .chunks(64 * 1024)
+        .map(|chunk| Ok(chunk.to_vec()))
+        .collect();
+
+    let stream = futures::stream::iter(chunks).map(move |item| {
+        if let Ok(ref bytes) = item {
+            consumed_clone.fetch_add(bytes.len(), Ordering::SeqCst);
+        }
+        item
+    });
+
+    (
+        format!("multipart/form-data; boundary={boundary}"),
+        Body::from_stream(stream),
+        total_len,
+        consumed,
+    )
+}
+
+#[tokio::test]
+async fn upload_early_errors_drain_unread_body_before_returning_response() {
+    use std::sync::atomic::Ordering;
+
+    let env = MultiRootEnv::new().await;
+    let token = env.login().await;
+    let file_size = 2 * 1024 * 1024;
+
+    // 1. Non-existent destination "rw" -> 404 NOT_FOUND and full body drained.
+    let (ct, body, total_len, consumed) = build_tracked_multipart_body("rw", file_size);
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/upload")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, ct)
+        .body(body)
+        .unwrap();
+    let (status, bytes) = env.send(req).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(err["code"], "NOT_FOUND");
+    assert_eq!(
+        consumed.load(Ordering::SeqCst),
+        total_len,
+        "nonexistent destination error must drain unread upload body"
+    );
+
+    // 2. Read-only root -> 403 READ_ONLY and full body drained.
+    let (ct, body, total_len, consumed) = build_tracked_multipart_body("ReadOnlyRoot", file_size);
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/upload")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, ct)
+        .body(body)
+        .unwrap();
+    let (status, bytes) = env.send(req).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(err["code"], "READ_ONLY");
+    assert_eq!(
+        consumed.load(Ordering::SeqCst),
+        total_len,
+        "read-only destination error must drain unread upload body"
+    );
+
+    // 3. Invalid Bearer token -> 401 UNAUTHORIZED and full body drained.
+    let (ct, body, total_len, consumed) = build_tracked_multipart_body("WorkA", file_size);
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/upload")
+        .header(header::AUTHORIZATION, "Bearer invalid-token")
+        .header(header::CONTENT_TYPE, ct)
+        .body(body)
+        .unwrap();
+    let (status, _) = env.send(req).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        consumed.load(Ordering::SeqCst),
+        total_len,
+        "unauthorized upload error must drain unread upload body"
+    );
+}

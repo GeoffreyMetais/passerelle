@@ -31,6 +31,7 @@ impl ApiError {
             DomainError::ReadOnly => (StatusCode::FORBIDDEN, "READ_ONLY"),
             DomainError::NotFound => (StatusCode::NOT_FOUND, "NOT_FOUND"),
             DomainError::AlreadyExists(_) => (StatusCode::CONFLICT, "ALREADY_EXISTS"),
+            DomainError::Conflict(_) => (StatusCode::CONFLICT, "CONFLICT"),
             DomainError::InvalidOperation(_) => (StatusCode::BAD_REQUEST, "INVALID_OPERATION"),
             DomainError::SlugAlreadyExists => (StatusCode::CONFLICT, "SLUG_ALREADY_EXISTS"),
             DomainError::ReservedSlug => (StatusCode::BAD_REQUEST, "RESERVED_SLUG"),
@@ -98,6 +99,10 @@ impl IntoResponse for ApiError {
             DomainError::SecurityKeyNotFound => "Clé de sécurité introuvable.".to_string(),
             DomainError::AlreadyExists(_) => {
                 "Un élément portant ce nom existe déjà à cet emplacement.".to_string()
+            }
+            DomainError::Conflict(_) => {
+                "Ce fichier a été modifié depuis son ouverture. Rechargez-le avant d'enregistrer."
+                    .to_string()
             }
             DomainError::InvalidOperation(detail) => format!("Opération invalide : {detail}"),
             DomainError::Internal(detail) => {

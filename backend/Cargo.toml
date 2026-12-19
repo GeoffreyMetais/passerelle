@@ -21,6 +21,7 @@ tokio-util = { version = "0.7", features = ["io"] }
 axum = { version = "0.8", features = ["macros", "multipart"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.6", features = ["cors", "fs", "trace", "set-header"] }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 
 # Serialization & Types
 serde = { version = "1", features = ["derive"] }

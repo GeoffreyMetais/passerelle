@@ -11,6 +11,12 @@ import fr.passerelle.client.core.platform.ShareOutcome
 sealed interface IncomingSharePayload {
     data class Text(val content: String, val title: String? = null) : IncomingSharePayload
     data class File(val pickedFile: PickedFile) : IncomingSharePayload
+    data class MultipleFiles(val pickedFiles: List<PickedFile>) : IncomingSharePayload
+}
+
+enum class SharesTab {
+    SHARES,
+    REQUESTS,
 }
 
 enum class ShareFilter {
@@ -18,6 +24,20 @@ enum class ShareFilter {
     ACTIVE,
     INACTIVE,
 }
+
+data class EditFileRequestDialogState(
+    val request: fr.passerelle.client.core.domain.model.FileRequest,
+    val title: String,
+    val description: String,
+    val isRevoked: Boolean,
+    val maxFilesText: String,
+    val maxFileSizeMbText: String,
+    val allowedExtensionsText: String,
+    val newPassword: String = "",
+    val clearPassword: Boolean = false,
+    val isSubmitting: Boolean = false,
+    val error: UiError? = null,
+)
 
 data class EditShareDialogState(
     val share: ShareLink,
@@ -27,13 +47,19 @@ data class EditShareDialogState(
     val clearExpiration: Boolean,
     val newPassword: String = "",
     val clearPassword: Boolean = false,
+    val allowFolderBrowse: Boolean = true,
     val isSubmitting: Boolean = false,
     val error: UiError? = null,
 )
 
 data class SharesUiState(
+    val activeTab: SharesTab = SharesTab.SHARES,
     val allShares: List<ShareLink> = emptyList(),
     val filteredShares: List<ShareLink> = emptyList(),
+    val fileRequests: List<fr.passerelle.client.core.domain.model.FileRequest> = emptyList(),
+    val isLoadingRequests: Boolean = false,
+    val editingRequest: EditFileRequestDialogState? = null,
+    val deletingRequest: fr.passerelle.client.core.domain.model.FileRequest? = null,
     val filter: ShareFilter = ShareFilter.ALL,
     val searchQuery: String = "",
     val isLoading: Boolean = false,
@@ -73,6 +99,8 @@ sealed interface SharesEvent {
             SHARE_UPDATED,
             SHARE_DELETED,
             SHARE_CREATED,
+            REQUEST_UPDATED,
+            REQUEST_DELETED,
         }
     }
 }

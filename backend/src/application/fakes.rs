@@ -1,16 +1,16 @@
 use crate::application::auth_use_cases::AuthenticatedActor;
 use crate::domain::entities::{
-    AccessScope, AccessTokenClaims, DirectoryListing, FileEntry, RootFolder, ShareLink, SortBy,
-    SortOrder, TwoFactorTokenClaims, TwoFactorTokenKind, User, UserInvite, UserRole, UserSession,
-    UserTotpConfig, UserTwoFactorSummary, WebAuthnChallenge, WebAuthnChallengePurpose,
+    AccessScope, AccessTokenClaims, ApiToken, DirectoryListing, FileEntry, RootFolder, ShareLink,
+    SortBy, SortOrder, TwoFactorTokenClaims, TwoFactorTokenKind, User, UserInvite, UserRole,
+    UserSession, UserTotpConfig, UserTwoFactorSummary, WebAuthnChallenge, WebAuthnChallengePurpose,
     WebAuthnCredential,
 };
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
-    DirectoryContents, FileMetadata, FileMutationPort, FileSystemPort, InviteRepository,
-    PasswordHasher, RootRegistryPort, SessionRepository, SharePatch, ShareRepository,
-    ThumbnailPayload, ThumbnailPort, TokenService, TwoFactorRepository, UploadStoragePort,
-    UserPatch, UserRepository,
+    ApiTokenRepository, DirectoryContents, FileMetadata, FileMutationPort, FileSystemPort,
+    InviteRepository, PasswordHasher, RootRegistryPort, SessionRepository, SharePatch,
+    ShareRepository, ThumbnailPayload, ThumbnailPort, TokenService, TwoFactorRepository,
+    UploadStoragePort, UserPatch, UserRepository,
 };
 use crate::domain::value_objects::{EntryName, RelativeFilePath, RootName, Slug};
 use async_trait::async_trait;
@@ -28,6 +28,7 @@ pub fn test_admin_actor() -> AuthenticatedActor {
         username: "admin".to_string(),
         role: UserRole::Admin,
         access_scope: AccessScope::Admin,
+        token_scopes: None,
     }
 }
 
@@ -247,6 +248,9 @@ impl ShareRepository for FakeShareRepository {
         } else if let Some(hash) = patch.new_password_hash {
             share.password_hash = Some(hash);
         }
+        if let Some(allow_browse) = patch.allow_folder_browse {
+            share.allow_folder_browse = allow_browse;
+        }
         Ok(share.clone())
     }
 
@@ -389,11 +393,86 @@ impl SessionRepository for FakeSessionRepository {
     }
 }
 
+#[derive(Default)]
+pub struct FakeApiTokenRepository {
+    pub tokens: Mutex<Vec<ApiToken>>,
+}
+
+#[async_trait]
+impl ApiTokenRepository for FakeApiTokenRepository {
+    async fn create(&self, token: &ApiToken) -> Result<(), DomainError> {
+        let mut tokens = self
+            .tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        tokens.push(token.clone());
+        Ok(())
+    }
+
+    async fn find_by_hash(&self, token_hash: &str) -> Result<Option<ApiToken>, DomainError> {
+        let tokens = self
+            .tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(tokens.iter().find(|t| t.token_hash == token_hash).cloned())
+    }
+
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<ApiToken>, DomainError> {
+        let tokens = self
+            .tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(tokens.iter().find(|t| t.id == id).cloned())
+    }
+
+    async fn list_by_user(&self, user_id: Uuid) -> Result<Vec<ApiToken>, DomainError> {
+        let tokens = self
+            .tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(tokens
+            .iter()
+            .filter(|t| t.user_id == user_id)
+            .cloned()
+            .collect())
+    }
+
+    async fn touch_last_used(&self, id: Uuid, now: DateTime<Utc>) -> Result<(), DomainError> {
+        let mut tokens = self
+            .tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        if let Some(t) = tokens.iter_mut().find(|t| t.id == id) {
+            t.last_used_at = Some(now);
+        }
+        Ok(())
+    }
+
+    async fn delete_by_id(&self, id: Uuid) -> Result<(), DomainError> {
+        let mut tokens = self
+            .tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        tokens.retain(|t| t.id != id);
+        Ok(())
+    }
+
+    async fn delete_by_user(&self, user_id: Uuid) -> Result<(), DomainError> {
+        let mut tokens = self
+            .tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        tokens.retain(|t| t.user_id != user_id);
+        Ok(())
+    }
+}
+
 pub type FakeFsEntry = (String, FileMetadata, Option<Vec<FileEntry>>);
 
 #[derive(Default)]
 pub struct FakeFileSystem {
     pub entries: Mutex<Vec<FakeFsEntry>>,
+    pub text_contents: Mutex<HashMap<String, String>>,
     pub read_only: Mutex<bool>,
 }
 
@@ -466,6 +545,49 @@ impl FileSystemPort for FakeFileSystem {
             .find(|(p, _, _)| p == path.as_str())
             .map(|(_, m, _)| m.clone())
             .ok_or(DomainError::NotFound)
+    }
+
+    async fn read_text_file(
+        &self,
+        path: &RelativeFilePath,
+        max_bytes: u64,
+    ) -> Result<crate::domain::ports::FileTextContent, DomainError> {
+        let is_writable = !*self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let entries = self
+            .entries
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let Some((_, meta, _)) = entries.iter().find(|(p, _, _)| p == path.as_str()) else {
+            return Err(DomainError::NotFound);
+        };
+        if meta.is_directory {
+            return Err(DomainError::InvalidOperation(
+                "Cannot read content of a directory.".to_string(),
+            ));
+        }
+        let text_contents = self
+            .text_contents
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let content = text_contents
+            .get(path.as_str())
+            .cloned()
+            .unwrap_or_default();
+        let size_bytes = content.len() as u64;
+        if size_bytes > max_bytes {
+            return Err(DomainError::PayloadTooLarge);
+        }
+        Ok(crate::domain::ports::FileTextContent {
+            path: path.clone(),
+            name: meta.name.clone(),
+            content,
+            size_bytes,
+            modified_at: meta.modified_at,
+            is_writable,
+        })
     }
 }
 
@@ -673,6 +795,207 @@ impl FileMutationPort for FakeFileMutationPort {
         }
         Ok(out)
     }
+
+    async fn create_directory(
+        &self,
+        parent_dir: &RelativeFilePath,
+        name: &EntryName,
+    ) -> Result<FileEntry, DomainError> {
+        if *self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?
+        {
+            return Err(DomainError::ReadOnly);
+        }
+        let mut map = self
+            .existing
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        if !parent_dir.is_root() && !map.get(parent_dir.as_str()).copied().unwrap_or(false) {
+            return Err(DomainError::InvalidOperation(
+                "Parent path must be an existing directory.".to_string(),
+            ));
+        }
+        let target = parent_dir.join_segment(name);
+        if map.contains_key(target.as_str()) {
+            return Err(DomainError::AlreadyExists(target.as_str().to_string()));
+        }
+        map.insert(target.as_str().to_string(), true);
+        Ok(self.make_entry(&target, true))
+    }
+
+    async fn write_uploaded_file(
+        &self,
+        destination_dir: &RelativeFilePath,
+        name: &EntryName,
+        stream: &mut (dyn tokio::io::AsyncRead + Unpin + Send),
+        max_size_bytes: u64,
+        overwrite: bool,
+    ) -> Result<FileEntry, DomainError> {
+        use tokio::io::AsyncReadExt;
+
+        if *self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?
+        {
+            return Err(DomainError::ReadOnly);
+        }
+        let target = destination_dir.join_segment(name);
+        {
+            let map = self
+                .existing
+                .lock()
+                .map_err(|e| DomainError::Internal(e.to_string()))?;
+            if !destination_dir.is_root()
+                && !map.get(destination_dir.as_str()).copied().unwrap_or(false)
+            {
+                return Err(DomainError::InvalidOperation(
+                    "Destination must be an existing directory.".to_string(),
+                ));
+            }
+            if let Some(&is_dir) = map.get(target.as_str()) {
+                if is_dir {
+                    return Err(DomainError::InvalidOperation(
+                        "Cannot overwrite a directory.".to_string(),
+                    ));
+                }
+                if !overwrite {
+                    return Err(DomainError::AlreadyExists(target.as_str().to_string()));
+                }
+            }
+        }
+
+        let mut total = 0u64;
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = stream
+                .read(&mut buf)
+                .await
+                .map_err(|e| DomainError::Internal(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            total = total.saturating_add(n as u64);
+            if total > max_size_bytes {
+                return Err(DomainError::PayloadTooLarge);
+            }
+        }
+
+        let mut map = self
+            .existing
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        map.insert(target.as_str().to_string(), false);
+        let mut entry = self.make_entry(&target, false);
+        entry.size_bytes = Some(total);
+        Ok(entry)
+    }
+
+    async fn write_text_file(
+        &self,
+        path: &RelativeFilePath,
+        content: &str,
+        expected_modified_at: Option<DateTime<Utc>>,
+    ) -> Result<FileEntry, DomainError> {
+        if *self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?
+        {
+            return Err(DomainError::ReadOnly);
+        }
+        let map = self
+            .existing
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let Some(&is_dir) = map.get(path.as_str()) else {
+            return Err(DomainError::NotFound);
+        };
+        if is_dir {
+            return Err(DomainError::InvalidOperation(
+                "Cannot edit a directory.".to_string(),
+            ));
+        }
+        if let Some(expected) = expected_modified_at {
+            // Tests store a fixed timestamp in FakeFileSystem; reject if expected is far from now.
+            let diff_secs = (Utc::now() - expected).num_seconds().abs();
+            if diff_secs > 60 {
+                return Err(DomainError::Conflict(
+                    "File was modified concurrently.".to_string(),
+                ));
+            }
+        }
+        let mut entry = self.make_entry(path, false);
+        entry.size_bytes = Some(content.len() as u64);
+        Ok(entry)
+    }
+
+    async fn write_unique_uploaded_file(
+        &self,
+        destination_dir: &RelativeFilePath,
+        preferred_name: &str,
+        stream: &mut (dyn tokio::io::AsyncRead + Unpin + Send),
+        max_size_bytes: u64,
+    ) -> Result<(String, u64), DomainError> {
+        use tokio::io::AsyncReadExt;
+
+        if *self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?
+        {
+            return Err(DomainError::ReadOnly);
+        }
+
+        let mut total = 0u64;
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = stream
+                .read(&mut buf)
+                .await
+                .map_err(|e| DomainError::Internal(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            total = total.saturating_add(n as u64);
+            if total > max_size_bytes {
+                return Err(DomainError::PayloadTooLarge);
+            }
+        }
+
+        let mut map = self
+            .existing
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let (stem, ext) = match preferred_name.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() && !e.is_empty() => (s, Some(e)),
+            _ => (preferred_name, None),
+        };
+        for idx in 0..10_000u32 {
+            let candidate = if idx == 0 {
+                preferred_name.to_string()
+            } else {
+                match ext {
+                    Some(e) => format!("{stem} ({idx}).{e}"),
+                    None => format!("{stem} ({idx})"),
+                }
+            };
+            let full = if destination_dir.is_root() {
+                candidate.clone()
+            } else {
+                format!("{}/{}", destination_dir.as_str(), candidate)
+            };
+            if let std::collections::hash_map::Entry::Vacant(e) = map.entry(full) {
+                e.insert(false);
+                return Ok((candidate, total));
+            }
+        }
+        Err(DomainError::Conflict(
+            "Unable to allocate unique fake filename.".to_string(),
+        ))
+    }
 }
 
 pub struct FakePasswordHasher;
@@ -788,6 +1111,12 @@ impl TokenService for FakeTokenService {
         let mut c = self.counter.lock().unwrap_or_else(|e| e.into_inner());
         *c += 1;
         format!("inv_fake_{}", *c)
+    }
+
+    fn generate_api_token(&self) -> String {
+        let mut c = self.counter.lock().unwrap_or_else(|e| e.into_inner());
+        *c += 1;
+        format!("pat_fake_{:016x}", *c)
     }
 
     fn hash_refresh_token(&self, token: &str) -> String {

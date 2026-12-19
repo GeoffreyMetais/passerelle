@@ -32,6 +32,7 @@ import fr.passerelle.client.core.designsystem.resources.shares_clear_password
 import fr.passerelle.client.core.designsystem.resources.shares_clear_quota
 import fr.passerelle.client.core.designsystem.resources.shares_edit_title
 import fr.passerelle.client.core.designsystem.resources.shares_new_password
+import fr.passerelle.client.core.designsystem.resources.share_allow_folder_browse
 import fr.passerelle.client.core.designsystem.resources.shares_revoke_toggle
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.feature.shares.presentation.EditShareDialogState
@@ -47,6 +48,7 @@ internal fun EditShareDialog(
     onClearExpirationChanged: (Boolean) -> Unit,
     onNewPasswordChanged: (String) -> Unit,
     onClearPasswordChanged: (Boolean) -> Unit,
+    onAllowFolderBrowseChanged: (Boolean) -> Unit = {},
     onSubmit: () -> Unit,
 ) {
     AlertDialog(
@@ -67,6 +69,25 @@ internal fun EditShareDialog(
                         checked = state.isRevoked,
                         onCheckedChange = onRevokedChanged,
                     )
+                }
+
+                if (
+                    state.share.kind == fr.passerelle.client.core.domain.model.ShareKind.FILE &&
+                    state.share.isDirectory
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.share_allow_folder_browse),
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(
+                            checked = state.allowFolderBrowse,
+                            onCheckedChange = onAllowFolderBrowseChanged,
+                        )
+                    }
                 }
 
                 OutlinedTextField(

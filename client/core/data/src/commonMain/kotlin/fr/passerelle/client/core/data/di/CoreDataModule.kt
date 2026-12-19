@@ -113,7 +113,12 @@ val coreDataModule = module {
     factory { DeleteFilesUseCase(get()) }
     factory { CopyFilesUseCase(get()) }
     factory { MoveFilesUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.CreateFolderUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.UploadFilesToFolderUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.ReadTextFileUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.SaveTextFileUseCase(get()) }
     factory { CreateShareUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.CreateCollectionShareUseCase(get()) }
     factory { CreateTextShareUseCase(get()) }
     factory { UploadAndShareFileUseCase(get()) }
     factory { GetSharesUseCase(get()) }
@@ -126,4 +131,35 @@ val coreDataModule = module {
     factory { fr.passerelle.client.core.domain.usecase.AddRootFolderUseCase(get()) }
     factory { UpdateRootFolderUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.DeleteRootFolderUseCase(get()) }
+
+    single<fr.passerelle.client.core.domain.repository.FileRequestRepository> {
+        fr.passerelle.client.core.data.repository.FileRequestRepositoryImpl(get(), get())
+    }
+    factory { fr.passerelle.client.core.domain.usecase.ObserveFileRequestsUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.RefreshFileRequestsUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.CreateFileRequestUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.UpdateFileRequestUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.DeleteFileRequestUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.GetFileRequestQrSvgUseCase(get()) }
+
+    single<fr.passerelle.client.core.domain.repository.AdminOpsRepository> {
+        fr.passerelle.client.core.data.repository.AdminOpsRepositoryImpl(get(), get())
+    }
+    factory { fr.passerelle.client.core.domain.usecase.GetAuditEventsUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.ObserveWebhooksUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.RefreshWebhooksUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.CreateWebhookUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.UpdateWebhookUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.DeleteWebhookUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.TestWebhookUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.GetStorageStatsUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.RunStorageCleanupUseCase(get()) }
+
+    single<fr.passerelle.client.core.domain.repository.ApiTokenRepository> {
+        fr.passerelle.client.core.data.repository.ApiTokenRepositoryImpl(get(), get())
+    }
+    factory { fr.passerelle.client.core.domain.usecase.ObserveApiTokensUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.RefreshApiTokensUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.CreateApiTokenUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.DeleteApiTokenUseCase(get()) }
 }

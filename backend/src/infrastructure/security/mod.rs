@@ -222,6 +222,12 @@ impl TokenService for JwtTokenService {
         format!("inv_{}", hex::encode(bytes))
     }
 
+    fn generate_api_token(&self) -> String {
+        let mut bytes = [0u8; 32];
+        rand::thread_rng().fill_bytes(&mut bytes);
+        format!("pat_{}", hex::encode(bytes))
+    }
+
     fn hash_refresh_token(&self, token: &str) -> String {
         let mut hasher = Sha256::new();
         hasher.update(token.as_bytes());

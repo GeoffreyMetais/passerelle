@@ -16,6 +16,11 @@ val sharesModule = module {
             uploadAndShareFileUseCase = get(),
             textCryptoProvider = get(),
             platformActions = get(),
+            observeFileRequestsUseCase = get(),
+            refreshFileRequestsUseCase = get(),
+            updateFileRequestUseCase = get(),
+            deleteFileRequestUseCase = get(),
+            getFileRequestQrSvgUseCase = get(),
         )
     }
 }

@@ -64,6 +64,12 @@ class FilesViewModel(
     private val deleteFilesUseCase: DeleteFilesUseCase? = null,
     private val copyFilesUseCase: CopyFilesUseCase? = null,
     private val moveFilesUseCase: MoveFilesUseCase? = null,
+    private val createFolderUseCase: fr.passerelle.client.core.domain.usecase.CreateFolderUseCase? = null,
+    private val uploadFilesToFolderUseCase: fr.passerelle.client.core.domain.usecase.UploadFilesToFolderUseCase? = null,
+    private val readTextFileUseCase: fr.passerelle.client.core.domain.usecase.ReadTextFileUseCase? = null,
+    private val saveTextFileUseCase: fr.passerelle.client.core.domain.usecase.SaveTextFileUseCase? = null,
+    private val createCollectionShareUseCase: fr.passerelle.client.core.domain.usecase.CreateCollectionShareUseCase? = null,
+    private val createFileRequestUseCase: fr.passerelle.client.core.domain.usecase.CreateFileRequestUseCase? = null,
     initialPath: String = "",
 ) : ViewModel() {
 
@@ -285,6 +291,26 @@ class FilesViewModel(
         val state = _uiState.value
         if (state.overwriteConfirm != null) {
             dismissOverwriteConfirm()
+            return true
+        }
+        if (state.createFolderDialog != null) {
+            dismissCreateFolderDialog()
+            return true
+        }
+        if (state.filePreviewDialog != null) {
+            dismissFilePreview()
+            return true
+        }
+        if (state.fileRequestDialog != null) {
+            dismissFileRequestDialog()
+            return true
+        }
+        if (state.collectionShareDialog != null) {
+            dismissCollectionShareDialog()
+            return true
+        }
+        if (state.textEditor != null) {
+            requestCloseTextEditor()
             return true
         }
         if (state.renameDialog != null) {
@@ -1143,6 +1169,11 @@ class FilesViewModel(
                 destinationDir = action.destinationDir,
                 overwrite = true,
             )
+            is PendingOverwriteAction.Upload -> executeUpload(
+                files = action.files,
+                destinationDir = action.destinationDir,
+                overwrite = true,
+            )
         }
     }
 
@@ -1183,6 +1214,12 @@ class FilesViewModel(
         }
     }
 
+    fun onAllowFolderBrowseChanged(allow: Boolean) {
+        _uiState.update {
+            it.copy(createShareForm = it.createShareForm.copy(allowFolderBrowse = allow, error = null))
+        }
+    }
+
     fun createShare() {
         val selected = _uiState.value.selectedItem ?: return
         val form = _uiState.value.createShareForm
@@ -1210,6 +1247,7 @@ class FilesViewModel(
                     password = form.password.takeIf { it.isNotEmpty() },
                     expiresInSeconds = form.expiryPreset.seconds,
                     maxDownloads = resolvedMaxDownloads,
+                    allowFolderBrowse = form.allowFolderBrowse,
                 )
             ).onSuccess { created ->
                 _uiState.update { state ->
@@ -1323,4 +1361,521 @@ class FilesViewModel(
             }
         }
     }
+
+    fun openCreateFolderDialog() {
+        _uiState.update {
+            it.copy(createFolderDialog = CreateFolderDialogState())
+        }
+    }
+
+    fun onCreateFolderNameChanged(name: String) {
+        _uiState.update { state ->
+            val current = state.createFolderDialog ?: return@update state
+            state.copy(
+                createFolderDialog = current.copy(
+                    name = name,
+                    validationError = false,
+                    error = null,
+                )
+            )
+        }
+    }
+
+    fun dismissCreateFolderDialog() {
+        _uiState.update { it.copy(createFolderDialog = null) }
+    }
+
+    fun confirmCreateFolder() {
+        val useCase = createFolderUseCase ?: return
+        val dialog = _uiState.value.createFolderDialog ?: return
+        if (dialog.isSubmitting) return
+
+        val trimmed = dialog.name.trim()
+        if (!isValidFileName(trimmed)) {
+            _uiState.update { state ->
+                state.copy(
+                    createFolderDialog = state.createFolderDialog?.copy(
+                        validationError = true,
+                        error = null,
+                    )
+                )
+            }
+            return
+        }
+
+        val parentPath = _uiState.value.currentPath
+        _uiState.update { state ->
+            state.copy(
+                createFolderDialog = state.createFolderDialog?.copy(
+                    isSubmitting = true,
+                    validationError = false,
+                    error = null,
+                )
+            )
+        }
+
+        viewModelScope.launch {
+            useCase(parentPath = parentPath, name = trimmed)
+                .onSuccess {
+                    _uiState.update { it.copy(createFolderDialog = null) }
+                    refreshAfterMutation()
+                    _events.emit(FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.FOLDER_CREATED))
+                }
+                .onError { err ->
+                    _uiState.update { state ->
+                        state.copy(
+                            createFolderDialog = state.createFolderDialog?.copy(
+                                isSubmitting = false,
+                                error = err.toFilesUiError(),
+                            )
+                        )
+                    }
+                }
+        }
+    }
+
+    fun onDragOverChanged(isDragging: Boolean) {
+        _uiState.update { state ->
+            if (state.isDragOver == isDragging) state else state.copy(isDragOver = isDragging)
+        }
+    }
+
+    fun uploadFiles(files: List<fr.passerelle.client.core.platform.PickedFile>) {
+        if (files.isEmpty()) return
+        val state = _uiState.value
+        if (!state.isCurrentDirectoryWritable || state.isSearchActive) return
+        executeUpload(files = files, destinationDir = state.currentPath, overwrite = false)
+    }
+
+    private fun executeUpload(
+        files: List<fr.passerelle.client.core.platform.PickedFile>,
+        destinationDir: String,
+        overwrite: Boolean,
+    ) {
+        val useCase = uploadFilesToFolderUseCase ?: return
+        val payloads = files.map { picked ->
+            fr.passerelle.client.core.domain.model.UploadFilePayload(
+                name = picked.name,
+                mimeType = picked.mimeType,
+                bytes = picked.bytes,
+            )
+        }
+
+        _uiState.update {
+            it.copy(
+                uploadProgress = UploadProgressState(
+                    completedFiles = 0,
+                    totalFiles = files.size,
+                    currentFileName = files.first().name,
+                    fraction = 0f,
+                ),
+                error = null,
+            )
+        }
+
+        viewModelScope.launch {
+            useCase(
+                destinationDir = destinationDir,
+                files = payloads,
+                overwrite = overwrite,
+                onProgress = { progress ->
+                    _uiState.update { state ->
+                        state.copy(
+                            uploadProgress = UploadProgressState(
+                                completedFiles = progress.completedFiles,
+                                totalFiles = progress.totalFiles,
+                                currentFileName = progress.currentFileName,
+                                fraction = progress.fraction,
+                            )
+                        )
+                    }
+                },
+            ).onSuccess { entries ->
+                _uiState.update { it.copy(uploadProgress = null, overwriteConfirm = null) }
+                refreshAfterMutation()
+                _events.emit(
+                    FilesEvent.ShowMessage(
+                        type = FilesEvent.ShowMessage.MessageType.FILES_UPLOADED,
+                        count = entries.size,
+                    )
+                )
+            }.onError { err ->
+                if (!overwrite && err is AppError.AlreadyExists) {
+                    _uiState.update { state ->
+                        state.copy(
+                            uploadProgress = null,
+                            overwriteConfirm = OverwriteConfirmState(
+                                action = PendingOverwriteAction.Upload(
+                                    files = files,
+                                    destinationDir = destinationDir,
+                                )
+                            ),
+                        )
+                    }
+                } else if (overwrite) {
+                    _uiState.update { state ->
+                        state.copy(
+                            uploadProgress = null,
+                            overwriteConfirm = state.overwriteConfirm?.copy(
+                                isSubmitting = false,
+                                error = err.toFilesUiError(),
+                            ),
+                        )
+                    }
+                } else {
+                    _uiState.update { state ->
+                        state.copy(
+                            uploadProgress = null,
+                            error = err.toFilesUiError(),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun openTextEditor(item: FileItem) {
+        val useCase = readTextFileUseCase ?: return
+        _uiState.update {
+            it.copy(
+                textEditor = TextEditorState(
+                    item = item,
+                    isWritable = item.isWritable,
+                    isLoading = true,
+                )
+            )
+        }
+        viewModelScope.launch {
+            useCase(item.path)
+                .onSuccess { doc ->
+                    _uiState.update { state ->
+                        state.copy(
+                            textEditor = TextEditorState(
+                                item = item,
+                                content = doc.content,
+                                savedContent = doc.content,
+                                modifiedAt = doc.modifiedAt,
+                                isWritable = doc.isWritable,
+                                isLoading = false,
+                            )
+                        )
+                    }
+                }
+                .onError { err ->
+                    _uiState.update { state ->
+                        state.copy(
+                            textEditor = state.textEditor?.copy(
+                                isLoading = false,
+                                error = err.toFilesUiError(),
+                            )
+                        )
+                    }
+                }
+        }
+    }
+
+    fun onTextEditorContentChanged(newContent: String) {
+        _uiState.update { state ->
+            val editor = state.textEditor ?: return@update state
+            if (!editor.isWritable || editor.isLoading) return@update state
+            state.copy(textEditor = editor.copy(content = newContent, error = null))
+        }
+    }
+
+    fun requestCloseTextEditor() {
+        val editor = _uiState.value.textEditor ?: return
+        if (editor.isSaving) return
+        if (editor.isDirty && !editor.showDiscardConfirm) {
+            _uiState.update { state ->
+                state.copy(textEditor = state.textEditor?.copy(showDiscardConfirm = true))
+            }
+        } else {
+            _uiState.update { it.copy(textEditor = null) }
+        }
+    }
+
+    fun dismissDiscardTextEditorConfirm() {
+        _uiState.update { state ->
+            state.copy(textEditor = state.textEditor?.copy(showDiscardConfirm = false))
+        }
+    }
+
+    fun forceCloseTextEditor() {
+        _uiState.update { it.copy(textEditor = null) }
+    }
+
+    fun reloadTextEditor() {
+        val editor = _uiState.value.textEditor ?: return
+        openTextEditor(editor.item)
+    }
+
+    fun saveTextEditor(forceOverwrite: Boolean = false) {
+        val useCase = saveTextFileUseCase ?: return
+        val editor = _uiState.value.textEditor ?: return
+        if (!editor.isWritable || editor.isLoading || editor.isSaving) return
+
+        val expectedModifiedAt = if (forceOverwrite) null else editor.modifiedAt
+        _uiState.update { state ->
+            state.copy(
+                textEditor = state.textEditor?.copy(
+                    isSaving = true,
+                    error = null,
+                )
+            )
+        }
+
+        viewModelScope.launch {
+            useCase(
+                path = editor.item.path,
+                content = editor.content,
+                expectedModifiedAt = expectedModifiedAt,
+            ).onSuccess { updated ->
+                _uiState.update { state ->
+                    state.copy(
+                        textEditor = state.textEditor?.copy(
+                            item = updated,
+                            savedContent = editor.content,
+                            modifiedAt = updated.modifiedAt,
+                            isSaving = false,
+                            hasConflict = false,
+                            showDiscardConfirm = false,
+                            error = null,
+                        )
+                    )
+                }
+                refreshAfterMutation()
+                _events.emit(FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.FILE_SAVED))
+            }.onError { err ->
+                _uiState.update { state ->
+                    state.copy(
+                        textEditor = state.textEditor?.copy(
+                            isSaving = false,
+                            hasConflict = err is AppError.Conflict,
+                            error = err.toFilesUiError(),
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun openCollectionShareDialog() {
+        val paths = _uiState.value.selectedPaths.toList()
+        if (paths.isEmpty()) return
+        _uiState.update {
+            it.copy(
+                collectionShareDialog = CollectionShareDialogState(paths = paths),
+            )
+        }
+    }
+
+    fun dismissCollectionShareDialog() {
+        _uiState.update { it.copy(collectionShareDialog = null) }
+    }
+
+    fun onCollectionTitleChanged(title: String) {
+        _uiState.update { it.copy(collectionShareDialog = it.collectionShareDialog?.copy(title = title, error = null)) }
+    }
+
+    fun onCollectionExpiryChanged(expiry: ExpiryPreset) {
+        _uiState.update { it.copy(collectionShareDialog = it.collectionShareDialog?.copy(expiryPreset = expiry, error = null)) }
+    }
+
+    fun onCollectionPasswordChanged(password: String) {
+        _uiState.update { it.copy(collectionShareDialog = it.collectionShareDialog?.copy(password = password, error = null)) }
+    }
+
+    fun onCollectionSlugChanged(slug: String) {
+        _uiState.update { it.copy(collectionShareDialog = it.collectionShareDialog?.copy(customSlug = slug, error = null)) }
+    }
+
+    fun confirmCollectionShare() {
+        val useCase = createCollectionShareUseCase ?: return
+        val dialog = _uiState.value.collectionShareDialog ?: return
+        if (dialog.isSubmitting) return
+        _uiState.update { it.copy(collectionShareDialog = dialog.copy(isSubmitting = true, error = null)) }
+        viewModelScope.launch {
+            useCase(
+                fr.passerelle.client.core.domain.model.CreateCollectionShareParams(
+                    paths = dialog.paths,
+                    title = dialog.title.takeIf { it.isNotBlank() },
+                    customSlug = dialog.customSlug.takeIf { it.isNotBlank() },
+                    password = dialog.password.takeIf { it.isNotEmpty() },
+                    expiresInSeconds = dialog.expiryPreset.seconds,
+                )
+            ).onSuccess { created ->
+                _uiState.update {
+                    it.copy(
+                        collectionShareDialog = null,
+                        isSelectionMode = false,
+                        selectedPaths = emptySet(),
+                        lastCreatedShare = created,
+                        createdCollectionUrl = created.publicUrl,
+                    )
+                }
+                _events.emit(FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.COLLECTION_CREATED))
+            }.onError { err ->
+                _uiState.update {
+                    it.copy(collectionShareDialog = dialog.copy(isSubmitting = false, error = err.toFilesUiError()))
+                }
+            }
+        }
+    }
+
+    fun dismissCreatedCollectionUrl() {
+        _uiState.update { it.copy(createdCollectionUrl = null) }
+    }
+
+    fun openFilePreview(item: FileItem) {
+        val cached = thumbnailCache[item.path]
+        val isImage = item.mimeType?.lowercase()?.startsWith("image/") == true ||
+            item.name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp")
+        val shouldFetchFull = item.sizeBytes?.let { it <= MAX_INLINE_IMAGE_PREVIEW_BYTES } ?: true
+        _uiState.update {
+            it.copy(
+                filePreviewDialog = FilePreviewDialogState(
+                    item = item,
+                    imageBytes = null,
+                    thumbnailBytes = cached,
+                    isLoading = isImage && (shouldFetchFull || cached == null),
+                )
+            )
+        }
+        if (isImage) {
+            viewModelScope.launch {
+                if (shouldFetchFull) {
+                    fileRepository.getFileBytes(item.path).onSuccess { fullBytes ->
+                        updatePreviewState(item.path) {
+                            it.copy(imageBytes = fullBytes, isLoading = false, error = null)
+                        }
+                    }.onError { err ->
+                        if (cached != null) {
+                            updatePreviewState(item.path) {
+                                it.copy(thumbnailBytes = cached, isLoading = false)
+                            }
+                        } else {
+                            fetchPreviewThumbnail(item.path, fallbackError = err.toFilesUiError())
+                        }
+                    }
+                } else if (cached == null) {
+                    fetchPreviewThumbnail(item.path)
+                }
+            }
+        }
+    }
+
+    private suspend fun fetchPreviewThumbnail(path: String, fallbackError: UiError? = null) {
+        fileRepository.getThumbnail(path).onSuccess { thumbBytes ->
+            thumbnailCache[path] = thumbBytes
+            updatePreviewState(path) { it.copy(thumbnailBytes = thumbBytes, isLoading = false) }
+        }.onError { err ->
+            updatePreviewState(path) {
+                it.copy(isLoading = false, error = fallbackError ?: err.toFilesUiError())
+            }
+        }
+    }
+
+    private fun updatePreviewState(
+        path: String,
+        transform: (FilePreviewDialogState) -> FilePreviewDialogState,
+    ) {
+        _uiState.update { state ->
+            val current = state.filePreviewDialog ?: return@update state
+            if (current.item.path == path) {
+                state.copy(filePreviewDialog = transform(current))
+            } else {
+                state
+            }
+        }
+    }
+
+    fun dismissFilePreview() {
+        _uiState.update { it.copy(filePreviewDialog = null) }
+    }
+
+    fun openItemInlineInBrowser(item: FileItem) {
+        viewModelScope.launch {
+            fileRepository.getDirectDownloadUrl(item.path, inline = true).onSuccess { url ->
+                _events.emit(FilesEvent.OpenUrl(url))
+            }.onError { err ->
+                _uiState.update { it.copy(error = err.toFilesUiError()) }
+            }
+        }
+    }
+
+    fun openFileRequestDialog(folder: FileItem) {
+        if (!folder.isDirectory || !folder.isWritable) return
+        _uiState.update {
+            it.copy(
+                fileRequestDialog = FileRequestDialogState(
+                    destinationPath = folder.path,
+                    folderName = folder.name,
+                    title = folder.name,
+                )
+            )
+        }
+    }
+
+    fun updateFileRequestDialog(updated: FileRequestDialogState) {
+        _uiState.update { it.copy(fileRequestDialog = updated) }
+    }
+
+    fun dismissFileRequestDialog() {
+        _uiState.update { it.copy(fileRequestDialog = null) }
+    }
+
+    fun submitFileRequest() {
+        val useCase = createFileRequestUseCase ?: return
+        val dialog = _uiState.value.fileRequestDialog ?: return
+        if (dialog.isSubmitting) return
+
+        val maxFiles = dialog.maxFilesText.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
+        val maxFileSizeBytes = dialog.maxFileSizeMbText.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
+            ?.let { it * 1024L * 1024L }
+        val extensions = dialog.allowedExtensionsText
+            .split(',', ';', ' ')
+            .map { it.trim().trimStart('.').lowercase() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+
+        _uiState.update { it.copy(fileRequestDialog = dialog.copy(isSubmitting = true, error = null)) }
+        viewModelScope.launch {
+            useCase(
+                fr.passerelle.client.core.domain.model.CreateFileRequestParams(
+                    destinationPath = dialog.destinationPath,
+                    title = dialog.title,
+                    description = dialog.description.takeIf { it.isNotBlank() },
+                    customSlug = dialog.customSlug.takeIf { it.isNotBlank() },
+                    password = dialog.password.takeIf { it.isNotEmpty() },
+                    expiresInSeconds = dialog.expiryPreset.seconds,
+                    maxFiles = maxFiles,
+                    maxFileSizeBytes = maxFileSizeBytes,
+                    allowedExtensions = extensions,
+                )
+            ).onSuccess { created ->
+                _uiState.update {
+                    it.copy(
+                        fileRequestDialog = null,
+                        createdFileRequestUrl = created.publicUrl,
+                    )
+                }
+                _events.emit(FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.REQUEST_CREATED))
+            }.onError { err ->
+                _uiState.update {
+                    it.copy(
+                        fileRequestDialog = dialog.copy(
+                            isSubmitting = false,
+                            error = err.toFilesUiError(),
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissCreatedFileRequestUrl() {
+        _uiState.update { it.copy(createdFileRequestUrl = null) }
+    }
 }
+
+internal const val MAX_INLINE_IMAGE_PREVIEW_BYTES: Long = 20L * 1024L * 1024L

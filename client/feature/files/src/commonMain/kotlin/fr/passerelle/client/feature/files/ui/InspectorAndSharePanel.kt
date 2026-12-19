@@ -2,6 +2,7 @@ package fr.passerelle.client.feature.files.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -28,6 +29,8 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,9 +68,11 @@ import fr.passerelle.client.core.designsystem.resources.action_close
 import fr.passerelle.client.core.designsystem.resources.action_copy_link
 import fr.passerelle.client.core.designsystem.resources.action_delete
 import fr.passerelle.client.core.designsystem.resources.action_download
+import fr.passerelle.client.core.designsystem.resources.action_open_editor
 import fr.passerelle.client.core.designsystem.resources.action_qr_code
 import fr.passerelle.client.core.designsystem.resources.action_rename
 import fr.passerelle.client.core.designsystem.resources.action_share
+import fr.passerelle.client.core.designsystem.resources.action_view_file
 import fr.passerelle.client.core.designsystem.resources.copy_to_title
 import fr.passerelle.client.core.designsystem.resources.files_create_share_button
 import fr.passerelle.client.core.designsystem.resources.files_create_share_title
@@ -89,6 +94,9 @@ import fr.passerelle.client.core.designsystem.resources.files_quota_label
 import fr.passerelle.client.core.designsystem.resources.files_quota_unlimited
 import fr.passerelle.client.core.designsystem.resources.files_share_action_quick
 import fr.passerelle.client.core.designsystem.resources.files_share_created_title
+import fr.passerelle.client.core.designsystem.resources.action_preview
+import fr.passerelle.client.core.designsystem.resources.requests_create_action
+import fr.passerelle.client.core.designsystem.resources.share_allow_folder_browse
 import fr.passerelle.client.core.designsystem.resources.move_to_title
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.FileItem
@@ -117,6 +125,8 @@ internal fun InspectorAndSharePanel(
     onCustomQuotaChanged: (String) -> Unit,
     onSharePasswordChanged: (String) -> Unit,
     onCustomSlugChanged: (String) -> Unit,
+    onAllowFolderBrowseChanged: (Boolean) -> Unit = {},
+    onPreview: () -> Unit = {},
     onCreateShare: () -> Unit,
     onCopyLink: (String) -> Unit,
     onShareLink: (ShareLink) -> Unit,
@@ -126,10 +136,13 @@ internal fun InspectorAndSharePanel(
     canCopy: Boolean = false,
     canMove: Boolean = false,
     canDelete: Boolean = false,
+    canEditText: Boolean = false,
+    onOpenEditor: () -> Unit = {},
     onRename: () -> Unit = {},
     onCopy: () -> Unit = {},
     onMove: () -> Unit = {},
     onDelete: () -> Unit = {},
+    onCreateFileRequest: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -167,15 +180,26 @@ internal fun InspectorAndSharePanel(
         val largeBitmap = remember(thumbnailBytes) {
             thumbnailBytes?.let { runCatching { it.decodeToImageBitmap() }.getOrNull() }
         }
+        val isPreviewable = fr.passerelle.client.feature.files.presentation.isPreviewableFile(item)
         if (largeBitmap != null) {
+            val imageModifier = Modifier
+                .fillMaxWidth()
+                .height(160.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .let { base ->
+                    if (isPreviewable) {
+                        base
+                            .clickable(onClick = onPreview)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                    } else {
+                        base
+                    }
+                }
             Image(
                 bitmap = largeBitmap,
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(160.dp)
-                    .clip(MaterialTheme.shapes.medium),
+                modifier = imageModifier,
             )
         }
 
@@ -210,6 +234,59 @@ internal fun InspectorAndSharePanel(
                     Spacer(Modifier.width(Spacing.xs))
                     Text(stringResource(Res.string.action_download))
                 }
+            }
+        }
+
+        if (fr.passerelle.client.feature.files.presentation.isPreviewableFile(item)) {
+            OutlinedButton(
+                onClick = onPreview,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerHoverIcon(PointerIcon.Hand),
+            ) {
+                Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Spacing.xs))
+                Text(stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.action_preview))
+            }
+        }
+
+        if (item.isDirectory && item.isWritable && onCreateFileRequest != null) {
+            OutlinedButton(
+                onClick = onCreateFileRequest,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerHoverIcon(PointerIcon.Hand),
+            ) {
+                Icon(Icons.Default.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Spacing.xs))
+                Text(stringResource(Res.string.requests_create_action))
+            }
+        }
+
+        if (canEditText) {
+            OutlinedButton(
+                onClick = onOpenEditor,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerHoverIcon(PointerIcon.Hand),
+            ) {
+                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Spacing.xs))
+                Text(
+                    text = stringResource(
+                        if (item.isWritable) {
+                            Res.string.action_open_editor
+                        } else {
+                            Res.string.action_view_file
+                        }
+                    )
+                )
             }
         }
 
@@ -418,6 +495,23 @@ internal fun InspectorAndSharePanel(
             shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth(),
         )
+
+        if (item.isDirectory) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.share_allow_folder_browse),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.Switch(
+                    checked = form.allowFolderBrowse,
+                    onCheckedChange = onAllowFolderBrowseChanged,
+                )
+            }
+        }
 
         form.error?.let { uiError ->
             PasserelleErrorMessage(text = uiError.resolveMessage())

@@ -1,6 +1,7 @@
-use crate::domain::entities::RootFolder;
+use crate::domain::entities::{ApiTokenScope, RootFolder};
+use crate::domain::errors::DomainError;
 use crate::infrastructure::http::error::ApiError;
-use crate::infrastructure::http::state::{AdminOnly, AppState};
+use crate::infrastructure::http::state::{AdminOnly, AppState, AuthUser};
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
@@ -29,9 +30,13 @@ pub struct UpdateRootRequest {
 }
 
 pub async fn list_roots(
-    _auth: AdminOnly,
+    AuthUser(actor): AuthUser,
     State(state): State<AppState>,
 ) -> Result<Json<RootsResponse>, ApiError> {
+    if !actor.role.is_admin() {
+        return Err(ApiError(DomainError::Forbidden));
+    }
+    actor.require_scope(ApiTokenScope::FilesRead)?;
     let roots = state.roots.list_roots();
     Ok(Json(RootsResponse { roots }))
 }

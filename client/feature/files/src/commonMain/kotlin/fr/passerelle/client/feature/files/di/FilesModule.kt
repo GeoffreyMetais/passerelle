@@ -25,6 +25,12 @@ val filesModule = module {
             deleteFilesUseCase = get(),
             copyFilesUseCase = get(),
             moveFilesUseCase = get(),
+            createFolderUseCase = get(),
+            uploadFilesToFolderUseCase = get(),
+            readTextFileUseCase = get(),
+            saveTextFileUseCase = get(),
+            createCollectionShareUseCase = get(),
+            createFileRequestUseCase = get(),
         )
     }
 }

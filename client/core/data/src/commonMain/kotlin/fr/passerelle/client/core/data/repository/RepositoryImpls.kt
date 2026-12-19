@@ -12,6 +12,7 @@ import fr.passerelle.client.core.data.remote.dto.ShareDto
 import fr.passerelle.client.core.data.remote.dto.SharesResponseDto
 import fr.passerelle.client.core.data.remote.PasserelleJson
 import fr.passerelle.client.core.data.remote.safeApiCall
+import io.ktor.client.plugins.onUpload
 import io.ktor.client.request.forms.submitFormWithBinaryData
 import io.ktor.client.request.forms.formData
 import io.ktor.http.HttpHeaders
@@ -42,6 +43,7 @@ import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.patch
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
@@ -453,6 +455,16 @@ internal class FileRepositoryImpl(
         }
     }
 
+    override suspend fun getFileBytes(path: String): Resource<ByteArray> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.get("$baseUrl/api/v1/files/download") {
+                parameter("path", path)
+                parameter("inline", "true")
+            }.bodyAsBytes()
+        }
+    }
+
     override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> {
         val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
         return safeApiCall {
@@ -583,6 +595,126 @@ internal class FileRepositoryImpl(
         }
         return result
     }
+
+    override suspend fun createDirectory(
+        parentPath: String,
+        name: String,
+    ): Resource<FileItem> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        val result = safeApiCall {
+            httpClient.post("$baseUrl/api/v1/files/mkdir") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    fr.passerelle.client.core.data.remote.dto.CreateDirectoryRequestDto(
+                        parentPath = parentPath,
+                        name = name,
+                    )
+                )
+            }.body<fr.passerelle.client.core.data.remote.dto.SingleEntryResponseDto>().entry.toDomain()
+        }
+        if (result is Resource.Success) {
+            invalidateDirectoryCaches()
+        }
+        return result
+    }
+
+    override suspend fun uploadFiles(
+        destinationDir: String,
+        files: List<fr.passerelle.client.core.domain.model.UploadFilePayload>,
+        overwrite: Boolean,
+        onProgress: (fr.passerelle.client.core.domain.model.UploadProgress) -> Unit,
+    ): Resource<List<FileItem>> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        val totalBytes = files.sumOf { it.bytes.size.toLong() }
+        val firstName = files.firstOrNull()?.name.orEmpty()
+        onProgress(
+            fr.passerelle.client.core.domain.model.UploadProgress(
+                completedFiles = 0,
+                totalFiles = files.size,
+                currentFileName = firstName,
+                bytesSent = 0L,
+                totalBytes = totalBytes,
+            )
+        )
+        val result = safeApiCall {
+            httpClient.submitFormWithBinaryData(
+                url = "$baseUrl/api/v1/files/upload",
+                formData = formData {
+                    append("destinationDir", destinationDir)
+                    append("overwrite", overwrite.toString())
+                    files.forEach { file ->
+                        val safeName = file.name.replace("\"", "_")
+                        append("file", file.bytes, io.ktor.http.Headers.build {
+                            append(HttpHeaders.ContentType, file.mimeType ?: "application/octet-stream")
+                            append(HttpHeaders.ContentDisposition, "filename=\"$safeName\"")
+                        })
+                    }
+                },
+            ) {
+                onUpload { bytesSentTotal, contentLength ->
+                    val effectiveTotal = contentLength ?: totalBytes
+                    val done = if (effectiveTotal > 0L && bytesSentTotal >= effectiveTotal) files.size else 0
+                    onProgress(
+                        fr.passerelle.client.core.domain.model.UploadProgress(
+                            completedFiles = done,
+                            totalFiles = files.size,
+                            currentFileName = firstName,
+                            bytesSent = bytesSentTotal,
+                            totalBytes = effectiveTotal,
+                        )
+                    )
+                }
+            }.body<fr.passerelle.client.core.data.remote.dto.UploadFilesResponseDto>().entries.map { it.toDomain() }
+        }
+        if (result is Resource.Success) {
+            onProgress(
+                fr.passerelle.client.core.domain.model.UploadProgress(
+                    completedFiles = files.size,
+                    totalFiles = files.size,
+                    currentFileName = files.lastOrNull()?.name.orEmpty(),
+                    bytesSent = totalBytes,
+                    totalBytes = totalBytes,
+                )
+            )
+            invalidateDirectoryCaches()
+        }
+        return result
+    }
+
+    override suspend fun readTextFile(
+        path: String,
+    ): Resource<fr.passerelle.client.core.domain.model.FileTextContent> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.get("$baseUrl/api/v1/files/content") {
+                parameter("path", path)
+            }.body<fr.passerelle.client.core.data.remote.dto.FileTextContentDto>().toDomain()
+        }
+    }
+
+    override suspend fun writeTextFile(
+        path: String,
+        content: String,
+        expectedModifiedAt: kotlin.time.Instant?,
+    ): Resource<FileItem> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        val result = safeApiCall {
+            httpClient.put("$baseUrl/api/v1/files/content") {
+                contentType(ContentType.Application.Json)
+                setBody(
+                    fr.passerelle.client.core.data.remote.dto.WriteTextFileRequestDto(
+                        path = path,
+                        content = content,
+                        expectedModifiedAt = expectedModifiedAt?.toString(),
+                    )
+                )
+            }.body<fr.passerelle.client.core.data.remote.dto.SingleEntryResponseDto>().entry.toDomain()
+        }
+        if (result is Resource.Success) {
+            invalidateDirectoryCaches()
+        }
+        return result
+    }
 }
 
 internal class ShareRepositoryImpl(
@@ -598,6 +730,22 @@ internal class ShareRepositoryImpl(
         val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
         return safeApiCall {
             httpClient.post("$baseUrl/api/v1/shares") {
+                contentType(ContentType.Application.Json)
+                setBody(params.toDto())
+            }.body<ShareDto>().toDomain()
+        }.onSuccess { created ->
+            _shares.update { current ->
+                listOf(created) + current.filterNot { it.id == created.id }
+            }
+        }
+    }
+
+    override suspend fun createCollectionShare(
+        params: fr.passerelle.client.core.domain.model.CreateCollectionShareParams,
+    ): Resource<ShareLink> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.post("$baseUrl/api/v1/shares/collection") {
                 contentType(ContentType.Application.Json)
                 setBody(params.toDto())
             }.body<ShareDto>().toDomain()

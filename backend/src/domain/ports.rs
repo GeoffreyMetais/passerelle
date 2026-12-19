@@ -34,6 +34,16 @@ pub struct ThumbnailPayload {
     pub etag: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileTextContent {
+    pub path: RelativeFilePath,
+    pub name: String,
+    pub content: String,
+    pub size_bytes: u64,
+    pub modified_at: DateTime<Utc>,
+    pub is_writable: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct SharePatch {
     pub is_revoked: Option<bool>,
@@ -43,6 +53,7 @@ pub struct SharePatch {
     pub clear_max_downloads: bool,
     pub new_password_hash: Option<String>,
     pub clear_password: bool,
+    pub allow_folder_browse: Option<bool>,
 }
 
 #[derive(Debug, Clone)]
@@ -308,6 +319,26 @@ pub trait SessionRepository: Send + Sync {
 }
 
 #[async_trait]
+pub trait ApiTokenRepository: Send + Sync {
+    async fn create(&self, token: &crate::domain::entities::ApiToken) -> Result<(), DomainError>;
+    async fn find_by_hash(
+        &self,
+        token_hash: &str,
+    ) -> Result<Option<crate::domain::entities::ApiToken>, DomainError>;
+    async fn find_by_id(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<crate::domain::entities::ApiToken>, DomainError>;
+    async fn list_by_user(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<crate::domain::entities::ApiToken>, DomainError>;
+    async fn touch_last_used(&self, id: Uuid, now: DateTime<Utc>) -> Result<(), DomainError>;
+    async fn delete_by_id(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn delete_by_user(&self, user_id: Uuid) -> Result<(), DomainError>;
+}
+
+#[async_trait]
 pub trait FileSystemPort: Send + Sync {
     async fn list_directory(
         &self,
@@ -323,6 +354,11 @@ pub trait FileSystemPort: Send + Sync {
         refresh: bool,
     ) -> Result<Vec<FileEntry>, DomainError>;
     async fn get_metadata(&self, path: &RelativeFilePath) -> Result<FileMetadata, DomainError>;
+    async fn read_text_file(
+        &self,
+        path: &RelativeFilePath,
+        max_bytes: u64,
+    ) -> Result<FileTextContent, DomainError>;
 }
 
 #[async_trait]
@@ -349,6 +385,92 @@ pub trait FileMutationPort: Send + Sync {
         destination_dir: &RelativeFilePath,
         overwrite: bool,
     ) -> Result<Vec<(RelativeFilePath, FileEntry)>, DomainError>;
+
+    async fn create_directory(
+        &self,
+        parent_dir: &RelativeFilePath,
+        name: &EntryName,
+    ) -> Result<FileEntry, DomainError>;
+
+    async fn write_uploaded_file(
+        &self,
+        destination_dir: &RelativeFilePath,
+        name: &EntryName,
+        stream: &mut (dyn tokio::io::AsyncRead + Unpin + Send),
+        max_size_bytes: u64,
+        overwrite: bool,
+    ) -> Result<FileEntry, DomainError>;
+
+    async fn write_text_file(
+        &self,
+        path: &RelativeFilePath,
+        content: &str,
+        expected_modified_at: Option<DateTime<Utc>>,
+    ) -> Result<FileEntry, DomainError>;
+
+    /// Streams an untrusted deposit file to a writable `:rw` directory without EVER overwriting
+    /// existing files (auto-renames collisions to `stem (1).ext`, `stem (2).ext`, ...).
+    /// Returns `(stored_filename, bytes_written)`.
+    async fn write_unique_uploaded_file(
+        &self,
+        destination_dir: &RelativeFilePath,
+        preferred_name: &str,
+        stream: &mut (dyn tokio::io::AsyncRead + Unpin + Send),
+        max_size_bytes: u64,
+    ) -> Result<(String, u64), DomainError>;
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct FileRequestPatch {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub clear_description: bool,
+    pub is_revoked: Option<bool>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub clear_expiration: bool,
+    pub max_files: Option<u64>,
+    pub clear_max_files: bool,
+    pub max_file_size_bytes: Option<u64>,
+    pub clear_max_file_size_bytes: bool,
+    pub max_total_bytes: Option<u64>,
+    pub clear_max_total_bytes: bool,
+    pub allowed_extensions: Option<Vec<String>>,
+    pub clear_allowed_extensions: bool,
+    pub new_password_hash: Option<String>,
+    pub clear_password: bool,
+}
+
+#[async_trait]
+pub trait FileRequestRepository: Send + Sync {
+    async fn create(&self, req: &crate::domain::entities::FileRequest) -> Result<(), DomainError>;
+    async fn find_by_id(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<crate::domain::entities::FileRequest>, DomainError>;
+    async fn find_by_slug(
+        &self,
+        slug: &Slug,
+    ) -> Result<Option<crate::domain::entities::FileRequest>, DomainError>;
+    async fn list(
+        &self,
+        owner_filter: Option<Uuid>,
+    ) -> Result<Vec<crate::domain::entities::FileRequest>, DomainError>;
+    async fn update(
+        &self,
+        id: Uuid,
+        patch: FileRequestPatch,
+    ) -> Result<crate::domain::entities::FileRequest, DomainError>;
+    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    /// Atomically increments `uploaded_files_count` by 1 and `uploaded_total_bytes` by `size_bytes`
+    /// only when the request is active and within `max_files` and `max_total_bytes`.
+    async fn record_upload_atomic(
+        &self,
+        id: Uuid,
+        size_bytes: u64,
+        now: DateTime<Utc>,
+    ) -> Result<bool, DomainError>;
+    /// Rolls back a reserved upload quota increment if writing to disk fails afterwards.
+    async fn rollback_upload_atomic(&self, id: Uuid, size_bytes: u64) -> Result<(), DomainError>;
 }
 
 pub trait PasswordHasher: Send + Sync {
@@ -380,6 +502,7 @@ pub trait TokenService: Send + Sync {
     ) -> Result<TwoFactorTokenClaims, DomainError>;
     fn generate_refresh_token(&self) -> String;
     fn generate_invite_token(&self) -> String;
+    fn generate_api_token(&self) -> String;
     fn hash_refresh_token(&self, token: &str) -> String;
     fn sign_unlock_cookie(&self, slug: &str, ttl_seconds: i64) -> Result<String, DomainError>;
     fn verify_unlock_cookie(&self, cookie_value: &str, expected_slug: &str) -> bool;

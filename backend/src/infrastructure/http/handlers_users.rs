@@ -1,3 +1,4 @@
+use crate::application::audit_use_cases::AuditRecordInput;
 use crate::application::auth_use_cases::LoginOutcome;
 use crate::application::user_use_cases::{
     AcceptInviteCommand, CreateInviteCommand, CreateUserCommand, CreatedInviteDto, InviteDto,
@@ -10,6 +11,7 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::{Extensions, HeaderMap, StatusCode};
 use serde::Serialize;
+use serde_json::json;
 use uuid::Uuid;
 
 #[derive(Debug, Serialize)]
@@ -34,10 +36,23 @@ pub async fn list_users(
 
 pub async fn create_user(
     State(state): State<AppState>,
-    _admin: AdminOnly,
+    AdminOnly(actor): AdminOnly,
+    headers: HeaderMap,
+    extensions: Extensions,
     Json(payload): Json<CreateUserCommand>,
 ) -> Result<(StatusCode, Json<UserDto>), ApiError> {
+    let ip = extract_client_ip(&headers, &extensions);
     let user = state.users.create_user(payload).await?;
+    state.audit.record_async(AuditRecordInput {
+        event_type: "user.created".to_string(),
+        actor_user_id: Some(actor.user_id),
+        actor_username: Some(actor.username),
+        target_type: Some("user".to_string()),
+        target_id: Some(user.id.to_string()),
+        summary: format!("Created user '{}' ({})", user.username, user.role.as_str()),
+        client_ip: ip,
+        metadata: Some(json!({ "username": user.username, "role": user.role.as_str() })),
+    });
     Ok((StatusCode::CREATED, Json(user)))
 }
 
@@ -73,9 +88,22 @@ pub async fn reset_user_two_factor(
 pub async fn delete_user(
     State(state): State<AppState>,
     AdminOnly(actor): AdminOnly,
+    headers: HeaderMap,
+    extensions: Extensions,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    let ip = extract_client_ip(&headers, &extensions);
     state.users.delete_user(actor.user_id, id).await?;
+    state.audit.record_async(AuditRecordInput {
+        event_type: "user.deleted".to_string(),
+        actor_user_id: Some(actor.user_id),
+        actor_username: Some(actor.username),
+        target_type: Some("user".to_string()),
+        target_id: Some(id.to_string()),
+        summary: format!("Deleted user {id}"),
+        client_ip: ip,
+        metadata: None,
+    });
     Ok(StatusCode::NO_CONTENT)
 }
 

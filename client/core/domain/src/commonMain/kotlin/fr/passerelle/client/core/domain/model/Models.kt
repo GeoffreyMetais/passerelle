@@ -160,6 +160,53 @@ data class FileMoveResult(
     val updatedShareCount: Long,
 )
 
+data class FileTextContent(
+    val path: String,
+    val name: String,
+    val content: String,
+    val sizeBytes: Long,
+    val modifiedAt: Instant,
+    val isWritable: Boolean,
+)
+
+data class UploadFilePayload(
+    val name: String,
+    val mimeType: String?,
+    val bytes: ByteArray,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is UploadFilePayload) return false
+        return name == other.name &&
+            mimeType == other.mimeType &&
+            bytes.contentEquals(other.bytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = name.hashCode()
+        result = 31 * result + (mimeType?.hashCode() ?: 0)
+        result = 31 * result + bytes.contentHashCode()
+        return result
+    }
+}
+
+data class UploadProgress(
+    val completedFiles: Int,
+    val totalFiles: Int,
+    val currentFileName: String,
+    val bytesSent: Long = 0L,
+    val totalBytes: Long = 0L,
+) {
+    val fraction: Float
+        get() = if (totalBytes > 0L) {
+            (bytesSent.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+        } else if (totalFiles > 0) {
+            (completedFiles.toFloat() / totalFiles.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+}
+
 data class SearchResult(
     val query: String,
     val entries: List<FileItem>,
@@ -171,6 +218,7 @@ enum class ShareKind(val apiValue: String) {
     FILE("file"),
     UPLOADED_FILE("uploadedFile"),
     TEXT("text"),
+    COLLECTION("collection"),
 }
 
 enum class EncryptionMode(val apiValue: String) {
@@ -187,6 +235,8 @@ data class ShareLink(
     val relativePath: String,
     val isDirectory: Boolean,
     val kind: ShareKind = ShareKind.FILE,
+    val allowFolderBrowse: Boolean = true,
+    val collectionItemCount: Int = 0,
     val fileSizeBytes: Long? = null,
     val mimeType: String? = null,
     val isMarkdown: Boolean = false,
@@ -214,6 +264,16 @@ data class CreateShareParams(
     val password: String? = null,
     val expiresInSeconds: Long? = null,
     val maxDownloads: Int? = null,
+    val allowFolderBrowse: Boolean = true,
+)
+
+data class CreateCollectionShareParams(
+    val paths: List<String>,
+    val title: String? = null,
+    val customSlug: String? = null,
+    val password: String? = null,
+    val expiresInSeconds: Long? = null,
+    val maxDownloads: Int? = null,
 )
 
 data class UpdateShareParams(
@@ -225,6 +285,7 @@ data class UpdateShareParams(
     val clearMaxDownloads: Boolean = false,
     val newPassword: String? = null,
     val clearPassword: Boolean = false,
+    val allowFolderBrowse: Boolean? = null,
 )
 
 data class RootFolder(

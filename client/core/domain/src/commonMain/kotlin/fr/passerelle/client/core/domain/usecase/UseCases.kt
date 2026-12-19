@@ -211,7 +211,38 @@ class CreateShareUseCase(
     }
 
     companion object {
-        val RESERVED_SLUGS = setOf("api", "d", "health", "assets", "robots.txt", "favicon.ico")
+        val RESERVED_SLUGS = setOf("api", "d", "r", "health", "assets", "robots.txt", "favicon.ico")
+    }
+}
+
+class CreateCollectionShareUseCase(
+    private val shareRepository: ShareRepository,
+) {
+    suspend operator fun invoke(
+        params: fr.passerelle.client.core.domain.model.CreateCollectionShareParams,
+    ): Resource<ShareLink> {
+        val normalizedPaths = params.paths
+            .map { it.trim().trim('/') }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (normalizedPaths.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("paths", "Select at least one item"))
+        }
+        val normalizedSlug = validateShareFields(
+            customSlug = params.customSlug,
+            expiresInSeconds = params.expiresInSeconds,
+            maxDownloads = params.maxDownloads?.toLong(),
+        ) {
+            return Resource.Error(it)
+        }
+        return shareRepository.createCollectionShare(
+            params.copy(
+                paths = normalizedPaths,
+                title = params.title?.trim()?.takeIf { it.isNotEmpty() },
+                customSlug = normalizedSlug,
+                password = params.password?.takeIf { it.isNotEmpty() },
+            )
+        )
     }
 }
 
@@ -493,4 +524,85 @@ class MoveFilesUseCase(
         )
     }
 }
+
+class CreateFolderUseCase(
+    private val fileRepository: FileRepository,
+) {
+    suspend operator fun invoke(
+        parentPath: String,
+        name: String,
+    ): Resource<FileItem> {
+        val normalizedName = name.trim()
+        if (
+            normalizedName.isEmpty() ||
+            normalizedName == "." ||
+            normalizedName == ".." ||
+            normalizedName.contains('/') ||
+            normalizedName.contains('\\') ||
+            normalizedName.contains('\u0000')
+        ) {
+            return Resource.Error(AppError.ValidationError("name", "Invalid folder name"))
+        }
+        return fileRepository.createDirectory(
+            parentPath = parentPath.trim().trim('/'),
+            name = normalizedName,
+        )
+    }
+}
+
+class UploadFilesToFolderUseCase(
+    private val fileRepository: FileRepository,
+) {
+    suspend operator fun invoke(
+        destinationDir: String,
+        files: List<fr.passerelle.client.core.domain.model.UploadFilePayload>,
+        overwrite: Boolean = false,
+        onProgress: (fr.passerelle.client.core.domain.model.UploadProgress) -> Unit = {},
+    ): Resource<List<FileItem>> {
+        if (files.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("files", "At least one file is required"))
+        }
+        return fileRepository.uploadFiles(
+            destinationDir = destinationDir.trim().trim('/'),
+            files = files,
+            overwrite = overwrite,
+            onProgress = onProgress,
+        )
+    }
+}
+
+class ReadTextFileUseCase(
+    private val fileRepository: FileRepository,
+) {
+    suspend operator fun invoke(
+        path: String,
+    ): Resource<fr.passerelle.client.core.domain.model.FileTextContent> {
+        val normalizedPath = path.trim().trim('/')
+        if (normalizedPath.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("path", "Path is required"))
+        }
+        return fileRepository.readTextFile(normalizedPath)
+    }
+}
+
+class SaveTextFileUseCase(
+    private val fileRepository: FileRepository,
+) {
+    suspend operator fun invoke(
+        path: String,
+        content: String,
+        expectedModifiedAt: kotlin.time.Instant? = null,
+    ): Resource<FileItem> {
+        val normalizedPath = path.trim().trim('/')
+        if (normalizedPath.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("path", "Path is required"))
+        }
+        return fileRepository.writeTextFile(
+            path = normalizedPath,
+            content = content,
+            expectedModifiedAt = expectedModifiedAt,
+        )
+    }
+}
+
 

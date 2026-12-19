@@ -234,6 +234,9 @@ interface FileRepository {
 
     suspend fun getThumbnail(path: String): Resource<ByteArray>
 
+    suspend fun getFileBytes(path: String): Resource<ByteArray> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
+
     suspend fun getDirectDownloadUrl(path: String, inline: Boolean = false): Resource<String>
 
     suspend fun renameFile(
@@ -259,12 +262,39 @@ interface FileRepository {
         destinationDir: String,
         overwrite: Boolean = false,
     ): Resource<FileMoveResult> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun createDirectory(
+        parentPath: String,
+        name: String,
+    ): Resource<FileItem> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun uploadFiles(
+        destinationDir: String,
+        files: List<fr.passerelle.client.core.domain.model.UploadFilePayload>,
+        overwrite: Boolean = false,
+        onProgress: (fr.passerelle.client.core.domain.model.UploadProgress) -> Unit = {},
+    ): Resource<List<FileItem>> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun readTextFile(
+        path: String,
+    ): Resource<fr.passerelle.client.core.domain.model.FileTextContent> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun writeTextFile(
+        path: String,
+        content: String,
+        expectedModifiedAt: kotlin.time.Instant? = null,
+    ): Resource<FileItem> = Resource.Error(AppError.UnexpectedError("Not implemented"))
 }
 
 interface ShareRepository {
     fun observeShares(): Flow<List<ShareLink>>
 
     suspend fun createShare(params: CreateShareParams): Resource<ShareLink>
+
+    suspend fun createCollectionShare(
+        params: fr.passerelle.client.core.domain.model.CreateCollectionShareParams,
+    ): Resource<ShareLink> = Resource.Error(AppError.UnexpectedError("Not implemented"))
 
     suspend fun createTextShare(
         content: String,
@@ -320,5 +350,23 @@ interface RootFolderRepository {
         Resource.Error(AppError.UnexpectedError("Not implemented"))
 
     suspend fun deleteRoot(id: String): Resource<Unit>
+}
+
+interface FileRequestRepository {
+    fun observeFileRequests(): StateFlow<List<fr.passerelle.client.core.domain.model.FileRequest>>
+
+    suspend fun getFileRequests(): Resource<List<fr.passerelle.client.core.domain.model.FileRequest>>
+
+    suspend fun createFileRequest(
+        params: fr.passerelle.client.core.domain.model.CreateFileRequestParams,
+    ): Resource<fr.passerelle.client.core.domain.model.FileRequest>
+
+    suspend fun updateFileRequest(
+        params: fr.passerelle.client.core.domain.model.UpdateFileRequestParams,
+    ): Resource<fr.passerelle.client.core.domain.model.FileRequest>
+
+    suspend fun deleteFileRequest(id: String): Resource<Unit>
+
+    suspend fun getFileRequestQrSvg(id: String): Resource<String>
 }
 

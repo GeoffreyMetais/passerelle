@@ -20,11 +20,14 @@ import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SelectAll
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
@@ -56,9 +59,12 @@ import fr.passerelle.client.core.designsystem.resources.action_cancel_selection
 import fr.passerelle.client.core.designsystem.resources.action_copy
 import fr.passerelle.client.core.designsystem.resources.action_delete
 import fr.passerelle.client.core.designsystem.resources.action_move
+import fr.passerelle.client.core.designsystem.resources.action_new_folder
 import fr.passerelle.client.core.designsystem.resources.action_refresh
+import fr.passerelle.client.core.designsystem.resources.action_upload_files
 import fr.passerelle.client.core.designsystem.resources.action_select
 import fr.passerelle.client.core.designsystem.resources.action_select_all
+import fr.passerelle.client.core.designsystem.resources.action_share_selection
 import fr.passerelle.client.core.designsystem.resources.files_clear_search
 import fr.passerelle.client.core.designsystem.resources.files_item_count
 import fr.passerelle.client.core.designsystem.resources.files_item_count_single
@@ -112,12 +118,15 @@ internal fun FilesHeaderToolbar(
     onToggleViewMode: () -> Unit,
     onToggleShowHidden: () -> Unit,
     onRefresh: () -> Unit,
+    onCreateFolder: () -> Unit = {},
+    onUploadFiles: () -> Unit = {},
     onEnterSelectionMode: () -> Unit = {},
     onSelectAll: () -> Unit = {},
     onClearSelection: () -> Unit = {},
     onCopySelected: () -> Unit = {},
     onMoveSelected: () -> Unit = {},
     onDeleteSelected: () -> Unit = {},
+    onShareSelected: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -131,6 +140,7 @@ internal fun FilesHeaderToolbar(
                 canMove = uiState.canMoveSelected,
                 canDelete = uiState.canDeleteSelected,
                 onSelectAll = onSelectAll,
+                onShare = onShareSelected,
                 onCopy = onCopySelected,
                 onMove = onMoveSelected,
                 onDelete = onDeleteSelected,
@@ -165,6 +175,19 @@ internal fun FilesHeaderToolbar(
                                 .weight(1f)
                                 .focusRequester(searchFocusRequester),
                         )
+
+                        if (uiState.isCurrentDirectoryWritable && !uiState.isSearchActive) {
+                            PasserelleToolbarButton(
+                                tooltipText = stringResource(Res.string.action_new_folder),
+                                icon = Icons.Default.CreateNewFolder,
+                                onClick = onCreateFolder,
+                            )
+                            PasserelleToolbarButton(
+                                tooltipText = stringResource(Res.string.action_upload_files),
+                                icon = Icons.Default.Upload,
+                                onClick = onUploadFiles,
+                            )
+                        }
 
                         PasserelleToolbarButton(
                             tooltipText = stringResource(Res.string.action_select),
@@ -324,6 +347,7 @@ private fun ContextualSelectionBar(
     canMove: Boolean,
     canDelete: Boolean,
     onSelectAll: () -> Unit,
+    onShare: () -> Unit,
     onCopy: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
@@ -383,6 +407,21 @@ private fun ContextualSelectionBar(
                     )
                     Spacer(Modifier.width(Spacing.xs))
                     Text(stringResource(Res.string.action_select_all))
+                }
+                TextButton(
+                    onClick = onShare,
+                    enabled = selectedCount > 0,
+                    modifier = Modifier.pointerHoverIcon(
+                        if (selectedCount > 0) PointerIcon.Hand else PointerIcon.Default
+                    ),
+                ) {
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Default.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(Spacing.xs))
+                    Text(stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.action_share_selection))
                 }
                 TextButton(
                     onClick = onCopy,

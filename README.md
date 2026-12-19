@@ -1,6 +1,6 @@
 # Passerelle
 
-**Passerelle** is a self-hosted secure file and folder sharing solution, built around a **non-destructive** architecture (supporting optional `:ro` read-only mounts), a high-performance **Rust** backend, and a **Kotlin Multiplatform** client (native Android app + **Progressive Web App** `wasmJs` Material Design 3 Adaptive).
+**Passerelle** is a self-hosted secure file and folder sharing solution, built around per-root access control (`:ro` read-only mounts/suffixes or `:rw` writable directories), a high-performance **Rust** backend, a **Kotlin Multiplatform** client (native Android app + **Progressive Web App** `wasmJs` Material Design 3 Adaptive), and an official **Rust CLI** (`passerelle`).
 
 ---
 
@@ -24,35 +24,53 @@ Passerelle strictly separates the admin interface (PWA) from the API server and 
              │                         │   │                         │
              │ • Kotlin/Wasm bundle    │   │ • Admin API /api/v1/*   │
              │ • dynamic ./config.json │   │ • Public pages /{slug}  │
-             │ • Service Worker & icons│   │ • Range & ZIP64 stream  │
-             └─────────────────────────┘   └────────────┬────────────┘
+             │ • Service Worker & icons│   │ • Dropboxes /r/{slug}   │
+             └─────────────────────────┘   │ • Range & ZIP64 stream  │
+                                           └────────────┬────────────┘
                                                         │          │
                                           host storage  │          │ SQLite WAL
-                                          (:ro optional)│          │ + WebP thumbnails
+                                          (:ro / :rw)   │          │ + WebP thumbnails
                                                         ▼          ▼
                                                      /data    /var/lib/passerelle
 ```
 
 - **`/passerelle` (`passerelle-web`, configurable via `WEB_BASE_PATH`)**: hosts the installable Kotlin/Wasm PWA with relative paths (`./manifest.webmanifest`, `./sw.js`, `./config.json`). At container startup, `40-generate-config.sh` generates `config.json` (from `API_BASE_URL`) and the Nginx configuration adapted to `WEB_BASE_PATH`.
-- **`/passerelle-api` (`passerelle-api`, configurable via `API_BASE_PATH`)**: exposes the secured REST API (`POST /api/v1/auth/login`, `/api/v1/files/*`, `/api/v1/shares/*`), the lightweight public pages `GET /{slug}` and the direct downloads `GET /d/{slug}` under the configured prefix. The local Docker health probe `GET /health` always remains available at the root.
+- **`/passerelle-api` (`passerelle-api`, configurable via `API_BASE_PATH`)**: exposes the secured REST API (`POST /api/v1/auth/login`, `/api/v1/files/*`, `/api/v1/shares/*`, `/api/v1/requests/*`, `/api/v1/admin/*`), the lightweight public pages `GET /{slug}`, public file requests (dropboxes) `GET /r/{slug}` & `POST /r/{slug}/upload`, and downloads `GET /d/{slug}` (plus `/d/{slug}/item` & `/d/{slug}/thumb`) under the configured prefix. The local Docker health probe `GET /health` always remains available at the root.
 - **Root mode (`/`)**: simply leave `WEB_BASE_PATH=""` and `API_BASE_PATH=""` to serve both services at the root (e.g. `https://app.domaine.fr` and `https://s.domaine.fr`).
 
 ---
 
 ## Key Features
 
-- **Non-Destructive Access (optional `:ro` mount)**: Passerelle never creates, renames, or deletes files in your shared directories (you can optionally append `:ro` to the Docker volume mount for extra isolation), and every path is canonically validated (`PathGuard` with `canonicalize` + `starts_with`) to prevent any *path traversal*.
+- **Per-Root Access Control (`:ro` read-only / `:rw` File Explorer)**:
+  - Each root can be locked read-only (via the `:ro` suffix in `DATA_DIRS`, a Docker `:ro` volume mount, or OS permissions), and every path is canonically validated (`PathGuard` with `canonicalize` + `starts_with`) to prevent any *path traversal*.
+  - Writable (`:rw`) roots unlock multi-file upload, folder creation, rename, copy/move, delete with active-share impact preview, automatic share-path sync on rename/move and revocation on delete, plus an inline UTF-8 text/code/Markdown editor with optimistic concurrency (`expectedModifiedAt`).
 - **On-the-fly ZIP64 streaming with no temporary storage**: folder shares are streamed directly over HTTP (`async_zip` in `Stored` mode) at constant memory usage, while skipping hidden NAS files and respecting the configurable `MAX_ZIP_SIZE_BYTES` limit.
 - **Download resume (`Range` / `206 Partial Content`)**: individual files support byte-range requests without double-counting quota on resumes (`bytes=N-` with `N > 0`).
 - **Full access control on links**:
-  - Custom or short random slug (8 characters) with reserved-route protection (`api`, `d`, `health`, `assets`, `robots.txt`, `favicon.ico`).
+  - Custom or short random slug (8 characters) with reserved-route protection (`api`, `d`, `r`, `health`, `assets`, `robots.txt`, `favicon.ico`).
   - UTC expiration date and maximum download quota decremented atomically in SQLite.
   - Optional **Argon2id**-hashed password, unlockable via HTML form (`POST /{slug}/unlock` with `HttpOnly; SameSite=Lax` cookie scoped to the subdirectory) or `Authorization: Basic` (`curl`/`wget` compatible; passwords are never accepted via the URL query string to avoid leaking into logs and browser history).
   - Instant revocation and vector **SVG QR Code** generation (`GET /api/v1/shares/{id}/qr`).
-- **Ultra-light public pages**: Material 3 HTML/CSS rendered server-side via Askama (`< 20 KB`), automatic light/dark theme, and OpenGraph tags (`og:title`, `og:description`, `og:type`).
+- **Public File Requests / Dropboxes (`/r/{slug}`)**:
+  - Reverse share links that let external contributors **without a Passerelle account** upload files directly into a chosen writable (`:rw`) directory via a lightweight drag-and-drop web page (or QR code).
+  - Configurable title, description, custom slug, optional **Argon2id** password, UTC expiration, max file count, max file size, max total volume, and allowed file extension whitelist.
+  - Strict isolation: visitors can never list existing files in the destination folder and cannot overwrite existing files (uploaded filenames are sanitized and auto-deduplicated). Requests can be updated or revoked at any time from the **Shares** screen.
+- **Browsable Folders, Inline Previews, Collections & Encrypted Pastes**:
+  - Ultra-light Material 3 HTML/CSS public pages rendered server-side via Askama (`< 20 KB`), automatic light/dark theme, and OpenGraph tags (`og:title`, `og:description`, `og:type`).
+  - Optional `allowFolderBrowse` to navigate shared subfolders with WebP thumbnails (`/d/{slug}/thumb`), inline preview (images, video, audio, PDF, text/Markdown), per-file download (`/d/{slug}/item`), or full ZIP64 archive download (`/d/{slug}`).
+  - **Collection shares** (`POST /api/v1/shares/collection`) bundling multiple arbitrary files and folders under a single public link.
+  - **Text & encrypted pastes** supporting Markdown, burn-after-reading (`maxDownloads = 1`), and optional client-side **AES-256-GCM** end-to-end encryption (`#key=` URL fragment is never sent to the server).
+- **Audit Log, Webhooks & Storage Maintenance**:
+  - **Audit log** (`GET /api/v1/admin/audit`) with configurable IP privacy (`AUDIT_IP_MODE`: `anonymized`, `full`, or `off`) and automatic retention pruning (`AUDIT_RETENTION_DAYS`).
+  - **Real-time webhooks** (`/api/v1/admin/webhooks`) with presets for **Discord**, **ntfy**, **Gotify**, and **Generic JSON**, HMAC-SHA256 signing, SSRF protection (`WEBHOOK_ALLOW_PRIVATE_NETWORKS`), and test delivery.
+  - **Storage dashboard & cleanup** (`/api/v1/admin/storage`, `EXPIRED_UPLOAD_GRACE_DAYS`) to inspect and reclaim disk space from WebP thumbnails, expired uploaded shares, and SQLite.
+- **Personal Access Tokens & Official Rust CLI (`passerelle`)**:
+  - Scoped `pat_...` tokens (`files:read`, `files:write`, `shares:read`, `shares:write`, `requests:write`) hashed with SHA-256 and managed in **Settings → API Tokens**.
+  - Cross-platform CLI (`cli/`) supporting `login`, `ls`, `upload`, `share`, `paste`, `request create`, and terminal Unicode `--qr` rendering.
 - **Kotlin Multiplatform Material 3 Adaptive client**:
   - **Web PWA (`wasmJs`)** installable (`manifest.webmanifest`, `192x192`, `512x512` & `maskable` icons, Service Worker with App Shell cache scoped to the subdirectory and excluding `config.json`, `/api/*` and `/d/*`).
-  - **Native Android** with Dynamic Color (Android 12+), Edge-to-Edge, and the system Share Sheet (`Intent.ACTION_SEND`).
+  - **Native Android** with Dynamic Color (Android 12+), Edge-to-Edge, and the system Share Sheet (`Intent.ACTION_SEND` & `Intent.ACTION_SEND_MULTIPLE`).
   - Adaptive layout (`NavigationSuiteScaffold`, master-detail pane on large screens).
 
 ---
@@ -72,8 +90,8 @@ API_PORT=8080
 WEB_PORT=3000
 # Host directory mounted into /data inside the container (append :ro in docker-compose.yml for read-only)
 HOST_DATA_DIR=/absolute/path/to/your/files
-# Single variable listing the exposed folder(s) inside the container (comma-separated, optional Alias=/path syntax)
-# Example for multiple subfolders: DATA_DIRS=Photos=/data/photos,Videos=/data/videos
+# Single variable listing the exposed folder(s) inside the container (comma-separated, optional Alias=/path[:ro|:rw] syntax)
+# Example for multiple subfolders: DATA_DIRS=Photos=/data/photos:ro,Inbox=/data/inbox:rw
 DATA_DIRS=/data
 
 APP_SCHEME=https
@@ -167,6 +185,9 @@ server {
     }
 
     location /passerelle-api/ {
+        # Disable Nginx body size limit (Passerelle enforces MAX_UPLOAD_SIZE_BYTES)
+        client_max_body_size 0;
+
         # Disable buffering for ZIP64 streaming and large files
         proxy_buffering off;
         proxy_request_buffering off;
@@ -242,8 +263,40 @@ Passerelle strictly applies the **Clean Architecture** and **TDD (Red → Green 
 
 - **Backend (`backend/`)**:
   - `src/domain/`: entities, Value Objects (`Slug`, `RelativeFilePath`), typed `thiserror` errors, and abstract ports (zero I/O).
-  - `src/application/`: use cases (`AuthUseCases`, `FileUseCases`, `ShareUseCases`) testable in memory.
-  - `src/infrastructure/`: SQLite (`sqlx`), read-only disk guard (`PathGuard`), ZIP64 streaming (`async_zip`), WebP thumbnails, security (`argon2`, `jsonwebtoken`), `axum` router & `askama` templates.
+  - `src/application/`: use cases (`AuthUseCases`, `FileUseCases`, `ShareUseCases`, `FileRequestUseCases`, `AuditUseCases`, `WebhookUseCases`, `StorageUseCases`, `ApiTokenUseCases`) testable in memory.
+  - `src/infrastructure/`: SQLite (`sqlx`), per-root disk guard (`PathGuard`), ZIP64 streaming (`async_zip`), WebP thumbnails, security (`argon2`, `jsonwebtoken`), `axum` router & `askama` templates.
 - **KMP Client (`client/`)**:
-  - `:core:domain` ← `:core:data` / `:core:platform` / `:core:designsystem` ← `:feature:auth`, `:feature:files`, `:feature:shares` ← `:composeApp`.
+  - `:core:domain` ← `:core:data` / `:core:platform` / `:core:designsystem` ← `:feature:auth`, `:feature:files`, `:feature:shares`, `:feature:settings` ← `:composeApp`.
   - Strict unidirectional MVI flow (`StateFlow<UiState>` + `SharedFlow<UiEvent>`).
+- **Official CLI (`cli/`)**:
+  - `passerelle-cli` (`passerelle`) Rust crate consuming the REST API with Personal Access Tokens.
+
+### Optional Admin Operations Environment Variables (Backend)
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `AUDIT_IP_MODE` | `anonymized` | Audit log IP storage mode: `anonymized` (IPv4 `/24`, IPv6 `/48`), `full`, or `off`. |
+| `AUDIT_RETENTION_DAYS` | `90` | Number of days before old audit events are automatically pruned. |
+| `WEBHOOK_ALLOW_PRIVATE_NETWORKS` | `false` | Set to `true` only to allow webhooks targeting private/LAN/loopback hosts (e.g., local ntfy/Gotify). |
+| `EXPIRED_UPLOAD_GRACE_DAYS` | `7` | Days to wait before automatically removing uploaded files for expired/revoked shares. |
+
+### Official CLI (`cli/` — `passerelle`)
+
+Build and run the Rust CLI using a Personal Access Token created in **Settings → API Tokens**. If you pass the web frontend URL to `passerelle login`, it automatically detects the API endpoint via `/config.json`.
+
+```bash
+cd cli
+cargo build --release
+
+# Save credentials in ~/.config/passerelle/config.toml (chmod 0600)
+passerelle login --url https://s.domaine.fr --token pat_...
+
+# Or override via environment variables: PASSERELLE_URL / PASSERELLE_TOKEN
+passerelle ls Photos/Holidays
+# Replace `Inbox` with a writable root/folder listed by `passerelle ls`
+passerelle upload ./report.pdf Inbox
+passerelle share Photos/Holidays/beach.jpg --ttl 24h --max-downloads 3 --qr
+passerelle share ./archive.tar.gz --upload --ttl 7d
+echo "top secret" | passerelle paste --burn --e2ee --qr
+passerelle request create Inbox --title "Client Uploads" --max-files 10 --ext pdf,png --qr
+```

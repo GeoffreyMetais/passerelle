@@ -78,6 +78,7 @@ async fn create_share_with_auto_slug_and_custom_slug() {
                 password: None,
                 expires_in_seconds: Some(3600),
                 max_downloads: Some(5),
+                allow_folder_browse: None,
             },
         )
         .await
@@ -95,12 +96,14 @@ async fn create_share_with_auto_slug_and_custom_slug() {
                 password: Some("topsecret".to_string()),
                 expires_in_seconds: None,
                 max_downloads: None,
+                allow_folder_browse: Some(false),
             },
         )
         .await
         .unwrap();
     assert_eq!(custom_dto.slug, "vacances-2026");
     assert!(custom_dto.has_password);
+    assert!(!custom_dto.allow_folder_browse);
     assert_eq!(custom_dto.public_url, "https://s.domaine.fr/vacances-2026");
     assert_eq!(
         custom_dto.direct_download_url,
@@ -122,6 +125,7 @@ async fn create_share_rejects_oversized_directory_reserved_slug_and_duplicate_sl
                 password: None,
                 expires_in_seconds: None,
                 max_downloads: None,
+                allow_folder_browse: None,
             },
         )
         .await
@@ -138,6 +142,7 @@ async fn create_share_rejects_oversized_directory_reserved_slug_and_duplicate_sl
                 password: None,
                 expires_in_seconds: None,
                 max_downloads: None,
+                allow_folder_browse: None,
             }
         )
         .await
@@ -153,6 +158,7 @@ async fn create_share_rejects_oversized_directory_reserved_slug_and_duplicate_sl
             password: None,
             expires_in_seconds: None,
             max_downloads: None,
+            allow_folder_browse: None,
         },
     )
     .await
@@ -167,6 +173,7 @@ async fn create_share_rejects_oversized_directory_reserved_slug_and_duplicate_sl
                 password: None,
                 expires_in_seconds: None,
                 max_downloads: None,
+                allow_folder_browse: None,
             }
         )
         .await
@@ -188,6 +195,7 @@ async fn unlock_and_quota_and_range_continuation() {
                 password: Some("pass123".to_string()),
                 expires_in_seconds: None,
                 max_downloads: Some(1),
+                allow_folder_browse: None,
             },
         )
         .await
@@ -231,6 +239,7 @@ async fn unlock_and_quota_and_range_continuation() {
                 password: None,
                 expires_in_seconds: None,
                 max_downloads: Some(1),
+                allow_folder_browse: None,
             },
         )
         .await
@@ -265,6 +274,7 @@ async fn update_share_clears_fields_and_generates_qr_svg() {
                 password: Some("pwd".to_string()),
                 expires_in_seconds: Some(600),
                 max_downloads: Some(10),
+                allow_folder_browse: Some(true),
             },
         )
         .await
@@ -282,6 +292,7 @@ async fn update_share_clears_fields_and_generates_qr_svg() {
                 clear_max_downloads: true,
                 new_password: None,
                 clear_password: true,
+                allow_folder_browse: Some(false),
             },
         )
         .await
@@ -291,8 +302,54 @@ async fn update_share_clears_fields_and_generates_qr_svg() {
     assert!(patched.expires_at.is_none());
     assert!(patched.max_downloads.is_none());
     assert!(!patched.has_password);
+    assert!(!patched.allow_folder_browse);
 
     let svg = uc.generate_qr_svg(&admin, dto.id).await.unwrap();
     assert!(svg.contains("<svg"));
     assert!(svg.contains("</svg>"));
+}
+
+#[tokio::test]
+async fn create_collection_share_deduplicates_paths_and_checks_quota() {
+    let (uc, _, _) = setup(10_000);
+    let admin = test_admin_actor();
+
+    let dto = uc
+        .create_collection_share(
+            &admin,
+            CreateCollectionShareCommand {
+                paths: vec![
+                    "Photos/Vacances".to_string(),
+                    "rapport.pdf".to_string(),
+                    "rapport.pdf".to_string(),
+                ],
+                title: Some("Bundle".to_string()),
+                custom_slug: Some("bundle-1".to_string()),
+                password: None,
+                expires_in_seconds: None,
+                max_downloads: None,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(dto.kind, crate::domain::entities::ShareKind::Collection);
+    assert_eq!(dto.collection_item_count, 2);
+    assert_eq!(dto.target_name, "Bundle");
+    assert_eq!(dto.file_size_bytes, Some(6234));
+
+    let err = uc
+        .create_collection_share(
+            &admin,
+            CreateCollectionShareCommand {
+                paths: vec![],
+                title: None,
+                custom_slug: None,
+                password: None,
+                expires_in_seconds: None,
+                max_downloads: None,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert!(matches!(err, DomainError::ValidationError(_)));
 }
