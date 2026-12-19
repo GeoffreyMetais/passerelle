@@ -455,6 +455,16 @@ internal class FileRepositoryImpl(
         }
     }
 
+    override suspend fun getFileBytes(path: String): Resource<ByteArray> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.get("$baseUrl/api/v1/files/download") {
+                parameter("path", path)
+                parameter("inline", "true")
+            }.bodyAsBytes()
+        }
+    }
+
     override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> {
         val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
         return safeApiCall {

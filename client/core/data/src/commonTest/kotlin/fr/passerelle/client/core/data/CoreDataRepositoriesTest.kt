@@ -266,6 +266,15 @@ class CoreDataRepositoriesTest {
                     status = HttpStatusCode.OK,
                     headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
                 )
+                "/api/v1/files/download" -> {
+                    assertEquals("Photos/Vacances/plage.jpg", request.url.parameters["path"])
+                    assertEquals("true", request.url.parameters["inline"])
+                    respond(
+                        content = byteArrayOf(10, 20, 30, 40, 50),
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, "image/jpeg"),
+                    )
+                }
                 else -> respond("not found", HttpStatusCode.NotFound)
             }
         }
@@ -294,6 +303,10 @@ class CoreDataRepositoriesTest {
 
         val thumb = assertIs<Resource.Success<ByteArray>>(repo.getThumbnail("Photos/Vacances/plage.jpg"))
         assertEquals(4, thumb.data.size)
+
+        val fullBytes = assertIs<Resource.Success<ByteArray>>(repo.getFileBytes("Photos/Vacances/plage.jpg"))
+        assertEquals(5, fullBytes.data.size)
+        assertEquals(10.toByte(), fullBytes.data[0])
 
         val downloadUrl = assertIs<Resource.Success<String>>(
             repo.getDirectDownloadUrl("Photos/Vacances/plage.jpg", inline = true)

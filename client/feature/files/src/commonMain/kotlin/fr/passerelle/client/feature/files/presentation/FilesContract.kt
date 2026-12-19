@@ -138,6 +138,7 @@ data class CollectionShareDialogState(
 data class FilePreviewDialogState(
     val item: FileItem,
     val imageBytes: ByteArray? = null,
+    val thumbnailBytes: ByteArray? = null,
     val isLoading: Boolean = false,
     val error: UiError? = null,
 )

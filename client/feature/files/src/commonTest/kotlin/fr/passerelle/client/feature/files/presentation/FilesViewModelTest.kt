@@ -108,8 +108,20 @@ private class FakeFileRepositoryForVm : FileRepository {
         )
     }
 
-    override suspend fun getThumbnail(path: String): Resource<ByteArray> =
-        Resource.Success(byteArrayOf(7, 8, 9))
+    val thumbnailCalls = mutableListOf<String>()
+    var nextThumbnailResult: ((String) -> Resource<ByteArray>)? = null
+    val fileBytesCalls = mutableListOf<String>()
+    var nextFileBytesResult: (suspend (String) -> Resource<ByteArray>)? = null
+
+    override suspend fun getThumbnail(path: String): Resource<ByteArray> {
+        thumbnailCalls.add(path)
+        return nextThumbnailResult?.invoke(path) ?: Resource.Success(byteArrayOf(7, 8, 9))
+    }
+
+    override suspend fun getFileBytes(path: String): Resource<ByteArray> {
+        fileBytesCalls.add(path)
+        return nextFileBytesResult?.invoke(path) ?: Resource.Success(byteArrayOf(11, 12, 13, 14))
+    }
 
     override suspend fun getDirectDownloadUrl(path: String, inline: Boolean): Resource<String> =
         Resource.Success("https://s.domaine.fr/api/v1/files/download?path=$path&ticket=test-ticket")
@@ -1478,6 +1490,143 @@ class FilesViewModelTest {
             shareRepo.shares.first().kind,
         )
         assertNotNull(vm.uiState.value.createdCollectionUrl)
+    }
+
+    @Test
+    fun `openFilePreview shows cached thumbnail then loads full resolution image bytes`() = runTest {
+        val shareRepo = FakeShareRepositoryForFilesVm()
+        val fileRepo = FakeFileRepositoryForVm()
+        val deferredFull = kotlinx.coroutines.CompletableDeferred<Resource<ByteArray>>()
+        val cachedThumb = byteArrayOf(7, 8, 9)
+        val fullImage = byteArrayOf(42, 43, 44, 45, 46)
+        fileRepo.nextThumbnailResult = { Resource.Success(cachedThumb) }
+        fileRepo.nextFileBytesResult = { deferredFull.await() }
+
+        val vm = FilesViewModel(
+            browseDirectoryUseCase = BrowseDirectoryUseCase(fileRepo),
+            searchFilesUseCase = SearchFilesUseCase(fileRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = fileRepo,
+            platformActions = FakePlatformActionsForFilesVm(),
+        )
+        advanceUntilIdle()
+        // Wait for thumbnail prefetch from initial browse to populate thumbnailCache
+        assertTrue(fileRepo.file.path in vm.uiState.value.thumbnails)
+
+        vm.openFilePreview(fileRepo.file)
+        val loadingState = vm.uiState.value.filePreviewDialog
+        assertNotNull(loadingState)
+        assertTrue(loadingState.isLoading)
+        assertEquals(cachedThumb.toList(), loadingState.thumbnailBytes?.toList())
+        assertNull(loadingState.imageBytes)
+
+        deferredFull.complete(Resource.Success(fullImage))
+        advanceUntilIdle()
+
+        val loadedState = vm.uiState.value.filePreviewDialog
+        assertNotNull(loadedState)
+        assertFalse(loadedState.isLoading)
+        assertEquals(fullImage.toList(), loadedState.imageBytes?.toList())
+        assertEquals(cachedThumb.toList(), loadedState.thumbnailBytes?.toList())
+        assertNull(loadedState.error)
+        assertEquals(listOf(fileRepo.file.path), fileRepo.fileBytesCalls)
+    }
+
+    @Test
+    fun `openFilePreview falls back to thumbnail when getFileBytes fails`() = runTest {
+        val shareRepo = FakeShareRepositoryForFilesVm()
+        val fileRepo = FakeFileRepositoryForVm()
+        val fallbackThumb = byteArrayOf(1, 2, 3)
+        fileRepo.nextThumbnailResult = { Resource.Success(fallbackThumb) }
+        fileRepo.nextFileBytesResult = { Resource.Error(AppError.NetworkError) }
+
+        val vm = FilesViewModel(
+            browseDirectoryUseCase = BrowseDirectoryUseCase(fileRepo),
+            searchFilesUseCase = SearchFilesUseCase(fileRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = fileRepo,
+            platformActions = FakePlatformActionsForFilesVm(),
+        )
+        val uncachedImage = fileRepo.file.copy(name = "other.jpg", path = "Photos/other.jpg", hasThumbnail = false)
+        vm.openFilePreview(uncachedImage)
+        advanceUntilIdle()
+
+        val preview = vm.uiState.value.filePreviewDialog
+        assertNotNull(preview)
+        assertFalse(preview.isLoading)
+        assertNull(preview.imageBytes)
+        assertEquals(fallbackThumb.toList(), preview.thumbnailBytes?.toList())
+        assertTrue(uncachedImage.path in fileRepo.thumbnailCalls)
+    }
+
+    @Test
+    fun `openFilePreview skips getFileBytes and uses thumbnail for images over 20 MiB`() = runTest {
+        val shareRepo = FakeShareRepositoryForFilesVm()
+        val fileRepo = FakeFileRepositoryForVm()
+        val thumb = byteArrayOf(5, 6, 7)
+        fileRepo.nextThumbnailResult = { Resource.Success(thumb) }
+
+        val vm = FilesViewModel(
+            browseDirectoryUseCase = BrowseDirectoryUseCase(fileRepo),
+            searchFilesUseCase = SearchFilesUseCase(fileRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = fileRepo,
+            platformActions = FakePlatformActionsForFilesVm(),
+        )
+        val hugeImage = fileRepo.file.copy(
+            name = "panorama.jpg",
+            path = "Photos/panorama.jpg",
+            sizeBytes = 25L * 1024L * 1024L,
+            hasThumbnail = false,
+        )
+        vm.openFilePreview(hugeImage)
+        advanceUntilIdle()
+
+        val preview = vm.uiState.value.filePreviewDialog
+        assertNotNull(preview)
+        assertFalse(preview.isLoading)
+        assertNull(preview.imageBytes)
+        assertEquals(thumb.toList(), preview.thumbnailBytes?.toList())
+        assertTrue(fileRepo.fileBytesCalls.isEmpty())
+        assertEquals(listOf(hugeImage.path), fileRepo.thumbnailCalls.filter { it == hugeImage.path })
+    }
+
+    @Test
+    fun `openFilePreview ignores stale response after dismissFilePreview`() = runTest {
+        val shareRepo = FakeShareRepositoryForFilesVm()
+        val fileRepo = FakeFileRepositoryForVm()
+        val deferredFull = kotlinx.coroutines.CompletableDeferred<Resource<ByteArray>>()
+        fileRepo.nextFileBytesResult = { deferredFull.await() }
+
+        val vm = FilesViewModel(
+            browseDirectoryUseCase = BrowseDirectoryUseCase(fileRepo),
+            searchFilesUseCase = SearchFilesUseCase(fileRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = fileRepo,
+            platformActions = FakePlatformActionsForFilesVm(),
+        )
+        vm.openFilePreview(fileRepo.file)
+        assertNotNull(vm.uiState.value.filePreviewDialog)
+
+        vm.dismissFilePreview()
+        assertNull(vm.uiState.value.filePreviewDialog)
+
+        deferredFull.complete(Resource.Success(byteArrayOf(99, 100)))
+        advanceUntilIdle()
+
+        assertNull(vm.uiState.value.filePreviewDialog)
     }
 }
 

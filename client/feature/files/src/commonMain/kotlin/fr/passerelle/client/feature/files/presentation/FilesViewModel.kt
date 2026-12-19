@@ -1730,45 +1730,61 @@ class FilesViewModel(
         val cached = thumbnailCache[item.path]
         val isImage = item.mimeType?.lowercase()?.startsWith("image/") == true ||
             item.name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp")
+        val shouldFetchFull = item.sizeBytes?.let { it <= MAX_INLINE_IMAGE_PREVIEW_BYTES } ?: true
         _uiState.update {
             it.copy(
                 filePreviewDialog = FilePreviewDialogState(
                     item = item,
-                    imageBytes = cached,
-                    isLoading = isImage && cached == null,
+                    imageBytes = null,
+                    thumbnailBytes = cached,
+                    isLoading = isImage && (shouldFetchFull || cached == null),
                 )
             )
         }
-        if (isImage && cached == null) {
+        if (isImage) {
             viewModelScope.launch {
-                fileRepository.getThumbnail(item.path).onSuccess { bytes ->
-                    thumbnailCache[item.path] = bytes
-                    _uiState.update { state ->
-                        if (state.filePreviewDialog?.item?.path == item.path) {
-                            state.copy(
-                                filePreviewDialog = state.filePreviewDialog.copy(
-                                    imageBytes = bytes,
-                                    isLoading = false,
-                                )
-                            )
+                if (shouldFetchFull) {
+                    fileRepository.getFileBytes(item.path).onSuccess { fullBytes ->
+                        updatePreviewState(item.path) {
+                            it.copy(imageBytes = fullBytes, isLoading = false, error = null)
+                        }
+                    }.onError { err ->
+                        if (cached != null) {
+                            updatePreviewState(item.path) {
+                                it.copy(thumbnailBytes = cached, isLoading = false)
+                            }
                         } else {
-                            state
+                            fetchPreviewThumbnail(item.path, fallbackError = err.toFilesUiError())
                         }
                     }
-                }.onError { err ->
-                    _uiState.update { state ->
-                        if (state.filePreviewDialog?.item?.path == item.path) {
-                            state.copy(
-                                filePreviewDialog = state.filePreviewDialog.copy(
-                                    isLoading = false,
-                                    error = err.toFilesUiError(),
-                                )
-                            )
-                        } else {
-                            state
-                        }
-                    }
+                } else if (cached == null) {
+                    fetchPreviewThumbnail(item.path)
                 }
+            }
+        }
+    }
+
+    private suspend fun fetchPreviewThumbnail(path: String, fallbackError: UiError? = null) {
+        fileRepository.getThumbnail(path).onSuccess { thumbBytes ->
+            thumbnailCache[path] = thumbBytes
+            updatePreviewState(path) { it.copy(thumbnailBytes = thumbBytes, isLoading = false) }
+        }.onError { err ->
+            updatePreviewState(path) {
+                it.copy(isLoading = false, error = fallbackError ?: err.toFilesUiError())
+            }
+        }
+    }
+
+    private fun updatePreviewState(
+        path: String,
+        transform: (FilePreviewDialogState) -> FilePreviewDialogState,
+    ) {
+        _uiState.update { state ->
+            val current = state.filePreviewDialog ?: return@update state
+            if (current.item.path == path) {
+                state.copy(filePreviewDialog = transform(current))
+            } else {
+                state
             }
         }
     }
@@ -1861,3 +1877,5 @@ class FilesViewModel(
         _uiState.update { it.copy(createdFileRequestUrl = null) }
     }
 }
+
+internal const val MAX_INLINE_IMAGE_PREVIEW_BYTES: Long = 20L * 1024L * 1024L

@@ -234,6 +234,9 @@ interface FileRepository {
 
     suspend fun getThumbnail(path: String): Resource<ByteArray>
 
+    suspend fun getFileBytes(path: String): Resource<ByteArray> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
+
     suspend fun getDirectDownloadUrl(path: String, inline: Boolean = false): Resource<String>
 
     suspend fun renameFile(

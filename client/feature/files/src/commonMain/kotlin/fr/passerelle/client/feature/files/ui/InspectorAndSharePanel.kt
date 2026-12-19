@@ -2,6 +2,7 @@ package fr.passerelle.client.feature.files.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -179,15 +180,26 @@ internal fun InspectorAndSharePanel(
         val largeBitmap = remember(thumbnailBytes) {
             thumbnailBytes?.let { runCatching { it.decodeToImageBitmap() }.getOrNull() }
         }
+        val isPreviewable = fr.passerelle.client.feature.files.presentation.isPreviewableFile(item)
         if (largeBitmap != null) {
+            val imageModifier = Modifier
+                .fillMaxWidth()
+                .height(160.dp)
+                .clip(MaterialTheme.shapes.medium)
+                .let { base ->
+                    if (isPreviewable) {
+                        base
+                            .clickable(onClick = onPreview)
+                            .pointerHoverIcon(PointerIcon.Hand)
+                    } else {
+                        base
+                    }
+                }
             Image(
                 bitmap = largeBitmap,
                 contentDescription = item.name,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(160.dp)
-                    .clip(MaterialTheme.shapes.medium),
+                modifier = imageModifier,
             )
         }
 
