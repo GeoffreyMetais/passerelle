@@ -7,6 +7,8 @@ import fr.passerelle.client.core.designsystem.error.UiError
 import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.error.onError
 import fr.passerelle.client.core.domain.error.onSuccess
+import fr.passerelle.client.core.domain.model.ApiTokenInfo
+import fr.passerelle.client.core.domain.model.ApiTokenScope
 import fr.passerelle.client.core.domain.model.RootFolder
 import fr.passerelle.client.core.domain.model.StorageCleanupRequest
 import fr.passerelle.client.core.domain.model.UserAccount
@@ -20,9 +22,11 @@ import fr.passerelle.client.core.domain.model.WebhookPreset
 import fr.passerelle.client.core.domain.usecase.AddRootFolderUseCase
 import fr.passerelle.client.core.domain.usecase.ChangePasswordUseCase
 import fr.passerelle.client.core.domain.usecase.ConfirmTotpUseCase
+import fr.passerelle.client.core.domain.usecase.CreateApiTokenUseCase
 import fr.passerelle.client.core.domain.usecase.CreateInviteUseCase
 import fr.passerelle.client.core.domain.usecase.CreateUserUseCase
 import fr.passerelle.client.core.domain.usecase.CreateWebhookUseCase
+import fr.passerelle.client.core.domain.usecase.DeleteApiTokenUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteInviteUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteRootFolderUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteSecurityKeyUseCase
@@ -39,6 +43,7 @@ import fr.passerelle.client.core.domain.usecase.GetStorageStatsUseCase
 import fr.passerelle.client.core.domain.usecase.GetTwoFactorStatusUseCase
 import fr.passerelle.client.core.domain.usecase.GetUsersUseCase
 import fr.passerelle.client.core.domain.usecase.LogoutUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveApiTokensUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveCurrentUserUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveInvitesUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveRootFoldersUseCase
@@ -46,6 +51,7 @@ import fr.passerelle.client.core.domain.usecase.ObserveSecurityPolicyUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveTwoFactorStatusUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveUsersUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveWebhooksUseCase
+import fr.passerelle.client.core.domain.usecase.RefreshApiTokensUseCase
 import fr.passerelle.client.core.domain.usecase.RefreshCurrentUserUseCase
 import fr.passerelle.client.core.domain.usecase.RefreshWebhooksUseCase
 import fr.passerelle.client.core.domain.usecase.RegenerateRecoveryCodesUseCase
@@ -128,6 +134,10 @@ class SettingsViewModel(
     private val testWebhookUseCase: TestWebhookUseCase,
     private val getStorageStatsUseCase: GetStorageStatsUseCase,
     private val runStorageCleanupUseCase: RunStorageCleanupUseCase,
+    private val observeApiTokensUseCase: ObserveApiTokensUseCase,
+    private val refreshApiTokensUseCase: RefreshApiTokensUseCase,
+    private val createApiTokenUseCase: CreateApiTokenUseCase,
+    private val deleteApiTokenUseCase: DeleteApiTokenUseCase,
     private val securityKeyProvider: SecurityKeyProvider,
     private val platformActions: PlatformActions,
 ) : ViewModel() {
@@ -140,19 +150,27 @@ class SettingsViewModel(
         observeInvitesUseCase(),
     ) { users, invites -> users to invites }
 
-    private val twoFactorPolicyAndWebhooks = combine(
+    private val webhooksAndApiTokens = combine(
+        observeWebhooksUseCase(),
+        observeApiTokensUseCase(),
+    ) { webhooks, apiTokens -> webhooks to apiTokens }
+
+    private val twoFactorPolicyWebhooksAndTokens = combine(
         observeTwoFactorStatusUseCase(),
         observeSecurityPolicyUseCase(),
-        observeWebhooksUseCase(),
-    ) { status, policy, webhooks -> Triple(status, policy, webhooks) }
+        webhooksAndApiTokens,
+    ) { status, policy, (webhooks, apiTokens) ->
+        Triple(status, policy, webhooks to apiTokens)
+    }
 
     val uiState: StateFlow<SettingsUiState> = combine(
         _uiState,
         observeCurrentUserUseCase(),
         observeRootFoldersUseCase(),
         usersAndInvites,
-        twoFactorPolicyAndWebhooks,
-    ) { local, currentUser, roots, (users, invites), (twoFactorStatus, securityPolicy, webhooks) ->
+        twoFactorPolicyWebhooksAndTokens,
+    ) { local, currentUser, roots, (users, invites), (twoFactorStatus, securityPolicy, webhooksAndTokens) ->
+        val (webhooks, apiTokens) = webhooksAndTokens
         val isAdmin = currentUser?.role == UserRole.ADMIN
         val sections = availableSettingsSections(isAdmin)
         val effectiveSection = if (local.selectedSection in sections) {
@@ -171,6 +189,7 @@ class SettingsViewModel(
             twoFactorStatus = twoFactorStatus,
             securityPolicy = securityPolicy,
             webhooks = webhooks,
+            apiTokens = apiTokens,
             isSecurityKeySupported = securityKeyProvider.isSupported,
         )
     }.stateIn(
@@ -184,6 +203,7 @@ class SettingsViewModel(
             twoFactorStatus = observeTwoFactorStatusUseCase().value,
             securityPolicy = observeSecurityPolicyUseCase().value,
             webhooks = observeWebhooksUseCase().value,
+            apiTokens = observeApiTokensUseCase().value,
             isSecurityKeySupported = securityKeyProvider.isSupported,
         ),
     )
@@ -201,10 +221,16 @@ class SettingsViewModel(
             observeCurrentUserUseCase().collect { user ->
                 if (user == null || user.role != UserRole.ADMIN) {
                     loadedAdminData = false
+                    val allowedSections = availableSettingsSections(isAdmin = false)
                     _uiState.update {
+                        val nextSection = if (it.selectedSection in allowedSections) {
+                            it.selectedSection
+                        } else {
+                            SettingsSection.CONNECTION
+                        }
                         it.copy(
-                            selectedSection = SettingsSection.CONNECTION,
-                            isCompactDetailOpen = false,
+                            selectedSection = nextSection,
+                            isCompactDetailOpen = it.isCompactDetailOpen && it.selectedSection in allowedSections,
                         )
                     }
                 } else if (!loadedAdminData) {
@@ -223,6 +249,7 @@ class SettingsViewModel(
         }
         refreshSessions()
         refreshTwoFactorStatus()
+        refreshApiTokens()
     }
 
     fun selectSection(section: SettingsSection) {
@@ -242,6 +269,7 @@ class SettingsViewModel(
     fun refreshAll() {
         refreshSessions()
         refreshTwoFactorStatus()
+        refreshApiTokens()
         if (uiState.value.isAdmin) {
             refreshRoots()
             refreshUsersAndInvites()
@@ -1203,6 +1231,94 @@ class SettingsViewModel(
                 _uiState.update { it.copy(isCleaningStorage = false) }
                 _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
             }
+        }
+    }
+
+    // --- Personal Access Tokens (PAT) ---
+
+    fun refreshApiTokens() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingApiTokens = true) }
+            refreshApiTokensUseCase()
+            _uiState.update { it.copy(isLoadingApiTokens = false) }
+        }
+    }
+
+    fun openCreateApiToken() {
+        _uiState.update { it.copy(isCreateApiTokenOpen = true) }
+    }
+
+    fun dismissCreateApiToken() {
+        if (_uiState.value.isSubmittingApiToken) return
+        _uiState.update { it.copy(isCreateApiTokenOpen = false) }
+    }
+
+    fun submitCreateApiToken(
+        name: String,
+        scopes: List<ApiTokenScope>,
+        expiresInSeconds: Long?,
+    ) {
+        if (_uiState.value.isSubmittingApiToken) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingApiToken = true) }
+            createApiTokenUseCase(
+                name = name,
+                scopes = scopes,
+                expiresInSeconds = expiresInSeconds,
+            ).onSuccess { created ->
+                _uiState.update {
+                    it.copy(
+                        isSubmittingApiToken = false,
+                        isCreateApiTokenOpen = false,
+                        createdApiToken = created,
+                    )
+                }
+                _events.emit(SettingsUiEvent.ApiTokenCreated)
+            }.onError { err ->
+                _uiState.update { it.copy(isSubmittingApiToken = false) }
+                _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+            }
+        }
+    }
+
+    fun dismissCreatedApiToken() {
+        _uiState.update { it.copy(createdApiToken = null) }
+    }
+
+    fun copyApiTokenSecret(secret: String) {
+        platformActions.copyToClipboard(secret)
+        viewModelScope.launch {
+            _events.emit(SettingsUiEvent.ApiTokenSecretCopied)
+        }
+    }
+
+    fun requestDeleteApiToken(token: ApiTokenInfo) {
+        _uiState.update { it.copy(pendingDeleteApiToken = token) }
+    }
+
+    fun dismissDeleteApiToken() {
+        _uiState.update { it.copy(pendingDeleteApiToken = null) }
+    }
+
+    fun confirmDeleteApiToken() {
+        val target = _uiState.value.pendingDeleteApiToken ?: return
+        if (target.id in _uiState.value.deletingApiTokenIds) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    pendingDeleteApiToken = null,
+                    deletingApiTokenIds = it.deletingApiTokenIds + target.id,
+                )
+            }
+            deleteApiTokenUseCase(target.id)
+                .onSuccess {
+                    _uiState.update { it.copy(deletingApiTokenIds = it.deletingApiTokenIds - target.id) }
+                    _events.emit(SettingsUiEvent.ApiTokenRevoked)
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(deletingApiTokenIds = it.deletingApiTokenIds - target.id) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
         }
     }
 

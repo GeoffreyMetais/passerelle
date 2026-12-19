@@ -30,6 +30,7 @@ import fr.passerelle.client.core.designsystem.component.PasserelleIconBadge
 import fr.passerelle.client.core.designsystem.format.formatFileSize
 import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
+import fr.passerelle.client.core.designsystem.resources.settings_section_api_tokens_title
 import fr.passerelle.client.core.designsystem.resources.settings_section_audit_title
 import fr.passerelle.client.core.designsystem.resources.settings_section_connection_subtitle
 import fr.passerelle.client.core.designsystem.resources.settings_section_connection_title
@@ -42,6 +43,9 @@ import fr.passerelle.client.core.designsystem.resources.settings_storage_summary
 import fr.passerelle.client.core.designsystem.resources.settings_storage_summary_orphans
 import fr.passerelle.client.core.designsystem.resources.settings_summary_2fa_disabled
 import fr.passerelle.client.core.designsystem.resources.settings_summary_2fa_enabled
+import fr.passerelle.client.core.designsystem.resources.settings_summary_api_tokens_many
+import fr.passerelle.client.core.designsystem.resources.settings_summary_api_tokens_none
+import fr.passerelle.client.core.designsystem.resources.settings_summary_api_tokens_one
 import fr.passerelle.client.core.designsystem.resources.settings_summary_audit_many
 import fr.passerelle.client.core.designsystem.resources.settings_summary_audit_none
 import fr.passerelle.client.core.designsystem.resources.settings_summary_audit_one
@@ -91,6 +95,7 @@ internal fun SettingsSectionList(
 @Composable
 internal fun settingsSectionTitle(section: SettingsSection): String = when (section) {
     SettingsSection.CONNECTION -> stringResource(Res.string.settings_section_connection_title)
+    SettingsSection.API_TOKENS -> stringResource(Res.string.settings_section_api_tokens_title)
     SettingsSection.FOLDERS -> stringResource(Res.string.settings_section_folders_title)
     SettingsSection.USERS -> stringResource(Res.string.settings_section_users_title)
     SettingsSection.AUDIT -> stringResource(Res.string.settings_section_audit_title)
@@ -100,6 +105,7 @@ internal fun settingsSectionTitle(section: SettingsSection): String = when (sect
 
 internal fun settingsSectionIcon(section: SettingsSection): ImageVector = when (section) {
     SettingsSection.CONNECTION -> PasserelleIcons.Lock
+    SettingsSection.API_TOKENS -> PasserelleIcons.LockOpen
     SettingsSection.FOLDERS -> PasserelleIcons.Folder
     SettingsSection.USERS -> PasserelleIcons.Group
     SettingsSection.AUDIT -> PasserelleIcons.Event
@@ -137,6 +143,13 @@ internal fun settingsSectionSummary(
         }
         val fallback = stringResource(Res.string.settings_section_connection_subtitle)
         formatSettingsSummary(usernamePart, twoFactorPart, sessionPart).ifEmpty { fallback }
+    }
+    SettingsSection.API_TOKENS -> {
+        when (val count = uiState.apiTokens.size) {
+            0 -> stringResource(Res.string.settings_summary_api_tokens_none)
+            1 -> stringResource(Res.string.settings_summary_api_tokens_one)
+            else -> stringResource(Res.string.settings_summary_api_tokens_many, count)
+        }
     }
     SettingsSection.FOLDERS -> {
         when (val count = uiState.rootFolders.size) {

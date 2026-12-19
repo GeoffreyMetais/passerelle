@@ -154,4 +154,12 @@ val coreDataModule = module {
     factory { fr.passerelle.client.core.domain.usecase.TestWebhookUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.GetStorageStatsUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.RunStorageCleanupUseCase(get()) }
+
+    single<fr.passerelle.client.core.domain.repository.ApiTokenRepository> {
+        fr.passerelle.client.core.data.repository.ApiTokenRepositoryImpl(get(), get())
+    }
+    factory { fr.passerelle.client.core.domain.usecase.ObserveApiTokensUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.RefreshApiTokensUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.CreateApiTokenUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.DeleteApiTokenUseCase(get()) }
 }

@@ -1,3 +1,4 @@
+use crate::application::api_token_use_cases::ApiTokenUseCases;
 use crate::application::audit_use_cases::AuditUseCases;
 use crate::application::auth_use_cases::{AuthUseCases, AuthenticatedActor};
 use crate::application::file_request_use_cases::FileRequestUseCases;
@@ -22,6 +23,7 @@ use std::sync::Arc;
 #[derive(Clone)]
 pub struct AppState {
     pub auth: AuthUseCases,
+    pub api_tokens: ApiTokenUseCases,
     pub two_factor: TwoFactorUseCases,
     pub users: UserUseCases,
     pub files: FileUseCases,
@@ -41,7 +43,7 @@ pub struct AppState {
     pub request_upload_limiter: Arc<RateLimiter>,
 }
 
-/// Bearer JWT authentication extractor for `/api/v1/*` routes (any active user).
+/// Bearer JWT or Personal Access Token authentication extractor for `/api/v1/*` routes.
 #[derive(Debug, Clone)]
 pub struct AuthUser(pub AuthenticatedActor);
 
@@ -74,7 +76,7 @@ impl FromRequestParts<AppState> for AuthUser {
     }
 }
 
-/// Bearer JWT authentication extractor restricting access to active administrators only.
+/// Interactive session JWT authentication extractor restricting access to active administrators only (blocks PATs).
 #[derive(Debug, Clone)]
 pub struct AdminOnly(pub AuthenticatedActor);
 
@@ -86,6 +88,7 @@ impl FromRequestParts<AppState> for AdminOnly {
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
         let AuthUser(actor) = AuthUser::from_request_parts(parts, state).await?;
+        actor.require_session()?;
         if !actor.role.is_admin() {
             return Err(ApiError(DomainError::Forbidden));
         }

@@ -4,7 +4,7 @@ use super::commands::{
     CreateUploadedFileShareCommand, MAX_COLLECTION_ITEMS, ShareDto, UpdateShareCommand,
 };
 use crate::application::auth_use_cases::AuthenticatedActor;
-use crate::domain::entities::{CollectionItem, ShareKind, ShareLink};
+use crate::domain::entities::{ApiTokenScope, CollectionItem, ShareKind, ShareLink};
 use crate::domain::errors::DomainError;
 use crate::domain::ports::SharePatch;
 use crate::domain::value_objects::{RelativeFilePath, Slug};
@@ -20,6 +20,7 @@ impl ShareUseCases {
         actor: &AuthenticatedActor,
         cmd: CreateShareCommand,
     ) -> Result<ShareDto, DomainError> {
+        actor.require_scope(ApiTokenScope::SharesWrite)?;
         let rel_path = RelativeFilePath::parse(&cmd.relative_path)?;
         if rel_path.is_root() {
             return Err(DomainError::ForbiddenPath);
@@ -114,6 +115,7 @@ impl ShareUseCases {
         actor: &AuthenticatedActor,
         cmd: CreateCollectionShareCommand,
     ) -> Result<ShareDto, DomainError> {
+        actor.require_scope(ApiTokenScope::SharesWrite)?;
         if cmd.paths.is_empty() {
             return Err(DomainError::ValidationError(
                 "Collection must contain at least one path.".to_string(),
@@ -245,6 +247,7 @@ impl ShareUseCases {
         actor: &AuthenticatedActor,
         cmd: CreateTextShareCommand,
     ) -> Result<ShareDto, DomainError> {
+        actor.require_scope(ApiTokenScope::SharesWrite)?;
         if cmd.content.len() as u64 > self.max_text_size_bytes {
             return Err(DomainError::PayloadTooLarge);
         }
@@ -332,6 +335,7 @@ impl ShareUseCases {
         mime_type: Option<String>,
         stream: &mut (dyn tokio::io::AsyncRead + Unpin + Send),
     ) -> Result<ShareDto, DomainError> {
+        actor.require_scope(ApiTokenScope::SharesWrite)?;
         let share_id = Uuid::now_v7();
         let (_, size_bytes) = self
             .upload_storage
@@ -455,6 +459,7 @@ impl ShareUseCases {
         path_filter: Option<&str>,
         active_only: bool,
     ) -> Result<Vec<ShareDto>, DomainError> {
+        actor.require_scope(ApiTokenScope::SharesRead)?;
         let parsed_filter = match path_filter {
             Some(raw) => Some(RelativeFilePath::parse(raw)?),
             None => None,
@@ -494,6 +499,7 @@ impl ShareUseCases {
         id: Uuid,
         cmd: UpdateShareCommand,
     ) -> Result<ShareDto, DomainError> {
+        actor.require_scope(ApiTokenScope::SharesWrite)?;
         self.verify_share_ownership(actor, id).await?;
 
         let max_downloads = match cmd.max_downloads {
@@ -536,6 +542,7 @@ impl ShareUseCases {
         actor: &AuthenticatedActor,
         id: Uuid,
     ) -> Result<(), DomainError> {
+        actor.require_scope(ApiTokenScope::SharesWrite)?;
         let share = self.verify_share_ownership(actor, id).await?;
         self.shares.delete(id).await?;
         if share.kind == ShareKind::UploadedFile {
@@ -549,6 +556,7 @@ impl ShareUseCases {
         actor: &AuthenticatedActor,
         id: Uuid,
     ) -> Result<String, DomainError> {
+        actor.require_scope(ApiTokenScope::SharesRead)?;
         let share = self.verify_share_ownership(actor, id).await?;
         let url = format!("{}/{}", self.public_base_url, share.slug.as_str());
         let code = QrCode::new(url.as_bytes())

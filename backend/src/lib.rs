@@ -4,6 +4,7 @@ pub mod application;
 pub mod domain;
 pub mod infrastructure;
 
+use crate::application::api_token_use_cases::ApiTokenUseCases;
 use crate::application::audit_use_cases::AuditUseCases;
 use crate::application::auth_use_cases::{ACCESS_TOKEN_TTL_SECONDS, AuthUseCases};
 use crate::application::file_request_use_cases::FileRequestUseCases;
@@ -26,9 +27,10 @@ use crate::infrastructure::http::rate_limit::RateLimiter;
 use crate::infrastructure::http::state::AppState;
 use crate::infrastructure::notifications::AsyncWebhookDispatcher;
 use crate::infrastructure::persistence::{
-    SqliteAuditRepository, SqliteFileRequestRepository, SqliteInviteRepository,
-    SqliteRootFolderRepository, SqliteSessionRepository, SqliteShareRepository,
-    SqliteTwoFactorRepository, SqliteUserRepository, SqliteWebhookRepository, init_sqlite_pool,
+    SqliteApiTokenRepository, SqliteAuditRepository, SqliteFileRequestRepository,
+    SqliteInviteRepository, SqliteRootFolderRepository, SqliteSessionRepository,
+    SqliteShareRepository, SqliteTwoFactorRepository, SqliteUserRepository,
+    SqliteWebhookRepository, init_sqlite_pool,
 };
 use crate::infrastructure::security::{Argon2Hasher, JwtTokenService, TwoFactorCryptoAdapter};
 use axum::Router;
@@ -80,6 +82,7 @@ pub async fn build_app_with_limits(
     let invite_repo = Arc::new(SqliteInviteRepository::new(pool.clone()));
     let share_repo = Arc::new(SqliteShareRepository::new(pool.clone()));
     let session_repo = Arc::new(SqliteSessionRepository::new(pool.clone()));
+    let api_token_repo = Arc::new(SqliteApiTokenRepository::new(pool.clone()));
     let request_repo = Arc::new(SqliteFileRequestRepository::new(pool.clone()));
     let two_factor_repo = Arc::new(SqliteTwoFactorRepository::new(pool.clone()));
     let audit_repo = Arc::new(SqliteAuditRepository::new(pool.clone()));
@@ -104,11 +107,13 @@ pub async fn build_app_with_limits(
         config.public_base_url.clone(),
         user_repo.clone(),
         session_repo.clone(),
+        api_token_repo.clone(),
         share_repo.clone(),
         two_factor_repo.clone(),
         hasher.clone(),
         token_service.clone(),
     );
+    let api_tokens = ApiTokenUseCases::new(api_token_repo, token_service.clone());
 
     // Optional headless/Docker bootstrap: seed the initial admin when env credentials are provided and DB has 0 users.
     if let Some(ref env_password) = config.admin_password {
@@ -213,6 +218,7 @@ pub async fn build_app_with_limits(
 
     let state = AppState {
         auth,
+        api_tokens,
         two_factor,
         users,
         files,

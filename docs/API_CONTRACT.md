@@ -1081,3 +1081,63 @@ All endpoints in this section require an active administrator (`role == "admin"`
   }
   ```
   → `200 OK`: `{ "freedBytes": 1048576, "removedItems": 3 }`. Never deletes files in `/data` roots or uploads still referenced by active shares.
+
+---
+
+## 10. Personal Access Tokens (PAT) & CLI Automation
+
+Allows authenticated users to create scoped, revocable Personal Access Tokens (`pat_...`) for scripts, CI pipelines, and the official `passerelle-cli` binary.
+
+### Allowed Scopes
+- `"files:read"` — browse, search, thumbnails, download, read text files, list roots (`GET /api/v1/roots`).
+- `"files:write"` — rename, delete, delete-preview, copy, move, mkdir, upload, edit text files.
+- `"shares:read"` — list shares (`GET /api/v1/shares`), download share QR SVG.
+- `"shares:write"` — create/collection/text/upload/update/delete shares.
+- `"requests:write"` — create/list/update/delete/QR file requests.
+
+### Management Endpoints (Interactive Session JWT Only — PATs receive `403 Forbidden`)
+- **`GET /api/v1/auth/tokens`** → `200 OK` `[ApiTokenDto]`:
+  ```json
+  [
+    {
+      "id": "01936d8a-7c10-7000-8000-000000000301",
+      "name": "Laptop CLI",
+      "tokenPrefix": "pat_a1b2c3d4",
+      "scopes": ["files:read", "shares:write", "requests:write"],
+      "expiresAt": "2027-01-19T12:00:00Z",
+      "lastUsedAt": "2026-12-19T12:05:00Z",
+      "createdAt": "2026-12-19T12:00:00Z"
+    }
+  ]
+  ```
+  (Raw token secret is **never** returned by `GET`.)
+- **`POST /api/v1/auth/tokens`**:
+  ```json
+  {
+    "name": "Laptop CLI",
+    "scopes": ["files:read", "files:write", "shares:read", "shares:write", "requests:write"],
+    "expiresInSeconds": 2592000
+  }
+  ```
+  (`expiresInSeconds` is optional; omit or `null` for non-expiring token.)
+  → `201 Created`:
+  ```json
+  {
+    "token": { /* ApiTokenDto */ },
+    "secret": "pat_..."
+  }
+  ```
+  The raw `secret` is returned **exactly once**.
+- **`DELETE /api/v1/auth/tokens/{id}`** → `204 No Content` (immediate revocation; subsequent requests with the token return `401 Unauthorized`).
+
+### Authentication & Session-Only Matrix
+- Send `Authorization: Bearer pat_...` on API calls.
+- Backend resolves SHA-256 hash in SQLite `api_tokens`, verifies expiration (`401 TOKEN_EXPIRED` if expired), verifies owning user is active (`403 ACCOUNT_DISABLED` or `401`), and updates `last_used_at`.
+- `GET /api/v1/auth/me` is **allowed** for any valid PAT.
+- **Session-only endpoints** (return `403 Forbidden` when called with a PAT):
+  - `POST /api/v1/auth/password`, `GET/DELETE /api/v1/auth/sessions*`, `GET/POST/DELETE /api/v1/auth/tokens*`
+  - All `/api/v1/auth/2fa/*` and `/api/v1/security/policy` endpoints
+  - All `/api/v1/users*` endpoints
+  - All `/api/v1/admin/*` endpoints (audit, webhooks, storage)
+  - Root mutations (`POST /api/v1/roots`, `PATCH/DELETE /api/v1/roots/{id}`)
+  - `DELETE /api/v1/auth/logout`

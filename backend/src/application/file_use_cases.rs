@@ -1,7 +1,7 @@
 use crate::application::auth_use_cases::AuthenticatedActor;
 use crate::domain::entities::{
-    AccessScope, BreadcrumbItem, DirectoryListing, FileEntry, RootFolder, SearchOptions,
-    SearchResult, SortBy, SortOrder,
+    AccessScope, ApiTokenScope, BreadcrumbItem, DirectoryListing, FileEntry, RootFolder,
+    SearchOptions, SearchResult, SortBy, SortOrder,
 };
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
@@ -135,6 +135,7 @@ impl FileUseCases {
         sort_order: SortOrder,
         show_hidden: bool,
     ) -> Result<DirectoryListing, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesRead)?;
         let rel_path = RelativeFilePath::parse(raw_path)?;
         let all_roots = self.roots.list_all_roots();
 
@@ -196,6 +197,7 @@ impl FileUseCases {
         actor: &AuthenticatedActor,
         options: SearchOptions,
     ) -> Result<SearchResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesRead)?;
         let trimmed = options.query.trim();
         if trimmed.is_empty() {
             return Err(DomainError::ValidationError(
@@ -261,6 +263,7 @@ impl FileUseCases {
         actor: &AuthenticatedActor,
         raw_path: &str,
     ) -> Result<ThumbnailPayload, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesRead)?;
         let rel_path = RelativeFilePath::parse(raw_path)?;
         if rel_path.is_root() {
             return Err(DomainError::NotFound);
@@ -280,6 +283,9 @@ impl FileUseCases {
         actor: Option<&AuthenticatedActor>,
         raw_path: &str,
     ) -> Result<FileMetadata, DomainError> {
+        if let Some(a) = actor {
+            a.require_scope(ApiTokenScope::FilesRead)?;
+        }
         let rel_path = RelativeFilePath::parse(raw_path)?;
         if rel_path.is_root() {
             return Err(DomainError::NotFound);
@@ -304,6 +310,7 @@ impl FileUseCases {
         raw_new_name: &str,
         overwrite: bool,
     ) -> Result<RenameResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
         let rel_path = RelativeFilePath::parse(raw_path)?;
         if rel_path.is_root() {
             return Err(DomainError::InvalidOperation(
@@ -340,6 +347,7 @@ impl FileUseCases {
         actor: &AuthenticatedActor,
         raw_paths: &[String],
     ) -> Result<DeletePreviewResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
         let paths = parse_non_empty_paths(raw_paths)?;
         let all_roots = self.roots.list_all_roots();
         for p in &paths {
@@ -364,6 +372,7 @@ impl FileUseCases {
         actor: &AuthenticatedActor,
         raw_paths: &[String],
     ) -> Result<DeleteResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
         let paths = parse_non_empty_paths(raw_paths)?;
         let all_roots = self.roots.list_all_roots();
         for p in &paths {
@@ -391,6 +400,7 @@ impl FileUseCases {
         raw_destination_dir: &str,
         overwrite: bool,
     ) -> Result<CopyResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
         let paths = parse_non_empty_paths(raw_paths)?;
         let all_roots = self.roots.list_all_roots();
         for p in &paths {
@@ -425,6 +435,7 @@ impl FileUseCases {
         raw_destination_dir: &str,
         overwrite: bool,
     ) -> Result<MoveResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
         let paths = parse_non_empty_paths(raw_paths)?;
         let all_roots = self.roots.list_all_roots();
         for p in &paths {
@@ -477,6 +488,7 @@ impl FileUseCases {
         raw_parent_path: &str,
         raw_name: &str,
     ) -> Result<CreateDirectoryResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
         let parent_dir = RelativeFilePath::parse(raw_parent_path)?;
         let all_roots = self.roots.list_all_roots();
         actor.access_scope.check_write(&parent_dir, &all_roots)?;
@@ -495,6 +507,7 @@ impl FileUseCases {
         actor: &AuthenticatedActor,
         raw_destination_dir: &str,
     ) -> Result<RelativeFilePath, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
         let destination_dir = RelativeFilePath::parse(raw_destination_dir)?;
         let all_roots = self.roots.list_all_roots();
         actor
@@ -534,6 +547,7 @@ impl FileUseCases {
         actor: &AuthenticatedActor,
         raw_path: &str,
     ) -> Result<FileTextContentDto, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesRead)?;
         let rel_path = RelativeFilePath::parse(raw_path)?;
         if rel_path.is_root() {
             return Err(DomainError::InvalidOperation(
@@ -563,6 +577,7 @@ impl FileUseCases {
         content: &str,
         expected_modified_at: Option<DateTime<Utc>>,
     ) -> Result<WriteTextFileResult, DomainError> {
+        actor.require_scope(ApiTokenScope::FilesWrite)?;
         let rel_path = RelativeFilePath::parse(raw_path)?;
         if rel_path.is_root() {
             return Err(DomainError::InvalidOperation(

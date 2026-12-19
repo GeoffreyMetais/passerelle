@@ -319,6 +319,26 @@ pub trait SessionRepository: Send + Sync {
 }
 
 #[async_trait]
+pub trait ApiTokenRepository: Send + Sync {
+    async fn create(&self, token: &crate::domain::entities::ApiToken) -> Result<(), DomainError>;
+    async fn find_by_hash(
+        &self,
+        token_hash: &str,
+    ) -> Result<Option<crate::domain::entities::ApiToken>, DomainError>;
+    async fn find_by_id(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<crate::domain::entities::ApiToken>, DomainError>;
+    async fn list_by_user(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<crate::domain::entities::ApiToken>, DomainError>;
+    async fn touch_last_used(&self, id: Uuid, now: DateTime<Utc>) -> Result<(), DomainError>;
+    async fn delete_by_id(&self, id: Uuid) -> Result<(), DomainError>;
+    async fn delete_by_user(&self, user_id: Uuid) -> Result<(), DomainError>;
+}
+
+#[async_trait]
 pub trait FileSystemPort: Send + Sync {
     async fn list_directory(
         &self,
@@ -482,6 +502,7 @@ pub trait TokenService: Send + Sync {
     ) -> Result<TwoFactorTokenClaims, DomainError>;
     fn generate_refresh_token(&self) -> String;
     fn generate_invite_token(&self) -> String;
+    fn generate_api_token(&self) -> String;
     fn hash_refresh_token(&self, token: &str) -> String;
     fn sign_unlock_cookie(&self, slug: &str, ttl_seconds: i64) -> Result<String, DomainError>;
     fn verify_unlock_cookie(&self, cookie_value: &str, expected_slug: &str) -> bool;

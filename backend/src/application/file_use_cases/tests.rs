@@ -332,6 +332,7 @@ async fn create_directory_validates_name_and_scope() {
                 can_write: false,
             }],
         ),
+        token_scopes: None,
     };
     assert_eq!(
         uc.create_directory(&ro_user, "Photos/Vacances", "blocked")
@@ -387,6 +388,7 @@ async fn upload_file_checks_scope_and_enforces_size_limit() {
                 can_write: false,
             }],
         ),
+        token_scopes: None,
     };
     let mut blocked_reader = std::io::Cursor::new(b"no".to_vec());
     assert_eq!(
@@ -422,6 +424,7 @@ async fn read_and_write_text_file_enforce_limits_scope_and_conflict() {
                 can_write: false,
             }],
         ),
+        token_scopes: None,
     };
     let ro_content = uc
         .read_text_file(&ro_user, "Photos/Vacances/zeta.txt")

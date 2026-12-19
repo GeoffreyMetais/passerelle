@@ -389,6 +389,7 @@ pub async fn upload_files(
     ApiError,
 > {
     let ip = extract_client_ip(&headers, &extensions);
+    actor.require_scope(crate::domain::entities::ApiTokenScope::FilesWrite)?;
     let mut destination_dir = query.destination_dir.unwrap_or_default();
     let mut overwrite = query.overwrite.unwrap_or(false);
     let mut uploaded = Vec::new();

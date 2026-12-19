@@ -1530,6 +1530,81 @@ class CoreDataRepositoriesTest {
         assertEquals(1_048_576L, cleanup.freedBytes)
         assertEquals(3L, cleanup.removedItems)
     }
+
+    @Test
+    fun `api token repository lists creates and revokes tokens with reactive SSOT`() = runTest {
+        val tokenJson = """
+            {
+              "id": "01936d8a-7c10-7000-8000-000000000301",
+              "name": "Laptop CLI",
+              "tokenPrefix": "pat_a1b2c3d4",
+              "scopes": ["files:read", "shares:write", "requests:write"],
+              "expiresAt": "2027-01-19T12:00:00Z",
+              "lastUsedAt": "2026-12-19T12:05:00Z",
+              "createdAt": "2026-12-19T12:00:00Z"
+            }
+        """.trimIndent()
+        var lastCreateBody: String? = null
+        val mockEngine = MockEngine { request ->
+            when {
+                request.url.encodedPath == "/api/v1/auth/tokens" && request.method == HttpMethod.Get -> respond(
+                    content = "[$tokenJson]",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+                request.url.encodedPath == "/api/v1/auth/tokens" && request.method == HttpMethod.Post -> {
+                    lastCreateBody = (request.body as TextContent).text
+                    respond(
+                        content = """{"token":$tokenJson,"secret":"pat_a1b2c3d4_fullsecret"}""",
+                        status = HttpStatusCode.Created,
+                        headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                }
+                request.url.encodedPath == "/api/v1/auth/tokens/01936d8a-7c10-7000-8000-000000000301" &&
+                    request.method == HttpMethod.Delete -> respond("", HttpStatusCode.NoContent)
+                else -> respond("{}", HttpStatusCode.NotFound)
+            }
+        }
+        val urlProvider = FixedServerUrlProvider("https://s.domaine.fr")
+        val client = createPasserelleHttpClient(mockEngine, urlProvider, InMemorySessionStore())
+        val repo = fr.passerelle.client.core.data.repository.ApiTokenRepositoryImpl(client, urlProvider)
+
+        assertTrue(repo.observeTokens().value.isEmpty())
+
+        val created = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.CreatedApiToken>>(
+            repo.createToken(
+                name = "Laptop CLI",
+                scopes = listOf(
+                    fr.passerelle.client.core.domain.model.ApiTokenScope.FILES_READ,
+                    fr.passerelle.client.core.domain.model.ApiTokenScope.SHARES_WRITE,
+                    fr.passerelle.client.core.domain.model.ApiTokenScope.REQUESTS_WRITE,
+                ),
+                expiresInSeconds = 2_592_000L,
+            )
+        ).data
+
+        assertEquals("pat_a1b2c3d4_fullsecret", created.secret)
+        assertEquals("pat_a1b2c3d4", created.token.tokenPrefix)
+        assertEquals(
+            listOf(
+                fr.passerelle.client.core.domain.model.ApiTokenScope.FILES_READ,
+                fr.passerelle.client.core.domain.model.ApiTokenScope.SHARES_WRITE,
+                fr.passerelle.client.core.domain.model.ApiTokenScope.REQUESTS_WRITE,
+            ),
+            created.token.scopes,
+        )
+        assertTrue(lastCreateBody!!.contains(""""name":"Laptop CLI""""))
+        assertTrue(lastCreateBody!!.contains(""""files:read""""))
+        assertTrue(lastCreateBody!!.contains(""""expiresInSeconds":2592000"""))
+        assertEquals(1, repo.observeTokens().value.size)
+
+        val listed = assertIs<Resource.Success<List<fr.passerelle.client.core.domain.model.ApiTokenInfo>>>(
+            repo.getTokens()
+        ).data
+        assertEquals(1, listed.size)
+        assertEquals("01936d8a-7c10-7000-8000-000000000301", repo.observeTokens().value.single().id)
+
+        assertIs<Resource.Success<Unit>>(repo.deleteToken("01936d8a-7c10-7000-8000-000000000301"))
+        assertTrue(repo.observeTokens().value.isEmpty())
+    }
 }
-
-

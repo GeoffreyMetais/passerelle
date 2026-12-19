@@ -1,16 +1,16 @@
 use crate::application::auth_use_cases::AuthenticatedActor;
 use crate::domain::entities::{
-    AccessScope, AccessTokenClaims, DirectoryListing, FileEntry, RootFolder, ShareLink, SortBy,
-    SortOrder, TwoFactorTokenClaims, TwoFactorTokenKind, User, UserInvite, UserRole, UserSession,
-    UserTotpConfig, UserTwoFactorSummary, WebAuthnChallenge, WebAuthnChallengePurpose,
+    AccessScope, AccessTokenClaims, ApiToken, DirectoryListing, FileEntry, RootFolder, ShareLink,
+    SortBy, SortOrder, TwoFactorTokenClaims, TwoFactorTokenKind, User, UserInvite, UserRole,
+    UserSession, UserTotpConfig, UserTwoFactorSummary, WebAuthnChallenge, WebAuthnChallengePurpose,
     WebAuthnCredential,
 };
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
-    DirectoryContents, FileMetadata, FileMutationPort, FileSystemPort, InviteRepository,
-    PasswordHasher, RootRegistryPort, SessionRepository, SharePatch, ShareRepository,
-    ThumbnailPayload, ThumbnailPort, TokenService, TwoFactorRepository, UploadStoragePort,
-    UserPatch, UserRepository,
+    ApiTokenRepository, DirectoryContents, FileMetadata, FileMutationPort, FileSystemPort,
+    InviteRepository, PasswordHasher, RootRegistryPort, SessionRepository, SharePatch,
+    ShareRepository, ThumbnailPayload, ThumbnailPort, TokenService, TwoFactorRepository,
+    UploadStoragePort, UserPatch, UserRepository,
 };
 use crate::domain::value_objects::{EntryName, RelativeFilePath, RootName, Slug};
 use async_trait::async_trait;
@@ -28,6 +28,7 @@ pub fn test_admin_actor() -> AuthenticatedActor {
         username: "admin".to_string(),
         role: UserRole::Admin,
         access_scope: AccessScope::Admin,
+        token_scopes: None,
     }
 }
 
@@ -388,6 +389,80 @@ impl SessionRepository for FakeSessionRepository {
             .lock()
             .map_err(|e| DomainError::Internal(e.to_string()))?;
         sessions.retain(|s| s.user_id != user_id || s.id == keep_session_id);
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub struct FakeApiTokenRepository {
+    pub tokens: Mutex<Vec<ApiToken>>,
+}
+
+#[async_trait]
+impl ApiTokenRepository for FakeApiTokenRepository {
+    async fn create(&self, token: &ApiToken) -> Result<(), DomainError> {
+        let mut tokens = self
+            .tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        tokens.push(token.clone());
+        Ok(())
+    }
+
+    async fn find_by_hash(&self, token_hash: &str) -> Result<Option<ApiToken>, DomainError> {
+        let tokens = self
+            .tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(tokens.iter().find(|t| t.token_hash == token_hash).cloned())
+    }
+
+    async fn find_by_id(&self, id: Uuid) -> Result<Option<ApiToken>, DomainError> {
+        let tokens = self
+            .tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(tokens.iter().find(|t| t.id == id).cloned())
+    }
+
+    async fn list_by_user(&self, user_id: Uuid) -> Result<Vec<ApiToken>, DomainError> {
+        let tokens = self
+            .tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        Ok(tokens
+            .iter()
+            .filter(|t| t.user_id == user_id)
+            .cloned()
+            .collect())
+    }
+
+    async fn touch_last_used(&self, id: Uuid, now: DateTime<Utc>) -> Result<(), DomainError> {
+        let mut tokens = self
+            .tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        if let Some(t) = tokens.iter_mut().find(|t| t.id == id) {
+            t.last_used_at = Some(now);
+        }
+        Ok(())
+    }
+
+    async fn delete_by_id(&self, id: Uuid) -> Result<(), DomainError> {
+        let mut tokens = self
+            .tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        tokens.retain(|t| t.id != id);
+        Ok(())
+    }
+
+    async fn delete_by_user(&self, user_id: Uuid) -> Result<(), DomainError> {
+        let mut tokens = self
+            .tokens
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        tokens.retain(|t| t.user_id != user_id);
         Ok(())
     }
 }
@@ -1036,6 +1111,12 @@ impl TokenService for FakeTokenService {
         let mut c = self.counter.lock().unwrap_or_else(|e| e.into_inner());
         *c += 1;
         format!("inv_fake_{}", *c)
+    }
+
+    fn generate_api_token(&self) -> String {
+        let mut c = self.counter.lock().unwrap_or_else(|e| e.into_inner());
+        *c += 1;
+        format!("pat_fake_{:016x}", *c)
     }
 
     fn hash_refresh_token(&self, token: &str) -> String {

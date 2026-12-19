@@ -3,7 +3,9 @@ package fr.passerelle.client.feature.settings.presentation
 import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
 import fr.passerelle.client.core.designsystem.error.UiError
 import fr.passerelle.client.core.domain.error.AppError
+import fr.passerelle.client.core.domain.model.ApiTokenInfo
 import fr.passerelle.client.core.domain.model.AuditEvent
+import fr.passerelle.client.core.domain.model.CreatedApiToken
 import fr.passerelle.client.core.domain.model.CreatedInvite
 import fr.passerelle.client.core.domain.model.CurrentUser
 import fr.passerelle.client.core.domain.model.RootFolder
@@ -19,6 +21,7 @@ import fr.passerelle.client.core.domain.model.Webhook
 
 enum class SettingsSection {
     CONNECTION,
+    API_TOKENS,
     FOLDERS,
     USERS,
     AUDIT,
@@ -29,6 +32,7 @@ enum class SettingsSection {
 fun availableSettingsSections(isAdmin: Boolean): List<SettingsSection> = if (isAdmin) {
     listOf(
         SettingsSection.CONNECTION,
+        SettingsSection.API_TOKENS,
         SettingsSection.FOLDERS,
         SettingsSection.USERS,
         SettingsSection.AUDIT,
@@ -36,7 +40,10 @@ fun availableSettingsSections(isAdmin: Boolean): List<SettingsSection> = if (isA
         SettingsSection.STORAGE,
     )
 } else {
-    listOf(SettingsSection.CONNECTION)
+    listOf(
+        SettingsSection.CONNECTION,
+        SettingsSection.API_TOKENS,
+    )
 }
 
 data class SettingsUiState(
@@ -61,6 +68,13 @@ data class SettingsUiState(
     val deletingSecurityKeyIds: Set<String> = emptySet(),
     val securityPolicy: SecurityPolicy? = null,
     val isUpdatingSecurityPolicy: Boolean = false,
+    val apiTokens: List<ApiTokenInfo> = emptyList(),
+    val isLoadingApiTokens: Boolean = false,
+    val isSubmittingApiToken: Boolean = false,
+    val isCreateApiTokenOpen: Boolean = false,
+    val createdApiToken: CreatedApiToken? = null,
+    val pendingDeleteApiToken: ApiTokenInfo? = null,
+    val deletingApiTokenIds: Set<String> = emptySet(),
     val rootFolders: List<RootFolder> = emptyList(),
     val isLoadingRoots: Boolean = false,
     val isSubmittingRoot: Boolean = false,
@@ -139,6 +153,9 @@ sealed interface SettingsUiEvent {
     data class WebhookTestSucceeded(val statusCode: Int?) : SettingsUiEvent
     data class WebhookTestFailed(val statusCode: Int?, val errorMessage: String?) : SettingsUiEvent
     data class StorageCleaned(val freedBytes: Long, val removedItems: Long) : SettingsUiEvent
+    data object ApiTokenCreated : SettingsUiEvent
+    data object ApiTokenRevoked : SettingsUiEvent
+    data object ApiTokenSecretCopied : SettingsUiEvent
     data class Error(val error: UiError) : SettingsUiEvent
 }
 
@@ -165,7 +182,7 @@ internal fun AppError.toSettingsUiError(): UiError = when (this) {
     AppError.TimeoutError -> UiError(ErrorMessageKey.TIMEOUT_ERROR)
     is AppError.ServerError -> UiError(ErrorMessageKey.SERVER_ERROR, statusCode)
     is AppError.ValidationError -> when (field) {
-        "path", "name" -> UiError(ErrorMessageKey.REQUIRED_FIELDS)
+        "path", "name", "scopes", "expiresInSeconds" -> UiError(ErrorMessageKey.REQUIRED_FIELDS)
         "username" -> UiError(ErrorMessageKey.INVALID_USERNAME)
         "password", "newPassword" -> UiError(ErrorMessageKey.PASSWORD_TOO_SHORT)
         "code" -> UiError(ErrorMessageKey.INVALID_TWO_FACTOR_CODE)

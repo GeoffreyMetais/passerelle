@@ -256,3 +256,23 @@ Passerelle strictly applies the **Clean Architecture** and **TDD (Red → Green 
 | `AUDIT_RETENTION_DAYS` | `90` | Number of days before old audit events are automatically pruned. |
 | `WEBHOOK_ALLOW_PRIVATE_NETWORKS` | `false` | Set to `true` only to allow webhooks targeting private/LAN/loopback hosts (e.g., local ntfy/Gotify). |
 | `EXPIRED_UPLOAD_GRACE_DAYS` | `7` | Days to wait before automatically removing uploaded files for expired/revoked shares. |
+
+### Official CLI (`cli/` — `passerelle`)
+
+Build and run the Rust CLI using a Personal Access Token created in **Settings → API Tokens**:
+
+```bash
+cd cli
+cargo build --release
+
+# Save credentials in ~/.config/passerelle/config.toml (chmod 0600)
+passerelle login --url https://s.domaine.fr --token pat_...
+
+# Or override via environment variables: PASSERELLE_URL / PASSERELLE_TOKEN
+passerelle ls Photos/Holidays
+passerelle upload ./report.pdf rw/Inbox
+passerelle share Photos/Holidays/beach.jpg --ttl 24h --max-downloads 3 --qr
+passerelle share ./archive.tar.gz --upload --ttl 7d
+echo "top secret" | passerelle paste --burn --e2ee --qr
+passerelle request create rw/Inbox --title "Client Uploads" --max-files 10 --ext pdf,png --qr
+```

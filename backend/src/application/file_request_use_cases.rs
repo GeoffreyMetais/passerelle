@@ -1,5 +1,5 @@
 use crate::application::auth_use_cases::AuthenticatedActor;
-use crate::domain::entities::FileRequest;
+use crate::domain::entities::{ApiTokenScope, FileRequest};
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{
     FileMutationPort, FileRequestPatch, FileRequestRepository, FileSystemPort, PasswordHasher,
@@ -164,6 +164,7 @@ impl FileRequestUseCases {
         actor: &AuthenticatedActor,
         cmd: CreateFileRequestCommand,
     ) -> Result<FileRequestDto, DomainError> {
+        actor.require_scope(ApiTokenScope::RequestsWrite)?;
         let title = cmd.title.trim();
         if title.is_empty() || title.len() > 120 {
             return Err(DomainError::ValidationError(
@@ -249,6 +250,7 @@ impl FileRequestUseCases {
         &self,
         actor: &AuthenticatedActor,
     ) -> Result<Vec<FileRequestDto>, DomainError> {
+        actor.require_scope(ApiTokenScope::RequestsWrite)?;
         let now = Utc::now();
         let list = self.requests.list(actor.owner_filter()).await?;
         Ok(list.iter().map(|r| self.to_dto(r, now)).collect())
@@ -260,6 +262,7 @@ impl FileRequestUseCases {
         id: Uuid,
         cmd: UpdateFileRequestCommand,
     ) -> Result<FileRequestDto, DomainError> {
+        actor.require_scope(ApiTokenScope::RequestsWrite)?;
         self.verify_ownership(actor, id).await?;
 
         let new_password_hash = match cmd.new_password {
@@ -302,6 +305,7 @@ impl FileRequestUseCases {
         actor: &AuthenticatedActor,
         id: Uuid,
     ) -> Result<(), DomainError> {
+        actor.require_scope(ApiTokenScope::RequestsWrite)?;
         self.verify_ownership(actor, id).await?;
         self.requests.delete(id).await
     }
@@ -311,6 +315,7 @@ impl FileRequestUseCases {
         actor: &AuthenticatedActor,
         id: Uuid,
     ) -> Result<String, DomainError> {
+        actor.require_scope(ApiTokenScope::RequestsWrite)?;
         let req = self.verify_ownership(actor, id).await?;
         let url = format!("{}/r/{}", self.public_base_url, req.slug.as_str());
         let code = QrCode::new(url.as_bytes())

@@ -495,10 +495,59 @@ private class FakeSecurityKeyProviderForSettingsVm : SecurityKeyProvider {
 
 private class FakePlatformActionsForSettingsVm : fr.passerelle.client.core.platform.PlatformActions {
     override val deviceName: String = "Test"
-    override fun copyToClipboard(text: String) {}
+    var lastCopiedText: String? = null
+    override fun copyToClipboard(text: String) {
+        lastCopiedText = text
+    }
     override suspend fun shareLink(url: String, title: String) =
         fr.passerelle.client.core.platform.ShareOutcome.COPIED_TO_CLIPBOARD
     override fun openExternalUrl(url: String) {}
+}
+
+private class FakeApiTokenRepositoryForSettingsVm :
+    fr.passerelle.client.core.domain.repository.ApiTokenRepository {
+    val tokensFlow = MutableStateFlow<List<fr.passerelle.client.core.domain.model.ApiTokenInfo>>(emptyList())
+    var getTokensCalls = 0
+    var lastCreatedExpiresInSeconds: Long? = null
+    var nextDeleteError: AppError? = null
+
+    override fun observeTokens(): StateFlow<List<fr.passerelle.client.core.domain.model.ApiTokenInfo>> =
+        tokensFlow
+
+    override suspend fun getTokens(): Resource<List<fr.passerelle.client.core.domain.model.ApiTokenInfo>> {
+        getTokensCalls++
+        return Resource.Success(tokensFlow.value)
+    }
+
+    override suspend fun createToken(
+        name: String,
+        scopes: List<fr.passerelle.client.core.domain.model.ApiTokenScope>,
+        expiresInSeconds: Long?,
+    ): Resource<fr.passerelle.client.core.domain.model.CreatedApiToken> {
+        lastCreatedExpiresInSeconds = expiresInSeconds
+        val created = fr.passerelle.client.core.domain.model.ApiTokenInfo(
+            id = "pat-${tokensFlow.value.size + 1}",
+            name = name,
+            tokenPrefix = "pat_deadbeef",
+            scopes = scopes,
+            expiresAt = expiresInSeconds?.let { NOW },
+            lastUsedAt = null,
+            createdAt = NOW,
+        )
+        tokensFlow.value = listOf(created) + tokensFlow.value
+        return Resource.Success(
+            fr.passerelle.client.core.domain.model.CreatedApiToken(
+                token = created,
+                secret = "pat_deadbeef_secret_value",
+            )
+        )
+    }
+
+    override suspend fun deleteToken(id: String): Resource<Unit> {
+        nextDeleteError?.let { return Resource.Error(it) }
+        tokensFlow.value = tokensFlow.value.filterNot { it.id == id }
+        return Resource.Success(Unit)
+    }
 }
 
 private class FakeAdminOpsRepositoryForSettingsVm :
@@ -623,7 +672,9 @@ class SettingsViewModelTest {
     private lateinit var userRepo: FakeUserManagementRepositoryForSettingsVm
     private lateinit var twoFactorRepo: FakeTwoFactorRepositoryForSettingsVm
     private lateinit var adminOpsRepo: FakeAdminOpsRepositoryForSettingsVm
+    private lateinit var apiTokenRepo: FakeApiTokenRepositoryForSettingsVm
     private lateinit var securityKeyProvider: FakeSecurityKeyProviderForSettingsVm
+    private lateinit var platformActions: FakePlatformActionsForSettingsVm
     private lateinit var viewModel: SettingsViewModel
 
     @BeforeTest
@@ -634,7 +685,9 @@ class SettingsViewModelTest {
         userRepo = FakeUserManagementRepositoryForSettingsVm()
         twoFactorRepo = FakeTwoFactorRepositoryForSettingsVm()
         adminOpsRepo = FakeAdminOpsRepositoryForSettingsVm()
+        apiTokenRepo = FakeApiTokenRepositoryForSettingsVm()
         securityKeyProvider = FakeSecurityKeyProviderForSettingsVm()
+        platformActions = FakePlatformActionsForSettingsVm()
         viewModel = SettingsViewModel(
             observeRootFoldersUseCase = ObserveRootFoldersUseCase(rootRepo),
             getRootFoldersUseCase = GetRootFoldersUseCase(rootRepo),
@@ -680,8 +733,12 @@ class SettingsViewModelTest {
             testWebhookUseCase = fr.passerelle.client.core.domain.usecase.TestWebhookUseCase(adminOpsRepo),
             getStorageStatsUseCase = fr.passerelle.client.core.domain.usecase.GetStorageStatsUseCase(adminOpsRepo),
             runStorageCleanupUseCase = fr.passerelle.client.core.domain.usecase.RunStorageCleanupUseCase(adminOpsRepo),
+            observeApiTokensUseCase = fr.passerelle.client.core.domain.usecase.ObserveApiTokensUseCase(apiTokenRepo),
+            refreshApiTokensUseCase = fr.passerelle.client.core.domain.usecase.RefreshApiTokensUseCase(apiTokenRepo),
+            createApiTokenUseCase = fr.passerelle.client.core.domain.usecase.CreateApiTokenUseCase(apiTokenRepo),
+            deleteApiTokenUseCase = fr.passerelle.client.core.domain.usecase.DeleteApiTokenUseCase(apiTokenRepo),
             securityKeyProvider = securityKeyProvider,
-            platformActions = FakePlatformActionsForSettingsVm(),
+            platformActions = platformActions,
         )
     }
 
@@ -996,11 +1053,12 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `admin sees all six settings sections in order and navigates compact detail`() = runTest {
+    fun `admin sees all seven settings sections in order and navigates compact detail`() = runTest {
         val initial = viewModel.uiState.value
         assertEquals(
             listOf(
                 SettingsSection.CONNECTION,
+                SettingsSection.API_TOKENS,
                 SettingsSection.FOLDERS,
                 SettingsSection.USERS,
                 SettingsSection.AUDIT,
@@ -1011,6 +1069,10 @@ class SettingsViewModelTest {
         )
         assertEquals(SettingsSection.CONNECTION, initial.selectedSection)
         assertFalse(initial.isCompactDetailOpen)
+
+        viewModel.selectSection(SettingsSection.API_TOKENS)
+        assertEquals(SettingsSection.API_TOKENS, viewModel.uiState.value.selectedSection)
+        assertTrue(viewModel.uiState.value.isCompactDetailOpen)
 
         viewModel.selectSection(SettingsSection.FOLDERS)
         assertEquals(SettingsSection.FOLDERS, viewModel.uiState.value.selectedSection)
@@ -1033,7 +1095,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `non-admin user only sees connection section and cannot select admin-only sections`() = runTest {
+    fun `non-admin user sees connection and api tokens sections and cannot select admin-only sections`() = runTest {
         authRepo.currentUser.value = fr.passerelle.client.core.domain.model.CurrentUser(
             id = "user-1",
             username = "alice",
@@ -1043,8 +1105,18 @@ class SettingsViewModelTest {
         )
 
         val state = viewModel.uiState.value
-        assertEquals(listOf(SettingsSection.CONNECTION), state.availableSections)
+        assertEquals(
+            listOf(SettingsSection.CONNECTION, SettingsSection.API_TOKENS),
+            state.availableSections,
+        )
         assertEquals(SettingsSection.CONNECTION, state.selectedSection)
+
+        viewModel.selectSection(SettingsSection.API_TOKENS)
+        assertEquals(SettingsSection.API_TOKENS, viewModel.uiState.value.selectedSection)
+        assertTrue(viewModel.uiState.value.isCompactDetailOpen)
+
+        viewModel.selectSection(SettingsSection.CONNECTION)
+        viewModel.closeCompactDetail()
 
         listOf(
             SettingsSection.FOLDERS,
@@ -1074,7 +1146,10 @@ class SettingsViewModelTest {
         )
 
         val downgraded = viewModel.uiState.value
-        assertEquals(listOf(SettingsSection.CONNECTION), downgraded.availableSections)
+        assertEquals(
+            listOf(SettingsSection.CONNECTION, SettingsSection.API_TOKENS),
+            downgraded.availableSections,
+        )
         assertEquals(SettingsSection.CONNECTION, downgraded.selectedSection)
         assertFalse(downgraded.isCompactDetailOpen)
     }
@@ -1188,6 +1263,68 @@ class SettingsViewModelTest {
         assertFalse(viewModel.uiState.value.isStorageCleanupConfirmOpen)
         assertEquals(0L, viewModel.uiState.value.storageStats?.expiredOrRevokedSharesCount)
         assertEquals(0L, viewModel.uiState.value.storageStats?.orphanUploadsCount)
+    }
+
+    @Test
+    fun `api token create shows one-time secret copies dismisses updates SSOT and revokes`() = runTest {
+        assertTrue(apiTokenRepo.getTokensCalls >= 1)
+
+        viewModel.openCreateApiToken()
+        assertTrue(viewModel.uiState.value.isCreateApiTokenOpen)
+
+        viewModel.events.test {
+            viewModel.submitCreateApiToken(
+                name = "Laptop CLI",
+                scopes = listOf(
+                    fr.passerelle.client.core.domain.model.ApiTokenScope.FILES_READ,
+                    fr.passerelle.client.core.domain.model.ApiTokenScope.SHARES_WRITE,
+                ),
+                expiresInSeconds = 2_592_000L,
+            )
+            assertEquals(SettingsUiEvent.ApiTokenCreated, awaitItem())
+
+            val stateAfterCreate = viewModel.uiState.value
+            assertFalse(stateAfterCreate.isCreateApiTokenOpen)
+            assertEquals(2_592_000L, apiTokenRepo.lastCreatedExpiresInSeconds)
+            assertEquals("pat_deadbeef_secret_value", stateAfterCreate.createdApiToken?.secret)
+            assertEquals(1, stateAfterCreate.apiTokens.size)
+            assertEquals("Laptop CLI", stateAfterCreate.apiTokens.single().name)
+
+            viewModel.copyApiTokenSecret("pat_deadbeef_secret_value")
+            assertEquals("pat_deadbeef_secret_value", platformActions.lastCopiedText)
+            assertEquals(SettingsUiEvent.ApiTokenSecretCopied, awaitItem())
+
+            viewModel.dismissCreatedApiToken()
+            assertNull(viewModel.uiState.value.createdApiToken)
+
+            val token = viewModel.uiState.value.apiTokens.single()
+            viewModel.requestDeleteApiToken(token)
+            assertEquals(token.id, viewModel.uiState.value.pendingDeleteApiToken?.id)
+
+            viewModel.confirmDeleteApiToken()
+            assertEquals(SettingsUiEvent.ApiTokenRevoked, awaitItem())
+            assertNull(viewModel.uiState.value.pendingDeleteApiToken)
+            assertTrue(viewModel.uiState.value.apiTokens.isEmpty())
+            assertTrue(viewModel.uiState.value.deletingApiTokenIds.isEmpty())
+        }
+    }
+
+    @Test
+    fun `api token create rejects invalid input and emits error event`() = runTest {
+        viewModel.openCreateApiToken()
+        viewModel.events.test {
+            viewModel.submitCreateApiToken(
+                name = "   ",
+                scopes = listOf(fr.passerelle.client.core.domain.model.ApiTokenScope.FILES_READ),
+                expiresInSeconds = null,
+            )
+            val event = awaitItem()
+            assertTrue(event is SettingsUiEvent.Error)
+            assertEquals(ErrorMessageKey.REQUIRED_FIELDS, event.error.key)
+        }
+        assertTrue(viewModel.uiState.value.isCreateApiTokenOpen)
+        assertNull(viewModel.uiState.value.createdApiToken)
+        assertTrue(viewModel.uiState.value.apiTokens.isEmpty())
     }
 }
 

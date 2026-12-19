@@ -131,6 +131,7 @@ pub async fn logout(
     State(state): State<AppState>,
     AuthUser(actor): AuthUser,
 ) -> Result<StatusCode, ApiError> {
+    actor.require_session()?;
     state.auth.logout(actor.session_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -148,6 +149,7 @@ pub async fn change_password(
     AuthUser(actor): AuthUser,
     Json(payload): Json<ChangePasswordCommand>,
 ) -> Result<StatusCode, ApiError> {
+    actor.require_session()?;
     state
         .auth
         .change_password(actor.user_id, actor.session_id, payload)
@@ -165,6 +167,7 @@ pub async fn list_sessions(
     State(state): State<AppState>,
     AuthUser(actor): AuthUser,
 ) -> Result<Json<SessionsResponse>, ApiError> {
+    actor.require_session()?;
     let sessions = state
         .auth
         .list_sessions(actor.user_id, actor.session_id)
@@ -177,6 +180,7 @@ pub async fn revoke_session(
     AuthUser(actor): AuthUser,
     Path(id): Path<Uuid>,
 ) -> Result<StatusCode, ApiError> {
+    actor.require_session()?;
     state.auth.revoke_session(actor.user_id, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -185,6 +189,7 @@ pub async fn revoke_other_sessions(
     State(state): State<AppState>,
     AuthUser(actor): AuthUser,
 ) -> Result<StatusCode, ApiError> {
+    actor.require_session()?;
     state
         .auth
         .revoke_other_sessions(actor.user_id, actor.session_id)

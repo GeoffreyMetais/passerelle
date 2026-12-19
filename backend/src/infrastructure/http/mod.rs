@@ -6,6 +6,7 @@ pub mod handlers_public;
 pub mod handlers_requests;
 pub mod handlers_roots;
 pub mod handlers_shares;
+pub mod handlers_tokens;
 pub mod handlers_two_factor;
 pub mod handlers_users;
 pub mod rate_limit;
@@ -40,6 +41,14 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
         .route(
             "/api/v1/auth/sessions/{id}",
             delete(handlers_auth::revoke_session),
+        )
+        .route(
+            "/api/v1/auth/tokens",
+            get(handlers_tokens::list_tokens).post(handlers_tokens::create_token),
+        )
+        .route(
+            "/api/v1/auth/tokens/{id}",
+            delete(handlers_tokens::delete_token),
         )
         // Two-factor login verification & onboarding
         .route(

@@ -51,6 +51,10 @@ val settingsModule = module {
             testWebhookUseCase = get(),
             getStorageStatsUseCase = get(),
             runStorageCleanupUseCase = get(),
+            observeApiTokensUseCase = get(),
+            refreshApiTokensUseCase = get(),
+            createApiTokenUseCase = get(),
+            deleteApiTokenUseCase = get(),
             securityKeyProvider = get(),
             platformActions = get(),
         )

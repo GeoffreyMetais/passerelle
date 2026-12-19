@@ -102,6 +102,7 @@ pub async fn create_uploaded_file_share(
     mut multipart: Multipart,
 ) -> Result<(StatusCode, Json<ShareDto>), ApiError> {
     let ip = extract_client_ip(&headers, &extensions);
+    actor.require_scope(crate::domain::entities::ApiTokenScope::SharesWrite)?;
     let mut filename = "file".to_string();
     let mut mime_type = None;
     let mut custom_slug = None;
