@@ -18,6 +18,43 @@ import fr.passerelle.client.core.domain.repository.ShareRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 
+private val SHARE_SLUG_REGEX = Regex("^[a-zA-Z0-9_-]{3,64}$")
+
+private inline fun validateShareFields(
+    customSlug: String?,
+    expiresInSeconds: Long?,
+    maxDownloads: Long?,
+    onError: (AppError) -> Nothing,
+): String? {
+    val normalizedSlug = customSlug?.trim()?.takeIf { it.isNotEmpty() }
+    if (normalizedSlug != null) {
+        if (normalizedSlug.lowercase() in CreateShareUseCase.RESERVED_SLUGS) {
+            onError(AppError.ReservedSlug)
+        }
+        if (!SHARE_SLUG_REGEX.matches(normalizedSlug)) {
+            onError(AppError.InvalidSlugFormat)
+        }
+    }
+    if (expiresInSeconds != null && expiresInSeconds <= 0L) {
+        onError(AppError.ValidationError("expiresInSeconds", "Must be positive"))
+    }
+    if (maxDownloads != null && maxDownloads <= 0L) {
+        onError(AppError.ValidationError("maxDownloads", "Must be positive"))
+    }
+    return normalizedSlug
+}
+
+private inline fun normalizeRequiredPaths(
+    paths: List<String>,
+    onError: (AppError) -> Nothing,
+): List<String> {
+    val normalizedPaths = paths.map { it.trim().trim('/') }.filter { it.isNotEmpty() }
+    if (normalizedPaths.isEmpty()) {
+        onError(AppError.ValidationError("paths", "At least one path is required"))
+    }
+    return normalizedPaths
+}
+
 class LoginUseCase(
     private val authRepository: AuthRepository,
 ) {
@@ -156,20 +193,12 @@ class CreateShareUseCase(
 ) {
     suspend operator fun invoke(params: CreateShareParams): Resource<ShareLink> {
         val normalizedPath = params.relativePath.trim().trim('/')
-        val normalizedSlug = params.customSlug?.trim()?.takeIf { it.isNotEmpty() }
-        if (normalizedSlug != null) {
-            if (normalizedSlug.lowercase() in RESERVED_SLUGS) {
-                return Resource.Error(AppError.ReservedSlug)
-            }
-            if (!SLUG_REGEX.matches(normalizedSlug)) {
-                return Resource.Error(AppError.InvalidSlugFormat)
-            }
-        }
-        if (params.expiresInSeconds != null && params.expiresInSeconds <= 0L) {
-            return Resource.Error(AppError.ValidationError("expiresInSeconds", "Must be positive"))
-        }
-        if (params.maxDownloads != null && params.maxDownloads <= 0) {
-            return Resource.Error(AppError.ValidationError("maxDownloads", "Must be positive"))
+        val normalizedSlug = validateShareFields(
+            customSlug = params.customSlug,
+            expiresInSeconds = params.expiresInSeconds,
+            maxDownloads = params.maxDownloads?.toLong(),
+        ) {
+            return Resource.Error(it)
         }
         val normalizedPassword = params.password?.takeIf { it.isNotEmpty() }
         return shareRepository.createShare(
@@ -182,7 +211,6 @@ class CreateShareUseCase(
     }
 
     companion object {
-        private val SLUG_REGEX = Regex("^[a-zA-Z0-9_-]{3,64}$")
         val RESERVED_SLUGS = setOf("api", "d", "health", "assets", "robots.txt", "favicon.ico")
     }
 }
@@ -206,20 +234,8 @@ class CreateTextShareUseCase(
         if (content.encodeToByteArray().size > 1024 * 1024) {
             return Resource.Error(AppError.PayloadTooLarge)
         }
-        val normalizedSlug = customSlug?.trim()?.takeIf { it.isNotEmpty() }
-        if (normalizedSlug != null) {
-            if (normalizedSlug.lowercase() in CreateShareUseCase.RESERVED_SLUGS) {
-                return Resource.Error(AppError.ReservedSlug)
-            }
-            if (!SLUG_REGEX.matches(normalizedSlug)) {
-                return Resource.Error(AppError.InvalidSlugFormat)
-            }
-        }
-        if (expiresInSeconds != null && expiresInSeconds <= 0L) {
-            return Resource.Error(AppError.ValidationError("expiresInSeconds", "Must be positive"))
-        }
-        if (maxDownloads != null && maxDownloads <= 0L) {
-            return Resource.Error(AppError.ValidationError("maxDownloads", "Must be positive"))
+        val normalizedSlug = validateShareFields(customSlug, expiresInSeconds, maxDownloads) {
+            return Resource.Error(it)
         }
         val normalizedPassword = password?.takeIf { it.isNotEmpty() }
         return shareRepository.createTextShare(
@@ -235,10 +251,6 @@ class CreateTextShareUseCase(
             expiresInSeconds = expiresInSeconds,
             maxDownloads = maxDownloads,
         )
-    }
-
-    companion object {
-        private val SLUG_REGEX = Regex("^[a-zA-Z0-9_-]{3,64}$")
     }
 }
 
@@ -261,20 +273,8 @@ class UploadAndShareFileUseCase(
         if (fileBytes.size > 1024L * 1024L * 1024L) {
             return Resource.Error(AppError.PayloadTooLarge)
         }
-        val normalizedSlug = customSlug?.trim()?.takeIf { it.isNotEmpty() }
-        if (normalizedSlug != null) {
-            if (normalizedSlug.lowercase() in CreateShareUseCase.RESERVED_SLUGS) {
-                return Resource.Error(AppError.ReservedSlug)
-            }
-            if (!SLUG_REGEX.matches(normalizedSlug)) {
-                return Resource.Error(AppError.InvalidSlugFormat)
-            }
-        }
-        if (expiresInSeconds != null && expiresInSeconds <= 0L) {
-            return Resource.Error(AppError.ValidationError("expiresInSeconds", "Must be positive"))
-        }
-        if (maxDownloads != null && maxDownloads <= 0L) {
-            return Resource.Error(AppError.ValidationError("maxDownloads", "Must be positive"))
+        val normalizedSlug = validateShareFields(customSlug, expiresInSeconds, maxDownloads) {
+            return Resource.Error(it)
         }
         val normalizedPassword = password?.takeIf { it.isNotEmpty() }
         return shareRepository.uploadAndShareFile(
@@ -286,10 +286,6 @@ class UploadAndShareFileUseCase(
             expiresInSeconds = expiresInSeconds,
             maxDownloads = maxDownloads,
         )
-    }
-
-    companion object {
-        private val SLUG_REGEX = Regex("^[a-zA-Z0-9_-]{3,64}$")
     }
 }
 
@@ -440,9 +436,8 @@ class PreviewDeleteFilesUseCase(
     suspend operator fun invoke(
         paths: List<String>,
     ): Resource<fr.passerelle.client.core.domain.model.FileDeletePreview> {
-        val normalizedPaths = paths.map { it.trim().trim('/') }.filter { it.isNotEmpty() }
-        if (normalizedPaths.isEmpty()) {
-            return Resource.Error(AppError.ValidationError("paths", "At least one path is required"))
+        val normalizedPaths = normalizeRequiredPaths(paths) {
+            return Resource.Error(it)
         }
         return fileRepository.previewDelete(normalizedPaths)
     }
@@ -454,9 +449,8 @@ class DeleteFilesUseCase(
     suspend operator fun invoke(
         paths: List<String>,
     ): Resource<fr.passerelle.client.core.domain.model.FileDeleteResult> {
-        val normalizedPaths = paths.map { it.trim().trim('/') }.filter { it.isNotEmpty() }
-        if (normalizedPaths.isEmpty()) {
-            return Resource.Error(AppError.ValidationError("paths", "At least one path is required"))
+        val normalizedPaths = normalizeRequiredPaths(paths) {
+            return Resource.Error(it)
         }
         return fileRepository.deleteFiles(normalizedPaths)
     }
@@ -470,9 +464,8 @@ class CopyFilesUseCase(
         destinationDir: String,
         overwrite: Boolean = false,
     ): Resource<List<FileItem>> {
-        val normalizedPaths = paths.map { it.trim().trim('/') }.filter { it.isNotEmpty() }
-        if (normalizedPaths.isEmpty()) {
-            return Resource.Error(AppError.ValidationError("paths", "At least one path is required"))
+        val normalizedPaths = normalizeRequiredPaths(paths) {
+            return Resource.Error(it)
         }
         return fileRepository.copyFiles(
             paths = normalizedPaths,
@@ -490,9 +483,8 @@ class MoveFilesUseCase(
         destinationDir: String,
         overwrite: Boolean = false,
     ): Resource<fr.passerelle.client.core.domain.model.FileMoveResult> {
-        val normalizedPaths = paths.map { it.trim().trim('/') }.filter { it.isNotEmpty() }
-        if (normalizedPaths.isEmpty()) {
-            return Resource.Error(AppError.ValidationError("paths", "At least one path is required"))
+        val normalizedPaths = normalizeRequiredPaths(paths) {
+            return Resource.Error(it)
         }
         return fileRepository.moveFiles(
             paths = normalizedPaths,

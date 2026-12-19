@@ -10,20 +10,10 @@ plugins {
 }
 
 kotlin {
-    androidLibrary {
+    android {
         namespace = "fr.passerelle.client.shared"
-        compileSdk {
-            version = release(libs.versions.android.compileSdk.get().toInt()) {
-                minorApiLevel = 1
-            }
-        }
-        minSdk = libs.versions.android.minSdk.get().toInt()
         androidResources {
             enable = true
-        }
-        withHostTestBuilder {}
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
         }
     }
 

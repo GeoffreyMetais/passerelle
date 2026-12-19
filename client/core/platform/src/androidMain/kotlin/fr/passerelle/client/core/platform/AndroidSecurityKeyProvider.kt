@@ -1,10 +1,15 @@
 package fr.passerelle.client.core.platform
 
+import fr.passerelle.client.core.domain.error.SecurityKeyErrorCode
+import fr.passerelle.client.core.domain.error.SecurityKeyException
+import fr.passerelle.client.core.domain.model.WebAuthnAssertionChallenge
+import fr.passerelle.client.core.domain.model.WebAuthnCreationChallenge
+
 private object UnsupportedSecurityKeyProvider : SecurityKeyProvider {
     override val isSupported: Boolean = false
 
     override suspend fun createCredential(
-        options: WebAuthnCreationOptions,
+        challenge: WebAuthnCreationChallenge,
     ): Result<WebAuthnRegistrationResult> = Result.failure(
         SecurityKeyException(
             code = SecurityKeyErrorCode.UNSUPPORTED,
@@ -13,7 +18,7 @@ private object UnsupportedSecurityKeyProvider : SecurityKeyProvider {
     )
 
     override suspend fun getAssertion(
-        options: WebAuthnRequestOptions,
+        challenge: WebAuthnAssertionChallenge,
     ): Result<WebAuthnAssertionResult> = Result.failure(
         SecurityKeyException(
             code = SecurityKeyErrorCode.UNSUPPORTED,

@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -19,7 +21,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.theme.Spacing
 
 /**
@@ -46,7 +47,7 @@ fun PasserelleBrandMark(
         ) {
             Box(contentAlignment = Alignment.Center) {
                 Icon(
-                    imageVector = PasserelleIcons.SwapHoriz,
+                    imageVector = Icons.Default.SwapHoriz,
                     contentDescription = null,
                     modifier = Modifier.size(iconSize * 0.56f),
                 )

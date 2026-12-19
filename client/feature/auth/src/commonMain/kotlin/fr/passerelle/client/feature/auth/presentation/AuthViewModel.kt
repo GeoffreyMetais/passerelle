@@ -5,12 +5,12 @@ import androidx.lifecycle.viewModelScope
 import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
 import fr.passerelle.client.core.designsystem.error.UiError
 import fr.passerelle.client.core.domain.error.AppError
+import fr.passerelle.client.core.domain.error.Resource
 import fr.passerelle.client.core.domain.error.onError
 import fr.passerelle.client.core.domain.error.onSuccess
+import fr.passerelle.client.core.domain.error.toSecurityKeyAppError
 import fr.passerelle.client.core.domain.model.LoginResult
 import fr.passerelle.client.core.domain.model.TwoFactorMethod
-import fr.passerelle.client.core.domain.model.WebAuthnAssertionChallenge
-import fr.passerelle.client.core.domain.model.WebAuthnCreationChallenge
 import fr.passerelle.client.core.domain.usecase.AcceptInviteUseCase
 import fr.passerelle.client.core.domain.usecase.CompleteOnboardingSessionUseCase
 import fr.passerelle.client.core.domain.usecase.FinishWebAuthnLoginUseCase
@@ -24,18 +24,10 @@ import fr.passerelle.client.core.domain.usecase.PreviewInviteUseCase
 import fr.passerelle.client.core.domain.usecase.SetupFirstAdminUseCase
 import fr.passerelle.client.core.domain.usecase.StartWebAuthnLoginUseCase
 import fr.passerelle.client.core.domain.usecase.VerifyTwoFactorLoginUseCase
+import fr.passerelle.client.core.domain.usecase.normalizeSecurityKeyName
 import fr.passerelle.client.core.platform.PlatformActions
-import fr.passerelle.client.core.platform.SecurityKeyErrorCode
-import fr.passerelle.client.core.platform.SecurityKeyException
 import fr.passerelle.client.core.platform.SecurityKeyProvider
 import fr.passerelle.client.core.platform.ServerUrlProvider
-import fr.passerelle.client.core.platform.WebAuthnAuthenticatorSelection
-import fr.passerelle.client.core.platform.WebAuthnCreationOptions
-import fr.passerelle.client.core.platform.WebAuthnCredentialDescriptor
-import fr.passerelle.client.core.platform.WebAuthnPubKeyCredParam
-import fr.passerelle.client.core.platform.WebAuthnRelyingParty
-import fr.passerelle.client.core.platform.WebAuthnRequestOptions
-import fr.passerelle.client.core.platform.WebAuthnUserEntity
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -310,19 +302,18 @@ class AuthViewModel(
             val targetUrl = LoginUseCase.normalizeServerUrl(resolvedUrl) ?: resolvedUrl
             _uiState.update { it.copy(isLoading = true, error = null) }
 
-            var challenge: WebAuthnAssertionChallenge? = null
-            startWebAuthnLoginUseCase(
+            val started = when (val result = startWebAuthnLoginUseCase(
                 serverUrl = targetUrl,
                 challengeToken = challengeToken,
-            ).onSuccess {
-                challenge = it
-            }.onError { err ->
-                _uiState.update { it.copy(isLoading = false, error = err.toAuthUiError()) }
+            )) {
+                is Resource.Success -> result.data
+                is Resource.Error -> {
+                    _uiState.update { it.copy(isLoading = false, error = result.error.toAuthUiError()) }
+                    return@launch
+                }
             }
-            val started = challenge ?: return@launch
 
-            val assertionResult = securityKeyProvider.getAssertion(started.toRequestOptions())
-            val assertion = assertionResult.getOrElse { throwable ->
+            val assertion = securityKeyProvider.getAssertion(started).getOrElse { throwable ->
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -357,8 +348,8 @@ class AuthViewModel(
             _uiState.update { it.copy(error = AppError.SecurityKeyUnsupported.toAuthUiError()) }
             return
         }
-        val trimmedName = current.onboardingKeyName.trim()
-        if (trimmedName.isEmpty() || trimmedName.length > MAX_SECURITY_KEY_NAME_LENGTH) {
+        val normalizedName = normalizeSecurityKeyName(current.onboardingKeyName)
+        if (normalizedName == null) {
             _uiState.update { it.copy(error = UiError(ErrorMessageKey.REQUIRED_FIELDS)) }
             return
         }
@@ -368,19 +359,18 @@ class AuthViewModel(
             val targetUrl = LoginUseCase.normalizeServerUrl(resolvedUrl) ?: resolvedUrl
             _uiState.update { it.copy(isLoading = true, error = null) }
 
-            var challenge: WebAuthnCreationChallenge? = null
-            onboardingStartWebAuthnUseCase(
+            val started = when (val result = onboardingStartWebAuthnUseCase(
                 serverUrl = targetUrl,
                 challengeToken = challengeToken,
-            ).onSuccess {
-                challenge = it
-            }.onError { err ->
-                _uiState.update { it.copy(isLoading = false, error = err.toAuthUiError()) }
+            )) {
+                is Resource.Success -> result.data
+                is Resource.Error -> {
+                    _uiState.update { it.copy(isLoading = false, error = result.error.toAuthUiError()) }
+                    return@launch
+                }
             }
-            val started = challenge ?: return@launch
 
-            val registrationResult = securityKeyProvider.createCredential(started.toCreationOptions())
-            val registration = registrationResult.getOrElse { throwable ->
+            val registration = securityKeyProvider.createCredential(started).getOrElse { throwable ->
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -394,7 +384,7 @@ class AuthViewModel(
                 serverUrl = targetUrl,
                 challengeToken = challengeToken,
                 challengeId = started.challengeId,
-                name = trimmedName,
+                name = normalizedName,
                 credentialId = registration.credentialId,
                 clientDataJson = registration.clientDataJson,
                 attestationObject = registration.attestationObject,
@@ -638,47 +628,4 @@ class AuthViewModel(
             }
         }
     }
-
-    private companion object {
-        const val MAX_SECURITY_KEY_NAME_LENGTH = 64
-    }
-}
-
-private fun WebAuthnAssertionChallenge.toRequestOptions(): WebAuthnRequestOptions =
-    WebAuthnRequestOptions(
-        challenge = challenge,
-        rpId = rpId,
-        allowCredentials = allowCredentials.map {
-            WebAuthnCredentialDescriptor(type = it.type, id = it.id, transports = it.transports)
-        },
-        timeout = timeout,
-        userVerification = userVerification,
-    )
-
-private fun WebAuthnCreationChallenge.toCreationOptions(): WebAuthnCreationOptions =
-    WebAuthnCreationOptions(
-        challenge = challenge,
-        rp = WebAuthnRelyingParty(name = rpName, id = rpId),
-        user = WebAuthnUserEntity(id = userId, name = userName, displayName = userDisplayName),
-        pubKeyCredParams = pubKeyCredParams.map {
-            WebAuthnPubKeyCredParam(type = it.type, alg = it.alg)
-        },
-        excludeCredentials = excludeCredentials.map {
-            WebAuthnCredentialDescriptor(type = it.type, id = it.id, transports = it.transports)
-        },
-        authenticatorSelection = WebAuthnAuthenticatorSelection(
-            residentKey = residentKey,
-            userVerification = userVerification,
-        ),
-        timeout = timeout,
-        attestation = attestation,
-    )
-
-private fun Throwable.toSecurityKeyAppError(): AppError = when (this) {
-    is SecurityKeyException -> when (code) {
-        SecurityKeyErrorCode.CANCELLED -> AppError.SecurityKeyCancelled
-        SecurityKeyErrorCode.UNSUPPORTED -> AppError.SecurityKeyUnsupported
-        SecurityKeyErrorCode.INVALID_STATE, SecurityKeyErrorCode.FAILED -> AppError.SecurityKeyFailed
-    }
-    else -> AppError.SecurityKeyFailed
 }

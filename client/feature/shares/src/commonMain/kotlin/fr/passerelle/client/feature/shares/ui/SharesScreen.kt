@@ -17,7 +17,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -57,7 +59,6 @@ import fr.passerelle.client.core.designsystem.component.PasserelleToolbarButton
 import fr.passerelle.client.core.designsystem.component.SvgQrCodeView
 import fr.passerelle.client.core.designsystem.component.rememberCollapsibleHeaderState
 import fr.passerelle.client.core.designsystem.error.resolveMessage
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
 import fr.passerelle.client.core.designsystem.resources.action_close
@@ -161,14 +162,12 @@ fun SharesRoute(
         onUpdateTextBurnAfterReading = viewModel::updateTextBurnAfterReading,
         onUpdateTextCustomSlug = viewModel::updateTextCustomSlug,
         onUpdateTextPassword = viewModel::updateTextPassword,
-        onUpdateTextMaxDownloads = viewModel::updateTextMaxDownloads,
         onSubmitTextShare = viewModel::createTextShare,
         onOpenUploadFileDialog = viewModel::openUploadFileDialog,
         onDismissUploadFileDialog = viewModel::dismissUploadFileDialog,
         onUpdateUploadFile = viewModel::updateUploadFile,
         onUpdateUploadCustomSlug = viewModel::updateUploadCustomSlug,
         onUpdateUploadPassword = viewModel::updateUploadPassword,
-        onUpdateUploadMaxDownloads = viewModel::updateUploadMaxDownloads,
         onSubmitUploadFile = viewModel::uploadAndShareFile,
         onDismissCreatedSecret = viewModel::dismissCreatedSecretDialog,
         onCopyCreatedSecret = viewModel::copyCreatedSecretUrl,
@@ -211,14 +210,12 @@ fun SharesScreenContent(
     onUpdateTextBurnAfterReading: (Boolean) -> Unit,
     onUpdateTextCustomSlug: (String) -> Unit,
     onUpdateTextPassword: (String) -> Unit,
-    onUpdateTextMaxDownloads: (Long?) -> Unit,
     onSubmitTextShare: () -> Unit,
     onOpenUploadFileDialog: () -> Unit,
     onDismissUploadFileDialog: () -> Unit,
     onUpdateUploadFile: (PickedFile?) -> Unit,
     onUpdateUploadCustomSlug: (String) -> Unit,
     onUpdateUploadPassword: (String) -> Unit,
-    onUpdateUploadMaxDownloads: (Long?) -> Unit,
     onSubmitUploadFile: () -> Unit,
     onDismissCreatedSecret: () -> Unit,
     onCopyCreatedSecret: (String) -> Unit,
@@ -266,7 +263,7 @@ fun SharesScreenContent(
                             showFabMenu = false
                             onOpenCreateTextDialog()
                         },
-                        leadingIcon = { Icon(imageVector = PasserelleIcons.InsertDriveFile, contentDescription = null) },
+                        leadingIcon = { Icon(imageVector = Icons.AutoMirrored.Filled.InsertDriveFile, contentDescription = null) },
                     )
                     DropdownMenuItem(
                         text = { Text("Uploader un fichier") },
@@ -274,7 +271,7 @@ fun SharesScreenContent(
                             showFabMenu = false
                             onOpenUploadFileDialog()
                         },
-                        leadingIcon = { Icon(imageVector = PasserelleIcons.Cloud, contentDescription = null) },
+                        leadingIcon = { Icon(imageVector = Icons.Default.Cloud, contentDescription = null) },
                     )
                 }
             }
@@ -453,7 +450,6 @@ fun SharesScreenContent(
             onBurnAfterReadingChanged = onUpdateTextBurnAfterReading,
             onCustomSlugChanged = onUpdateTextCustomSlug,
             onPasswordChanged = onUpdateTextPassword,
-            onMaxDownloadsChanged = onUpdateTextMaxDownloads,
             onSubmit = onSubmitTextShare,
         )
     }
@@ -465,7 +461,6 @@ fun SharesScreenContent(
             onFilePicked = onUpdateUploadFile,
             onCustomSlugChanged = onUpdateUploadCustomSlug,
             onPasswordChanged = onUpdateUploadPassword,
-            onMaxDownloadsChanged = onUpdateUploadMaxDownloads,
             onSubmit = onSubmitUploadFile,
         )
     }

@@ -18,7 +18,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.AudioFile
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.VideoFile
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -51,7 +64,6 @@ import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
 import fr.passerelle.client.core.designsystem.component.PasserelleSurfaceCard
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
 import fr.passerelle.client.core.designsystem.format.formatFileSize
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_delete
 import fr.passerelle.client.core.designsystem.resources.action_more_options
@@ -237,7 +249,7 @@ internal fun FileListRow(
                         )
                         if (!item.isWritable) {
                             Icon(
-                                imageVector = PasserelleIcons.Lock,
+                                imageVector = Icons.Default.Lock,
                                 contentDescription = stringResource(Res.string.settings_root_readonly_label),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(12.dp),
@@ -425,7 +437,7 @@ internal fun FileGridCard(
                         )
                         if (!item.isWritable) {
                             Icon(
-                                imageVector = PasserelleIcons.Lock,
+                                imageVector = Icons.Default.Lock,
                                 contentDescription = stringResource(Res.string.settings_root_readonly_label),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(12.dp),
@@ -483,7 +495,7 @@ private fun ItemContextMenuButton(
     Box {
         TooltipIconButton(
             tooltipText = stringResource(Res.string.action_more_options),
-            icon = PasserelleIcons.MoreVert,
+            icon = Icons.Default.MoreVert,
             onClick = { menuExpanded = true },
         )
         DropdownMenu(
@@ -496,7 +508,7 @@ private fun ItemContextMenuButton(
                     text = { Text(stringResource(Res.string.action_rename)) },
                     leadingIcon = {
                         Icon(
-                            imageVector = PasserelleIcons.Edit,
+                            imageVector = Icons.Default.Edit,
                             contentDescription = null,
                         )
                     },
@@ -512,7 +524,7 @@ private fun ItemContextMenuButton(
                     text = { Text(stringResource(Res.string.copy_to_title)) },
                     leadingIcon = {
                         Icon(
-                            imageVector = PasserelleIcons.ContentCopy,
+                            imageVector = Icons.Default.ContentCopy,
                             contentDescription = null,
                         )
                     },
@@ -528,7 +540,7 @@ private fun ItemContextMenuButton(
                     text = { Text(stringResource(Res.string.move_to_title)) },
                     leadingIcon = {
                         Icon(
-                            imageVector = PasserelleIcons.DriveFileMove,
+                            imageVector = Icons.AutoMirrored.Filled.DriveFileMove,
                             contentDescription = null,
                         )
                     },
@@ -549,7 +561,7 @@ private fun ItemContextMenuButton(
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = PasserelleIcons.Delete,
+                            imageVector = Icons.Default.Delete,
                             contentDescription = null,
                             tint = MaterialTheme.colorScheme.error,
                         )
@@ -616,15 +628,15 @@ internal fun fileBadgeColors(item: FileItem): Pair<Color, Color> {
 }
 
 internal fun iconForFileItem(item: FileItem): ImageVector {
-    if (item.isDirectory) return PasserelleIcons.Folder
+    if (item.isDirectory) return Icons.Default.Folder
     val mime = item.mimeType.orEmpty().lowercase()
     return when {
-        mime.startsWith("image/") -> PasserelleIcons.Image
-        mime.startsWith("video/") -> PasserelleIcons.VideoFile
-        mime.startsWith("audio/") -> PasserelleIcons.AudioFile
-        mime == "application/pdf" -> PasserelleIcons.PictureAsPdf
+        mime.startsWith("image/") -> Icons.Default.Image
+        mime.startsWith("video/") -> Icons.Default.VideoFile
+        mime.startsWith("audio/") -> Icons.Default.AudioFile
+        mime == "application/pdf" -> Icons.Default.PictureAsPdf
         mime.contains("zip") || mime.contains("tar") || mime.contains("rar") || mime.contains("7z") ->
-            PasserelleIcons.Archive
-        else -> PasserelleIcons.InsertDriveFile
+            Icons.Default.Archive
+        else -> Icons.AutoMirrored.Filled.InsertDriveFile
     }
 }

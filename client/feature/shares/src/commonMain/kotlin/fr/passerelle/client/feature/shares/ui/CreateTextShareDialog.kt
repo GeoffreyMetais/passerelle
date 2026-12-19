@@ -5,25 +5,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import fr.passerelle.client.core.designsystem.component.PasserelleErrorMessage
+import fr.passerelle.client.core.designsystem.component.PasserellePasswordField
 import fr.passerelle.client.core.designsystem.error.resolveMessage
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.EncryptionMode
@@ -42,7 +39,6 @@ internal fun CreateTextShareDialog(
     onBurnAfterReadingChanged: (Boolean) -> Unit,
     onCustomSlugChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
-    onMaxDownloadsChanged: (Long?) -> Unit,
     onSubmit: () -> Unit,
 ) {
     AlertDialog(
@@ -130,14 +126,11 @@ internal fun CreateTextShareDialog(
                         }
 
                         if (state.encryptionModeInput == EncryptionMode.PASSPHRASE) {
-                            OutlinedTextField(
+                            PasserellePasswordField(
                                 value = state.textPassphraseInput,
                                 onValueChange = onPassphraseChanged,
-                                label = { Text("Phrase secrète de déchiffrement *") },
-                                visualTransformation = PasswordVisualTransformation(),
-                                singleLine = true,
+                                label = "Phrase secrète de déchiffrement *",
                                 shape = MaterialTheme.shapes.small,
-                                modifier = Modifier.fillMaxWidth(),
                             )
                         }
                     }
@@ -167,14 +160,11 @@ internal fun CreateTextShareDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                OutlinedTextField(
+                PasserellePasswordField(
                     value = state.textPasswordInput,
                     onValueChange = onPasswordChanged,
-                    label = { Text("Mot de passe serveur (optionnel)") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
+                    label = "Mot de passe serveur (optionnel)",
                     shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth(),
                 )
 
                 if (state.isCreatingTextShare) {
@@ -182,18 +172,7 @@ internal fun CreateTextShareDialog(
                 }
 
                 state.textShareError?.let { err ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = err.resolveMessage(),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(Spacing.sm),
-                        )
-                    }
+                    PasserelleErrorMessage(text = err.resolveMessage())
                 }
             }
         },

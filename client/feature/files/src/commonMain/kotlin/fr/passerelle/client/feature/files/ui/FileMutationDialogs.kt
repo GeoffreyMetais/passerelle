@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -26,8 +28,8 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import fr.passerelle.client.core.designsystem.component.PasserelleErrorMessage
 import fr.passerelle.client.core.designsystem.error.resolveMessage
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
 import fr.passerelle.client.core.designsystem.resources.action_overwrite
@@ -173,7 +175,7 @@ internal fun DeleteConfirmDialog(
                             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                         ) {
                             Icon(
-                                imageVector = PasserelleIcons.Warning,
+                                imageVector = Icons.Default.Warning,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.size(18.dp),
@@ -209,7 +211,7 @@ internal fun DeleteConfirmDialog(
                             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                         ) {
                             Icon(
-                                imageVector = PasserelleIcons.Warning,
+                                imageVector = Icons.Default.Warning,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.size(18.dp),
@@ -224,18 +226,7 @@ internal fun DeleteConfirmDialog(
                 }
 
                 state.error?.let { uiError ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = uiError.resolveMessage(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(Spacing.sm),
-                        )
-                    }
+                    PasserelleErrorMessage(text = uiError.resolveMessage())
                 }
             }
         },
@@ -300,18 +291,7 @@ internal fun OverwriteConfirmDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 state.error?.let { uiError ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = uiError.resolveMessage(),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(Spacing.sm),
-                        )
-                    }
+                    PasserelleErrorMessage(text = uiError.resolveMessage())
                 }
             }
         },

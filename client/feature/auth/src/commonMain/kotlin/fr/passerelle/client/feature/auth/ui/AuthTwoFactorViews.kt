@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -35,7 +38,6 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import fr.passerelle.client.core.designsystem.component.SvgQrCodeView
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.auth_2fa_recovery_label
 import fr.passerelle.client.core.designsystem.resources.auth_2fa_recovery_placeholder
@@ -128,7 +130,7 @@ internal fun TwoFactorVerifyBody(
                     .pointerHoverIcon(if (uiState.isLoading) PointerIcon.Default else PointerIcon.Hand),
             ) {
                 Icon(
-                    imageVector = PasserelleIcons.LockOpen,
+                    imageVector = Icons.Default.LockOpen,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
@@ -244,7 +246,7 @@ internal fun TwoFactorSetupBody(
                         .pointerHoverIcon(PointerIcon.Hand),
                 ) {
                     Icon(
-                        imageVector = PasserelleIcons.ContentCopy,
+                        imageVector = Icons.Default.ContentCopy,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -331,7 +333,7 @@ internal fun TwoFactorSetupBody(
                         modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
                     ) {
                         Icon(
-                            imageVector = PasserelleIcons.ContentCopy,
+                            imageVector = Icons.Default.ContentCopy,
                             contentDescription = stringResource(Res.string.settings_2fa_totp_copy_key),
                         )
                     }
