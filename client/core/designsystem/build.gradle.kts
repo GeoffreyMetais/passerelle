@@ -6,27 +6,10 @@ plugins {
 }
 
 kotlin {
-    androidLibrary {
+    android {
         namespace = "fr.passerelle.client.core.designsystem"
-        compileSdk {
-            version = release(libs.versions.android.compileSdk.get().toInt()) {
-                minorApiLevel = 1
-            }
-        }
-        minSdk = libs.versions.android.minSdk.get().toInt()
         androidResources {
             enable = true
-        }
-        withHostTestBuilder {}
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
-        }
-    }
-    wasmJs {
-        browser {
-            testTask {
-                enabled = false
-            }
         }
     }
 
@@ -38,7 +21,7 @@ kotlin {
             implementation(compose.runtime)
             implementation(compose.foundation)
             implementation(compose.material3)
-            api(libs.compose.material.icons.core)
+            api(compose.materialIconsExtended)
             implementation(compose.ui)
             implementation(compose.components.resources)
         }

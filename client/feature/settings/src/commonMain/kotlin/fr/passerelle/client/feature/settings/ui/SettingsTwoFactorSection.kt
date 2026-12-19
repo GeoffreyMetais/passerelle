@@ -16,6 +16,9 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,15 +46,14 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.passerelle.client.core.designsystem.component.PasserelleIconBadge
+import fr.passerelle.client.core.designsystem.component.PasserellePasswordField
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusPill
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
 import fr.passerelle.client.core.designsystem.component.PasserelleSurfaceCard
 import fr.passerelle.client.core.designsystem.component.SvgQrCodeView
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
 import fr.passerelle.client.core.designsystem.resources.action_close
@@ -347,7 +349,7 @@ private fun SecurityKeyRow(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             PasserelleIconBadge(
-                icon = PasserelleIcons.Lock,
+                icon = Icons.Default.Lock,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             )
@@ -381,7 +383,7 @@ private fun SecurityKeyRow(
                     modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
                 ) {
                     Icon(
-                        imageVector = PasserelleIcons.Delete,
+                        imageVector = Icons.Default.Delete,
                         contentDescription = stringResource(Res.string.action_delete),
                         tint = MaterialTheme.colorScheme.error,
                     )
@@ -453,7 +455,7 @@ internal fun TotpSetupDialog(
                                 modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
                             ) {
                                 Icon(
-                                    imageVector = PasserelleIcons.ContentCopy,
+                                    imageVector = Icons.Default.ContentCopy,
                                     contentDescription = stringResource(Res.string.settings_2fa_totp_copy_key),
                                 )
                             }
@@ -528,14 +530,11 @@ internal fun PasswordConfirmDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedTextField(
+                PasserellePasswordField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text(stringResource(Res.string.settings_current_password)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
+                    label = stringResource(Res.string.settings_current_password),
                     enabled = !isSubmitting,
-                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         },
@@ -622,7 +621,7 @@ internal fun RecoveryCodesDialog(
                 shape = CircleShape,
             ) {
                 Icon(
-                    imageVector = PasserelleIcons.ContentCopy,
+                    imageVector = Icons.Default.ContentCopy,
                     contentDescription = null,
                     modifier = Modifier.size(16.dp),
                 )

@@ -40,7 +40,7 @@ private fun normalizeTotpCode(raw: String): String? {
     return stripped.takeIf { it.length == 6 && it.all { ch -> ch in '0'..'9' } }
 }
 
-private fun normalizeSecurityKeyName(raw: String): String? {
+fun normalizeSecurityKeyName(raw: String): String? {
     val trimmed = raw.trim()
     return trimmed.takeIf { it.isNotEmpty() && it.length <= MAX_SECURITY_KEY_NAME_LENGTH }
 }

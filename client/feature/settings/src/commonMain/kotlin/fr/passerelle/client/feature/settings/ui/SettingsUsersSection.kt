@@ -34,7 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import fr.passerelle.client.core.designsystem.component.PasserellePasswordField
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusPill
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
 import fr.passerelle.client.core.designsystem.component.PasserelleSurfaceCard
@@ -439,14 +439,11 @@ internal fun CreateUserDialog(
                     enabled = !isSubmitting,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                PasserellePasswordField(
                     value = password,
                     onValueChange = { password = it },
-                    label = { Text(stringResource(Res.string.auth_password_label)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
+                    label = stringResource(Res.string.auth_password_label),
                     enabled = !isSubmitting,
-                    modifier = Modifier.fillMaxWidth(),
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -592,14 +589,11 @@ internal fun ResetUserPasswordDialog(
         onDismissRequest = onDismiss,
         title = { Text("${stringResource(Res.string.settings_user_reset_password)} — ${user.username}") },
         text = {
-            OutlinedTextField(
+            PasserellePasswordField(
                 value = newPassword,
                 onValueChange = { newPassword = it },
-                label = { Text(stringResource(Res.string.settings_new_password)) },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
+                label = stringResource(Res.string.settings_new_password),
                 enabled = !isSubmitting,
-                modifier = Modifier.fillMaxWidth(),
             )
         },
         confirmButton = {

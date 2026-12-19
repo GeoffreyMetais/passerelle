@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -36,7 +38,6 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.passerelle.client.core.designsystem.error.resolveMessage
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
 import fr.passerelle.client.core.designsystem.resources.action_close
@@ -127,7 +128,7 @@ internal fun CollectionShareDialog(
                     value = state.customSlug,
                     onValueChange = onSlugChanged,
                     label = { Text(stringResource(Res.string.files_custom_slug_optional)) },
-                    leadingIcon = { Icon(PasserelleIcons.Link, contentDescription = null) },
+                    leadingIcon = { Icon(Icons.Default.Link, contentDescription = null) },
                     singleLine = true,
                     shape = MaterialTheme.shapes.small,
                     modifier = Modifier.fillMaxWidth(),
@@ -198,7 +199,7 @@ internal fun CreatedCollectionDialog(
         },
         confirmButton = {
             Button(onClick = onCopy, shape = CircleShape) {
-                Icon(PasserelleIcons.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
+                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(Spacing.xs))
                 Text(stringResource(Res.string.action_copy_link))
             }

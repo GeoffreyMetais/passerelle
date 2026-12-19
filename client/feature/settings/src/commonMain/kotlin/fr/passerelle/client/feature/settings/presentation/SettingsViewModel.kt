@@ -5,18 +5,19 @@ import androidx.lifecycle.viewModelScope
 import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
 import fr.passerelle.client.core.designsystem.error.UiError
 import fr.passerelle.client.core.domain.error.AppError
+import fr.passerelle.client.core.domain.error.Resource
 import fr.passerelle.client.core.domain.error.onError
 import fr.passerelle.client.core.domain.error.onSuccess
+import fr.passerelle.client.core.domain.error.toSecurityKeyAppError
 import fr.passerelle.client.core.domain.model.ApiTokenInfo
 import fr.passerelle.client.core.domain.model.ApiTokenScope
+import fr.passerelle.client.core.domain.model.CreateWebhookParams
 import fr.passerelle.client.core.domain.model.RootFolder
 import fr.passerelle.client.core.domain.model.StorageCleanupRequest
+import fr.passerelle.client.core.domain.model.UpdateWebhookParams
 import fr.passerelle.client.core.domain.model.UserAccount
 import fr.passerelle.client.core.domain.model.UserRole
 import fr.passerelle.client.core.domain.model.UserRootPermission
-import fr.passerelle.client.core.domain.model.CreateWebhookParams
-import fr.passerelle.client.core.domain.model.UpdateWebhookParams
-import fr.passerelle.client.core.domain.model.WebAuthnCreationChallenge
 import fr.passerelle.client.core.domain.model.Webhook
 import fr.passerelle.client.core.domain.model.WebhookPreset
 import fr.passerelle.client.core.domain.usecase.AddRootFolderUseCase
@@ -67,16 +68,9 @@ import fr.passerelle.client.core.domain.usecase.UpdateRootFolderUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateSecurityPolicyUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateUserUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateWebhookUseCase
+import fr.passerelle.client.core.domain.usecase.normalizeSecurityKeyName
 import fr.passerelle.client.core.platform.PlatformActions
-import fr.passerelle.client.core.platform.SecurityKeyErrorCode
-import fr.passerelle.client.core.platform.SecurityKeyException
 import fr.passerelle.client.core.platform.SecurityKeyProvider
-import fr.passerelle.client.core.platform.WebAuthnAuthenticatorSelection
-import fr.passerelle.client.core.platform.WebAuthnCreationOptions
-import fr.passerelle.client.core.platform.WebAuthnCredentialDescriptor
-import fr.passerelle.client.core.platform.WebAuthnPubKeyCredParam
-import fr.passerelle.client.core.platform.WebAuthnRelyingParty
-import fr.passerelle.client.core.platform.WebAuthnUserEntity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -543,8 +537,8 @@ class SettingsViewModel(
 
     fun submitAddSecurityKey(name: String) {
         if (_uiState.value.isSubmittingTwoFactor) return
-        val trimmedName = name.trim()
-        if (trimmedName.isEmpty() || trimmedName.length > 64) {
+        val normalizedName = normalizeSecurityKeyName(name)
+        if (normalizedName == null) {
             viewModelScope.launch {
                 _events.emit(SettingsUiEvent.Error(UiError(ErrorMessageKey.REQUIRED_FIELDS)))
             }
@@ -552,44 +546,45 @@ class SettingsViewModel(
         }
         viewModelScope.launch {
             _uiState.update { it.copy(isSubmittingTwoFactor = true) }
-            startWebAuthnRegistrationUseCase()
-                .onSuccess { challenge ->
-                    val options = challenge.toCreationOptions()
-                    securityKeyProvider.createCredential(options)
-                        .onSuccess { credential ->
-                            finishWebAuthnRegistrationUseCase(
-                                challengeId = challenge.challengeId,
-                                name = trimmedName,
-                                credentialId = credential.credentialId,
-                                clientDataJson = credential.clientDataJson,
-                                attestationObject = credential.attestationObject,
-                                transports = credential.transports,
-                            ).onSuccess { result ->
-                                _uiState.update {
-                                    it.copy(
-                                        isSubmittingTwoFactor = false,
-                                        isAddSecurityKeyOpen = false,
-                                        generatedRecoveryCodes = result.recoveryCodes.takeIf { codes -> codes.isNotEmpty() },
-                                    )
-                                }
-                                getTwoFactorStatusUseCase()
-                                refreshCurrentUserUseCase()
-                                _events.emit(SettingsUiEvent.SecurityKeyAdded)
-                            }.onError { err ->
-                                _uiState.update { it.copy(isSubmittingTwoFactor = false) }
-                                _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
-                            }
-                        }
-                        .onFailure { throwable ->
-                            _uiState.update { it.copy(isSubmittingTwoFactor = false) }
-                            _events.emit(SettingsUiEvent.Error(throwable.toSecurityKeyAppError().toSettingsUiError()))
-                        }
+            val challenge = when (val result = startWebAuthnRegistrationUseCase()) {
+                is Resource.Success -> result.data
+                is Resource.Error -> {
+                    failSecurityKeyRegistration(result.error)
+                    return@launch
                 }
-                .onError { err ->
-                    _uiState.update { it.copy(isSubmittingTwoFactor = false) }
-                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+            }
+            val credential = securityKeyProvider.createCredential(challenge).getOrElse { throwable ->
+                failSecurityKeyRegistration(throwable.toSecurityKeyAppError())
+                return@launch
+            }
+            when (val result = finishWebAuthnRegistrationUseCase(
+                challengeId = challenge.challengeId,
+                name = normalizedName,
+                credentialId = credential.credentialId,
+                clientDataJson = credential.clientDataJson,
+                attestationObject = credential.attestationObject,
+                transports = credential.transports,
+            )) {
+                is Resource.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingTwoFactor = false,
+                            isAddSecurityKeyOpen = false,
+                            generatedRecoveryCodes = result.data.recoveryCodes.takeIf { codes -> codes.isNotEmpty() },
+                        )
+                    }
+                    getTwoFactorStatusUseCase()
+                    refreshCurrentUserUseCase()
+                    _events.emit(SettingsUiEvent.SecurityKeyAdded)
                 }
+                is Resource.Error -> failSecurityKeyRegistration(result.error)
+            }
         }
+    }
+
+    private suspend fun failSecurityKeyRegistration(error: AppError) {
+        _uiState.update { it.copy(isSubmittingTwoFactor = false) }
+        _events.emit(SettingsUiEvent.Error(error.toSettingsUiError()))
     }
 
     fun deleteSecurityKey(id: String) {
@@ -1350,33 +1345,4 @@ class SettingsViewModel(
     private companion object {
         const val AUDIT_PAGE_SIZE = 50
     }
-}
-
-private fun WebAuthnCreationChallenge.toCreationOptions(): WebAuthnCreationOptions =
-    WebAuthnCreationOptions(
-        challenge = challenge,
-        rp = WebAuthnRelyingParty(name = rpName, id = rpId),
-        user = WebAuthnUserEntity(
-            id = userId,
-            name = userName,
-            displayName = userDisplayName,
-        ),
-        pubKeyCredParams = pubKeyCredParams.map {
-            WebAuthnPubKeyCredParam(type = it.type, alg = it.alg)
-        },
-        excludeCredentials = excludeCredentials.map {
-            WebAuthnCredentialDescriptor(type = it.type, id = it.id, transports = it.transports)
-        },
-        authenticatorSelection = WebAuthnAuthenticatorSelection(
-            residentKey = residentKey,
-            userVerification = userVerification,
-        ),
-        timeout = timeout,
-        attestation = attestation,
-    )
-
-private fun Throwable.toSecurityKeyAppError(): AppError = when ((this as? SecurityKeyException)?.code) {
-    SecurityKeyErrorCode.UNSUPPORTED -> AppError.SecurityKeyUnsupported
-    SecurityKeyErrorCode.CANCELLED -> AppError.SecurityKeyCancelled
-    SecurityKeyErrorCode.INVALID_STATE, SecurityKeyErrorCode.FAILED, null -> AppError.SecurityKeyFailed
 }

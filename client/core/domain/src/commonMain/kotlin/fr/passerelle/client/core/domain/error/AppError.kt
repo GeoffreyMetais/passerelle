@@ -44,6 +44,24 @@ sealed class AppError {
     data class UnexpectedError(val details: String? = null) : AppError()
 }
 
+enum class SecurityKeyErrorCode {
+    UNSUPPORTED,
+    CANCELLED,
+    INVALID_STATE,
+    FAILED,
+}
+
+class SecurityKeyException(
+    val code: SecurityKeyErrorCode,
+    message: String,
+) : Exception(message)
+
+fun Throwable.toSecurityKeyAppError(): AppError = when ((this as? SecurityKeyException)?.code) {
+    SecurityKeyErrorCode.UNSUPPORTED -> AppError.SecurityKeyUnsupported
+    SecurityKeyErrorCode.CANCELLED -> AppError.SecurityKeyCancelled
+    SecurityKeyErrorCode.INVALID_STATE, SecurityKeyErrorCode.FAILED, null -> AppError.SecurityKeyFailed
+}
+
 sealed class Resource<out T> {
     data class Success<out T>(val data: T) : Resource<T>()
     data class Error(val error: AppError) : Resource<Nothing>()

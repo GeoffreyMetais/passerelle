@@ -13,9 +13,23 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
+import androidx.compose.material.icons.automirrored.filled.ViewList
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.CreateNewFolder
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,7 +53,6 @@ import fr.passerelle.client.core.designsystem.component.PasserelleStatusPill
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
 import fr.passerelle.client.core.designsystem.component.PasserelleToolbarButton
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
 import fr.passerelle.client.core.designsystem.resources.action_cancel_selection
@@ -166,19 +179,19 @@ internal fun FilesHeaderToolbar(
                         if (uiState.isCurrentDirectoryWritable && !uiState.isSearchActive) {
                             PasserelleToolbarButton(
                                 tooltipText = stringResource(Res.string.action_new_folder),
-                                icon = PasserelleIcons.CreateNewFolder,
+                                icon = Icons.Default.CreateNewFolder,
                                 onClick = onCreateFolder,
                             )
                             PasserelleToolbarButton(
                                 tooltipText = stringResource(Res.string.action_upload_files),
-                                icon = PasserelleIcons.Upload,
+                                icon = Icons.Default.Upload,
                                 onClick = onUploadFiles,
                             )
                         }
 
                         PasserelleToolbarButton(
                             tooltipText = stringResource(Res.string.action_select),
-                            icon = PasserelleIcons.SelectAll,
+                            icon = Icons.Default.SelectAll,
                             enabled = uiState.entries.isNotEmpty(),
                             onClick = onEnterSelectionMode,
                         )
@@ -190,9 +203,9 @@ internal fun FilesHeaderToolbar(
                                 stringResource(Res.string.files_view_list)
                             },
                             icon = if (uiState.viewMode == FilesViewMode.LIST) {
-                                PasserelleIcons.GridView
+                                Icons.Default.GridView
                             } else {
-                                PasserelleIcons.ViewList
+                                Icons.AutoMirrored.Filled.ViewList
                             },
                             onClick = onToggleViewMode,
                         )
@@ -233,7 +246,7 @@ internal fun FilesHeaderToolbar(
                             label = stringResource(Res.string.files_show_hidden),
                             selected = uiState.showHidden,
                             onClick = onToggleShowHidden,
-                            leadingIcon = if (uiState.showHidden) PasserelleIcons.Visibility else PasserelleIcons.VisibilityOff,
+                            leadingIcon = if (uiState.showHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
                         )
                     }
 
@@ -254,7 +267,7 @@ internal fun FilesHeaderToolbar(
                                     },
                                     selected = uiState.searchAllRoots,
                                     onClick = onToggleSearchScope,
-                                    leadingIcon = PasserelleIcons.Folder,
+                                    leadingIcon = Icons.Default.Folder,
                                 )
                             }
 
@@ -388,7 +401,7 @@ private fun ContextualSelectionBar(
                     modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
                 ) {
                     Icon(
-                        imageVector = PasserelleIcons.SelectAll,
+                        imageVector = Icons.Default.SelectAll,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -418,7 +431,7 @@ private fun ContextualSelectionBar(
                     ),
                 ) {
                     Icon(
-                        imageVector = PasserelleIcons.ContentCopy,
+                        imageVector = Icons.Default.ContentCopy,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -433,7 +446,7 @@ private fun ContextualSelectionBar(
                     ),
                 ) {
                     Icon(
-                        imageVector = PasserelleIcons.DriveFileMove,
+                        imageVector = Icons.AutoMirrored.Filled.DriveFileMove,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp),
                     )
@@ -448,7 +461,7 @@ private fun ContextualSelectionBar(
                     ),
                 ) {
                     Icon(
-                        imageVector = PasserelleIcons.Delete,
+                        imageVector = Icons.Default.Delete,
                         contentDescription = null,
                         tint = if (canDelete) {
                             MaterialTheme.colorScheme.error
@@ -521,7 +534,7 @@ internal fun FilesBreadcrumbBar(
             breadcrumbs.forEachIndexed { index, crumb ->
                 if (index > 0) {
                     Icon(
-                        imageVector = PasserelleIcons.ChevronRight,
+                        imageVector = Icons.Default.ChevronRight,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp),
@@ -578,7 +591,7 @@ internal fun SortChip(
         selected = selected,
         onClick = onClick,
         trailingIcon = if (selected) {
-            if (direction == SortDirection.ASC) PasserelleIcons.ArrowUpward else PasserelleIcons.ArrowDownward
+            if (direction == SortDirection.ASC) Icons.Default.ArrowUpward else Icons.Default.ArrowDownward
         } else {
             null
         },

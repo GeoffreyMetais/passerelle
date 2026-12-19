@@ -10,6 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.LightMode
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,7 +61,6 @@ import fr.passerelle.client.core.designsystem.component.PasserelleBrandMark
 import fr.passerelle.client.core.designsystem.component.PasserelleReadOnlyPill
 import fr.passerelle.client.core.designsystem.component.PlatformNavBackHandler
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_toggle_theme
 import fr.passerelle.client.core.designsystem.resources.app_badge_readonly
@@ -296,7 +301,7 @@ fun PasserelleAppRoot(
                     item(
                         selected = isFilesSelected,
                         onClick = { navigateTo(AppDestination.Files()) },
-                        icon = { Icon(PasserelleIcons.Folder, contentDescription = null) },
+                        icon = { Icon(Icons.Default.Folder, contentDescription = null) },
                         label = {
                             Text(
                                 text = stringResource(Res.string.nav_files),
@@ -313,7 +318,7 @@ fun PasserelleAppRoot(
                     item(
                         selected = isSharesSelected,
                         onClick = { navigateTo(AppDestination.Shares) },
-                        icon = { Icon(PasserelleIcons.Link, contentDescription = null) },
+                        icon = { Icon(Icons.Default.Link, contentDescription = null) },
                         label = {
                             Text(
                                 text = stringResource(Res.string.nav_shares),
@@ -330,7 +335,7 @@ fun PasserelleAppRoot(
                     item(
                         selected = isSettingsSelected,
                         onClick = { navigateTo(AppDestination.Settings) },
-                        icon = { Icon(PasserelleIcons.Settings, contentDescription = null) },
+                        icon = { Icon(Icons.Default.Settings, contentDescription = null) },
                         label = {
                             Text(
                                 text = stringResource(Res.string.nav_settings),
@@ -384,7 +389,7 @@ fun PasserelleAppRoot(
                                 actions = {
                                     TooltipIconButton(
                                         tooltipText = stringResource(Res.string.action_toggle_theme),
-                                        icon = if (useDarkTheme) PasserelleIcons.LightMode else PasserelleIcons.DarkMode,
+                                        icon = if (useDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
                                         onClick = { darkThemeOverride = !useDarkTheme },
                                     )
                                 },

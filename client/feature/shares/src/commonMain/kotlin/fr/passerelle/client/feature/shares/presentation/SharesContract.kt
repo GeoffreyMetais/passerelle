@@ -79,8 +79,6 @@ data class SharesUiState(
     val burnAfterReadingInput: Boolean = false,
     val textCustomSlugInput: String = "",
     val textPasswordInput: String = "",
-    val textExpiresInSecondsInput: Long? = null,
-    val textMaxDownloadsInput: Long? = null,
     val isCreatingTextShare: Boolean = false,
     val textShareError: UiError? = null,
     // Upload File Dialog State
@@ -88,8 +86,6 @@ data class SharesUiState(
     val uploadFile: PickedFile? = null,
     val uploadCustomSlugInput: String = "",
     val uploadPasswordInput: String = "",
-    val uploadExpiresInSecondsInput: Long? = null,
-    val uploadMaxDownloadsInput: Long? = null,
     val isUploadingFile: Boolean = false,
     val uploadFileError: UiError? = null,
     // Created Secret URL Result Dialog State

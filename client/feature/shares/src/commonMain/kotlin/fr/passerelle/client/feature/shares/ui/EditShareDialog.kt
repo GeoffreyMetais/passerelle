@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
@@ -13,7 +12,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -21,8 +19,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.foundation.shape.CircleShape
+import fr.passerelle.client.core.designsystem.component.PasserelleErrorMessage
+import fr.passerelle.client.core.designsystem.component.PasserellePasswordField
 import fr.passerelle.client.core.designsystem.error.resolveMessage
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
@@ -120,15 +119,12 @@ internal fun EditShareDialog(
                     Text(stringResource(Res.string.shares_clear_expiration))
                 }
 
-                OutlinedTextField(
+                PasserellePasswordField(
                     value = state.newPassword,
                     onValueChange = onNewPasswordChanged,
                     enabled = !state.clearPassword,
-                    label = { Text(stringResource(Res.string.shares_new_password)) },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
+                    label = stringResource(Res.string.shares_new_password),
                     shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth(),
                 )
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -141,18 +137,7 @@ internal fun EditShareDialog(
                 }
 
                 state.error?.let { err ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = err.resolveMessage(),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(Spacing.sm),
-                        )
-                    }
+                    PasserelleErrorMessage(text = err.resolveMessage())
                 }
             }
         },

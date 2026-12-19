@@ -40,10 +40,11 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusPill
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
 import fr.passerelle.client.core.designsystem.component.PasserelleSurfaceCard
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
 import fr.passerelle.client.core.designsystem.resources.action_delete
@@ -290,7 +291,7 @@ private fun WebhookRow(
                         modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
                     ) {
                         Icon(
-                            imageVector = PasserelleIcons.Edit,
+                            imageVector = Icons.Default.Edit,
                             contentDescription = stringResource(Res.string.settings_webhooks_dialog_edit_title),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -307,7 +308,7 @@ private fun WebhookRow(
                             )
                         } else {
                             Icon(
-                                imageVector = PasserelleIcons.Delete,
+                                imageVector = Icons.Default.Delete,
                                 contentDescription = stringResource(Res.string.action_delete),
                                 tint = MaterialTheme.colorScheme.error,
                             )

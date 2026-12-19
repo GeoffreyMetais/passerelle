@@ -9,6 +9,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Archive
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -28,7 +35,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.passerelle.client.core.designsystem.component.PasserelleIconBadge
 import fr.passerelle.client.core.designsystem.format.formatFileSize
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.settings_section_api_tokens_title
 import fr.passerelle.client.core.designsystem.resources.settings_section_audit_title
@@ -104,13 +110,13 @@ internal fun settingsSectionTitle(section: SettingsSection): String = when (sect
 }
 
 internal fun settingsSectionIcon(section: SettingsSection): ImageVector = when (section) {
-    SettingsSection.CONNECTION -> PasserelleIcons.Lock
-    SettingsSection.API_TOKENS -> PasserelleIcons.LockOpen
-    SettingsSection.FOLDERS -> PasserelleIcons.Folder
-    SettingsSection.USERS -> PasserelleIcons.Group
-    SettingsSection.AUDIT -> PasserelleIcons.Event
+    SettingsSection.CONNECTION -> Icons.Default.Lock
+    SettingsSection.API_TOKENS -> Icons.Default.LockOpen
+    SettingsSection.FOLDERS -> Icons.Default.Folder
+    SettingsSection.USERS -> Icons.Default.Group
+    SettingsSection.AUDIT -> Icons.Default.Event
     SettingsSection.WEBHOOKS -> Icons.Default.Notifications
-    SettingsSection.STORAGE -> PasserelleIcons.Archive
+    SettingsSection.STORAGE -> Icons.Default.Archive
 }
 
 internal fun formatSettingsSummary(vararg parts: String?): String = parts
@@ -286,7 +292,7 @@ private fun SettingsSectionListItem(
 
             if (showTrailingChevron) {
                 Icon(
-                    imageVector = PasserelleIcons.ChevronRight,
+                    imageVector = Icons.Default.ChevronRight,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(20.dp),

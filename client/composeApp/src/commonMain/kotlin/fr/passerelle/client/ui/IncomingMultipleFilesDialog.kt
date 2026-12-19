@@ -35,7 +35,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.Upload
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
 import fr.passerelle.client.core.designsystem.resources.destination_read_only_hint
@@ -131,7 +134,7 @@ internal fun IncomingMultipleFilesDialog(
                             enabled = hasWritableRoot,
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Icon(PasserelleIcons.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(Spacing.xs))
                             Text(stringResource(Res.string.incoming_multi_upload_folder))
                         }
@@ -169,7 +172,7 @@ internal fun IncomingMultipleFilesDialog(
                             },
                             modifier = Modifier.fillMaxWidth(),
                         ) {
-                            Icon(PasserelleIcons.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Link, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(Spacing.xs))
                             Text(stringResource(Res.string.incoming_multi_create_shares))
                         }
@@ -265,7 +268,7 @@ internal fun IncomingMultipleFilesDialog(
                                         horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                                     ) {
                                         Icon(
-                                            imageVector = PasserelleIcons.Folder,
+                                            imageVector = Icons.Default.Folder,
                                             contentDescription = null,
                                             tint = MaterialTheme.colorScheme.primary,
                                         )

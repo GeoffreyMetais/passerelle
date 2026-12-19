@@ -16,10 +16,20 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -43,15 +53,15 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.passerelle.client.core.designsystem.component.PasserelleActionStrip
+import fr.passerelle.client.core.designsystem.component.PasserelleErrorMessage
 import fr.passerelle.client.core.designsystem.component.PasserelleFilterPill
 import fr.passerelle.client.core.designsystem.component.PasserelleIconBadge
+import fr.passerelle.client.core.designsystem.component.PasserellePasswordField
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
 import fr.passerelle.client.core.designsystem.error.resolveMessage
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_close
 import fr.passerelle.client.core.designsystem.resources.action_copy_link
@@ -208,7 +218,7 @@ internal fun InspectorAndSharePanel(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
                 ) {
-                    Icon(PasserelleIcons.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(Spacing.xs))
                     Text(stringResource(Res.string.action_download))
                 }
@@ -224,7 +234,7 @@ internal fun InspectorAndSharePanel(
                     .fillMaxWidth()
                     .pointerHoverIcon(PointerIcon.Hand),
             ) {
-                Icon(PasserelleIcons.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Spacing.xs))
                 Text(stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.action_preview))
             }
@@ -239,7 +249,7 @@ internal fun InspectorAndSharePanel(
                     .fillMaxWidth()
                     .pointerHoverIcon(PointerIcon.Hand),
             ) {
-                Icon(PasserelleIcons.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Spacing.xs))
                 Text(stringResource(Res.string.requests_create_action))
             }
@@ -254,7 +264,7 @@ internal fun InspectorAndSharePanel(
                     .fillMaxWidth()
                     .pointerHoverIcon(PointerIcon.Hand),
             ) {
-                Icon(PasserelleIcons.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Spacing.xs))
                 Text(
                     text = stringResource(
@@ -277,21 +287,21 @@ internal fun InspectorAndSharePanel(
                     if (canRename) {
                         TooltipIconButton(
                             tooltipText = stringResource(Res.string.action_rename),
-                            icon = PasserelleIcons.Edit,
+                            icon = Icons.Default.Edit,
                             onClick = onRename,
                         )
                     }
                     if (canCopy) {
                         TooltipIconButton(
                             tooltipText = stringResource(Res.string.copy_to_title),
-                            icon = PasserelleIcons.ContentCopy,
+                            icon = Icons.Default.ContentCopy,
                             onClick = onCopy,
                         )
                     }
                     if (canMove) {
                         TooltipIconButton(
                             tooltipText = stringResource(Res.string.move_to_title),
-                            icon = PasserelleIcons.DriveFileMove,
+                            icon = Icons.AutoMirrored.Filled.DriveFileMove,
                             onClick = onMove,
                         )
                     }
@@ -299,7 +309,7 @@ internal fun InspectorAndSharePanel(
                 if (canDelete) {
                     TooltipIconButton(
                         tooltipText = stringResource(Res.string.action_delete),
-                        icon = PasserelleIcons.Delete,
+                        icon = Icons.Default.Delete,
                         tint = MaterialTheme.colorScheme.error,
                         onClick = onDelete,
                     )
@@ -316,7 +326,7 @@ internal fun InspectorAndSharePanel(
                     .fillMaxWidth()
                     .pointerHoverIcon(PointerIcon.Hand),
             ) {
-                Icon(PasserelleIcons.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Spacing.xs))
                 Text(stringResource(Res.string.files_open_parent_folder))
             }
@@ -370,7 +380,7 @@ internal fun InspectorAndSharePanel(
                             )
                             TooltipIconButton(
                                 tooltipText = stringResource(Res.string.action_copy_link),
-                                icon = PasserelleIcons.ContentCopy,
+                                icon = Icons.Default.ContentCopy,
                                 tint = MaterialTheme.colorScheme.primary,
                                 onClick = { onCopyLink(created.publicUrl) },
                             )
@@ -386,7 +396,7 @@ internal fun InspectorAndSharePanel(
                         AssistChip(
                             onClick = { onOpenQr(created) },
                             label = { Text(stringResource(Res.string.action_qr_code)) },
-                            leadingIcon = { Icon(PasserelleIcons.QrCode2, null, Modifier.size(16.dp)) },
+                            leadingIcon = { Icon(Icons.Default.QrCode2, null, Modifier.size(16.dp)) },
                             modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
                         )
                     }
@@ -456,22 +466,19 @@ internal fun InspectorAndSharePanel(
             modifier = Modifier.fillMaxWidth(),
         )
 
-        OutlinedTextField(
+        PasserellePasswordField(
             value = form.password,
             onValueChange = onSharePasswordChanged,
-            label = { Text(stringResource(Res.string.files_password_optional)) },
+            label = stringResource(Res.string.files_password_optional),
             leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
-            visualTransformation = PasswordVisualTransformation(),
-            singleLine = true,
             shape = MaterialTheme.shapes.small,
-            modifier = Modifier.fillMaxWidth(),
         )
 
         OutlinedTextField(
             value = form.customSlug,
             onValueChange = onCustomSlugChanged,
             label = { Text(stringResource(Res.string.files_custom_slug_optional)) },
-            leadingIcon = { Icon(PasserelleIcons.Link, contentDescription = null) },
+            leadingIcon = { Icon(Icons.Default.Link, contentDescription = null) },
             singleLine = true,
             shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth(),
@@ -495,18 +502,7 @@ internal fun InspectorAndSharePanel(
         }
 
         form.error?.let { uiError ->
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = MaterialTheme.shapes.small,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = uiError.resolveMessage(),
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(Spacing.sm),
-                )
-            }
+            PasserelleErrorMessage(text = uiError.resolveMessage())
         }
 
         Button(
@@ -567,12 +563,12 @@ internal fun InspectorAndSharePanel(
                         }
                         TooltipIconButton(
                             tooltipText = stringResource(Res.string.action_copy_link),
-                            icon = PasserelleIcons.ContentCopy,
+                            icon = Icons.Default.ContentCopy,
                             onClick = { onCopyLink(share.publicUrl) },
                         )
                         TooltipIconButton(
                             tooltipText = stringResource(Res.string.action_qr_code),
-                            icon = PasserelleIcons.QrCode2,
+                            icon = Icons.Default.QrCode2,
                             onClick = { onOpenQr(share) },
                         )
                     }

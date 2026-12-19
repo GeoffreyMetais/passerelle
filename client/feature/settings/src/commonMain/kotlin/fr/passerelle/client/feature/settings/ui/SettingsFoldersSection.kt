@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -36,7 +38,6 @@ import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
 import fr.passerelle.client.core.designsystem.component.PasserelleSurfaceCard
 import fr.passerelle.client.core.designsystem.error.UiError
 import fr.passerelle.client.core.designsystem.error.resolveMessage
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.roots_add_button
 import fr.passerelle.client.core.designsystem.resources.roots_badge_static
@@ -235,7 +236,7 @@ private fun SettingsRootRow(
             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
         ) {
             PasserelleIconBadge(
-                icon = PasserelleIcons.Folder,
+                icon = Icons.Default.Folder,
                 containerColor = MaterialTheme.colorScheme.primaryContainer,
                 contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
             )
@@ -339,7 +340,7 @@ private fun SettingsRootRow(
                             ),
                         ) {
                             Icon(
-                                imageVector = PasserelleIcons.Delete,
+                                imageVector = Icons.Default.Delete,
                                 contentDescription = stringResource(Res.string.roots_delete_action),
                                 tint = MaterialTheme.colorScheme.error,
                             )

@@ -11,10 +11,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,7 +44,6 @@ import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
 import fr.passerelle.client.core.designsystem.component.PasserelleSurfaceCard
 import fr.passerelle.client.core.designsystem.component.TooltipIconButton
 import fr.passerelle.client.core.designsystem.error.resolveMessage
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
 import fr.passerelle.client.core.designsystem.resources.action_copy_link
@@ -94,7 +96,7 @@ internal fun FileRequestCard(
                 horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
             ) {
                 PasserelleIconBadge(
-                    icon = PasserelleIcons.Upload,
+                    icon = Icons.Default.Upload,
                     containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                     contentColor = MaterialTheme.colorScheme.tertiary,
                     size = 40.dp,
@@ -171,7 +173,7 @@ internal fun FileRequestCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(Spacing.xs)) {
                     TooltipIconButton(
                         tooltipText = stringResource(Res.string.action_copy_link),
-                        icon = PasserelleIcons.ContentCopy,
+                        icon = Icons.Default.ContentCopy,
                         onClick = onCopyLink,
                     )
                     TooltipIconButton(
@@ -181,7 +183,7 @@ internal fun FileRequestCard(
                     )
                     TooltipIconButton(
                         tooltipText = stringResource(Res.string.action_qr_code),
-                        icon = PasserelleIcons.QrCode2,
+                        icon = Icons.Default.QrCode2,
                         onClick = onOpenQr,
                     )
                 }

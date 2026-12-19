@@ -6,6 +6,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
@@ -19,10 +21,10 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.input.PasswordVisualTransformation
+import fr.passerelle.client.core.designsystem.component.PasserelleErrorMessage
+import fr.passerelle.client.core.designsystem.component.PasserellePasswordField
 import fr.passerelle.client.core.designsystem.error.resolveMessage
 import fr.passerelle.client.core.designsystem.format.formatFileSize
-import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.platform.PickedFile
 import fr.passerelle.client.core.platform.rememberFilePickerLauncher
@@ -35,7 +37,6 @@ internal fun UploadFileShareDialog(
     onFilePicked: (PickedFile) -> Unit,
     onCustomSlugChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
-    onMaxDownloadsChanged: (Long?) -> Unit,
     onSubmit: () -> Unit,
 ) {
     val filePickerLauncher = rememberFilePickerLauncher(
@@ -58,7 +59,7 @@ internal fun UploadFileShareDialog(
                         modifier = Modifier.fillMaxWidth(),
                         shape = MaterialTheme.shapes.small,
                     ) {
-                        Icon(imageVector = PasserelleIcons.Cloud, contentDescription = null)
+                        Icon(imageVector = Icons.Default.Cloud, contentDescription = null)
                         Text("Sélectionner un fichier", modifier = Modifier.padding(start = Spacing.xs))
                     }
                 } else {
@@ -75,7 +76,7 @@ internal fun UploadFileShareDialog(
                             horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
                         ) {
                             Icon(
-                                imageVector = PasserelleIcons.Cloud,
+                                imageVector = Icons.Default.Cloud,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary,
                             )
@@ -107,14 +108,11 @@ internal fun UploadFileShareDialog(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                OutlinedTextField(
+                PasserellePasswordField(
                     value = state.uploadPasswordInput,
                     onValueChange = onPasswordChanged,
-                    label = { Text("Mot de passe (optionnel)") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
+                    label = "Mot de passe (optionnel)",
                     shape = MaterialTheme.shapes.small,
-                    modifier = Modifier.fillMaxWidth(),
                 )
 
                 if (state.isUploadingFile) {
@@ -122,18 +120,7 @@ internal fun UploadFileShareDialog(
                 }
 
                 state.uploadFileError?.let { err ->
-                    Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
-                        shape = MaterialTheme.shapes.small,
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text(
-                            text = err.resolveMessage(),
-                            color = MaterialTheme.colorScheme.onErrorContainer,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(Spacing.sm),
-                        )
-                    }
+                    PasserelleErrorMessage(text = err.resolveMessage())
                 }
             }
         },
