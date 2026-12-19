@@ -1,3 +1,4 @@
+use crate::application::audit_use_cases::AuditRecordInput;
 use crate::application::share_use_cases::{
     PublicBreadcrumb, PublicEntryItem, PublicPreviewKind, PublicShareStatus,
 };
@@ -19,6 +20,7 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
@@ -454,6 +456,7 @@ pub async fn reveal_public_share(
     headers: HeaderMap,
     req: Request,
 ) -> Result<Json<RevealTextResponse>, ApiError> {
+    let ip = extract_client_ip(&headers, req.extensions());
     let cookie_val = extract_unlock_cookie(&headers, &slug);
     let provided_password = extract_basic_auth_password(req.headers());
 
@@ -461,6 +464,17 @@ pub async fn reveal_public_share(
         .shares
         .reveal_text_share(&slug, cookie_val.as_deref(), provided_password.as_deref())
         .await?;
+
+    state.audit.record_async(AuditRecordInput {
+        event_type: "share.revealed".to_string(),
+        actor_user_id: None,
+        actor_username: None,
+        target_type: Some("share".to_string()),
+        target_id: Some(share.id.to_string()),
+        summary: format!("Revealed text share '{}'", share.slug.as_str()),
+        client_ip: ip,
+        metadata: Some(json!({ "slug": share.slug.as_str() })),
+    });
 
     Ok(Json(RevealTextResponse {
         content: share.text_content.unwrap_or_default(),
@@ -477,6 +491,7 @@ pub async fn download_public_share(
     Path(slug): Path<String>,
     req: Request,
 ) -> Result<Response, ApiError> {
+    let ip = extract_client_ip(req.headers(), req.extensions());
     let cookie_val = extract_unlock_cookie(req.headers(), &slug);
     let provided_password = extract_basic_auth_password(req.headers());
 
@@ -491,6 +506,22 @@ pub async fn download_public_share(
             is_range_continuation,
         )
         .await?;
+
+    if !is_range_continuation {
+        state.audit.record_async(AuditRecordInput {
+            event_type: "share.downloaded".to_string(),
+            actor_user_id: None,
+            actor_username: None,
+            target_type: Some("share".to_string()),
+            target_id: Some(share.id.to_string()),
+            summary: format!("Downloaded share '{}'", share.slug.as_str()),
+            client_ip: ip,
+            metadata: Some(json!({
+                "slug": share.slug.as_str(),
+                "targetName": share.target_name,
+            })),
+        });
+    }
 
     match share.kind {
         ShareKind::File => {
@@ -617,6 +648,7 @@ pub async fn download_public_share_item(
     Query(query): Query<PublicItemQuery>,
     req: Request,
 ) -> Result<Response, ApiError> {
+    let ip = extract_client_ip(req.headers(), req.extensions());
     let cookie_val = extract_unlock_cookie(req.headers(), &slug);
     let provided_password = extract_basic_auth_password(req.headers());
     let is_range_continuation = is_nonzero_range_header(req.headers());
@@ -645,6 +677,23 @@ pub async fn download_public_share_item(
 
     if !query.inline && !is_range_continuation {
         state.shares.commit_public_download(share.id).await?;
+        state.audit.record_async(AuditRecordInput {
+            event_type: "share.downloaded".to_string(),
+            actor_user_id: None,
+            actor_username: None,
+            target_type: Some("share".to_string()),
+            target_id: Some(share.id.to_string()),
+            summary: format!(
+                "Downloaded item '{}' from share '{}'",
+                resolved.filename,
+                share.slug.as_str()
+            ),
+            client_ip: ip,
+            metadata: Some(json!({
+                "slug": share.slug.as_str(),
+                "item": resolved.filename,
+            })),
+        });
     }
 
     let mut response = ServeFile::new(abs_path)

@@ -8,25 +8,34 @@ import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.error.onError
 import fr.passerelle.client.core.domain.error.onSuccess
 import fr.passerelle.client.core.domain.model.RootFolder
+import fr.passerelle.client.core.domain.model.StorageCleanupRequest
 import fr.passerelle.client.core.domain.model.UserAccount
 import fr.passerelle.client.core.domain.model.UserRole
 import fr.passerelle.client.core.domain.model.UserRootPermission
+import fr.passerelle.client.core.domain.model.CreateWebhookParams
+import fr.passerelle.client.core.domain.model.UpdateWebhookParams
 import fr.passerelle.client.core.domain.model.WebAuthnCreationChallenge
+import fr.passerelle.client.core.domain.model.Webhook
+import fr.passerelle.client.core.domain.model.WebhookPreset
 import fr.passerelle.client.core.domain.usecase.AddRootFolderUseCase
 import fr.passerelle.client.core.domain.usecase.ChangePasswordUseCase
 import fr.passerelle.client.core.domain.usecase.ConfirmTotpUseCase
 import fr.passerelle.client.core.domain.usecase.CreateInviteUseCase
 import fr.passerelle.client.core.domain.usecase.CreateUserUseCase
+import fr.passerelle.client.core.domain.usecase.CreateWebhookUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteInviteUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteRootFolderUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteSecurityKeyUseCase
 import fr.passerelle.client.core.domain.usecase.DeleteUserUseCase
+import fr.passerelle.client.core.domain.usecase.DeleteWebhookUseCase
 import fr.passerelle.client.core.domain.usecase.DisableTotpUseCase
 import fr.passerelle.client.core.domain.usecase.FinishWebAuthnRegistrationUseCase
+import fr.passerelle.client.core.domain.usecase.GetAuditEventsUseCase
 import fr.passerelle.client.core.domain.usecase.GetInvitesUseCase
 import fr.passerelle.client.core.domain.usecase.GetRootFoldersUseCase
 import fr.passerelle.client.core.domain.usecase.GetSecurityPolicyUseCase
 import fr.passerelle.client.core.domain.usecase.GetSessionsUseCase
+import fr.passerelle.client.core.domain.usecase.GetStorageStatsUseCase
 import fr.passerelle.client.core.domain.usecase.GetTwoFactorStatusUseCase
 import fr.passerelle.client.core.domain.usecase.GetUsersUseCase
 import fr.passerelle.client.core.domain.usecase.LogoutUseCase
@@ -36,17 +45,22 @@ import fr.passerelle.client.core.domain.usecase.ObserveRootFoldersUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveSecurityPolicyUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveTwoFactorStatusUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveUsersUseCase
+import fr.passerelle.client.core.domain.usecase.ObserveWebhooksUseCase
 import fr.passerelle.client.core.domain.usecase.RefreshCurrentUserUseCase
+import fr.passerelle.client.core.domain.usecase.RefreshWebhooksUseCase
 import fr.passerelle.client.core.domain.usecase.RegenerateRecoveryCodesUseCase
 import fr.passerelle.client.core.domain.usecase.ResetUserPasswordUseCase
 import fr.passerelle.client.core.domain.usecase.ResetUserTwoFactorUseCase
 import fr.passerelle.client.core.domain.usecase.RevokeOtherSessionsUseCase
 import fr.passerelle.client.core.domain.usecase.RevokeSessionUseCase
+import fr.passerelle.client.core.domain.usecase.RunStorageCleanupUseCase
 import fr.passerelle.client.core.domain.usecase.SetupTotpUseCase
 import fr.passerelle.client.core.domain.usecase.StartWebAuthnRegistrationUseCase
+import fr.passerelle.client.core.domain.usecase.TestWebhookUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateRootFolderUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateSecurityPolicyUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateUserUseCase
+import fr.passerelle.client.core.domain.usecase.UpdateWebhookUseCase
 import fr.passerelle.client.core.platform.PlatformActions
 import fr.passerelle.client.core.platform.SecurityKeyErrorCode
 import fr.passerelle.client.core.platform.SecurityKeyException
@@ -105,6 +119,15 @@ class SettingsViewModel(
     private val finishWebAuthnRegistrationUseCase: FinishWebAuthnRegistrationUseCase,
     private val deleteSecurityKeyUseCase: DeleteSecurityKeyUseCase,
     private val resetUserTwoFactorUseCase: ResetUserTwoFactorUseCase,
+    private val getAuditEventsUseCase: GetAuditEventsUseCase,
+    private val observeWebhooksUseCase: ObserveWebhooksUseCase,
+    private val refreshWebhooksUseCase: RefreshWebhooksUseCase,
+    private val createWebhookUseCase: CreateWebhookUseCase,
+    private val updateWebhookUseCase: UpdateWebhookUseCase,
+    private val deleteWebhookUseCase: DeleteWebhookUseCase,
+    private val testWebhookUseCase: TestWebhookUseCase,
+    private val getStorageStatsUseCase: GetStorageStatsUseCase,
+    private val runStorageCleanupUseCase: RunStorageCleanupUseCase,
     private val securityKeyProvider: SecurityKeyProvider,
     private val platformActions: PlatformActions,
 ) : ViewModel() {
@@ -117,18 +140,19 @@ class SettingsViewModel(
         observeInvitesUseCase(),
     ) { users, invites -> users to invites }
 
-    private val twoFactorAndPolicy = combine(
+    private val twoFactorPolicyAndWebhooks = combine(
         observeTwoFactorStatusUseCase(),
         observeSecurityPolicyUseCase(),
-    ) { status, policy -> status to policy }
+        observeWebhooksUseCase(),
+    ) { status, policy, webhooks -> Triple(status, policy, webhooks) }
 
     val uiState: StateFlow<SettingsUiState> = combine(
         _uiState,
         observeCurrentUserUseCase(),
         observeRootFoldersUseCase(),
         usersAndInvites,
-        twoFactorAndPolicy,
-    ) { local, currentUser, roots, (users, invites), (twoFactorStatus, securityPolicy) ->
+        twoFactorPolicyAndWebhooks,
+    ) { local, currentUser, roots, (users, invites), (twoFactorStatus, securityPolicy, webhooks) ->
         val isAdmin = currentUser?.role == UserRole.ADMIN
         val sections = availableSettingsSections(isAdmin)
         val effectiveSection = if (local.selectedSection in sections) {
@@ -146,6 +170,7 @@ class SettingsViewModel(
             invites = invites,
             twoFactorStatus = twoFactorStatus,
             securityPolicy = securityPolicy,
+            webhooks = webhooks,
             isSecurityKeySupported = securityKeyProvider.isSupported,
         )
     }.stateIn(
@@ -158,6 +183,7 @@ class SettingsViewModel(
             invites = observeInvitesUseCase().value,
             twoFactorStatus = observeTwoFactorStatusUseCase().value,
             securityPolicy = observeSecurityPolicyUseCase().value,
+            webhooks = observeWebhooksUseCase().value,
             isSecurityKeySupported = securityKeyProvider.isSupported,
         ),
     )
@@ -167,6 +193,7 @@ class SettingsViewModel(
 
     private var refreshJob: Job? = null
     private var refreshUsersJob: Job? = null
+    private var refreshAuditJob: Job? = null
     private var loadedAdminData = false
 
     init {
@@ -185,6 +212,9 @@ class SettingsViewModel(
                     refreshRoots()
                     refreshUsersAndInvites()
                     refreshSecurityPolicy()
+                    refreshAuditEvents()
+                    refreshWebhooks()
+                    refreshStorageStats()
                 }
             }
         }
@@ -216,6 +246,9 @@ class SettingsViewModel(
             refreshRoots()
             refreshUsersAndInvites()
             refreshSecurityPolicy()
+            refreshAuditEvents()
+            refreshWebhooks()
+            refreshStorageStats()
         }
     }
 
@@ -874,6 +907,305 @@ class SettingsViewModel(
         }
     }
 
+    // --- Admin Audit Log ---
+
+    fun selectAuditEventTypeFilter(eventType: String?) {
+        if (_uiState.value.auditEventTypeFilter == eventType) return
+        _uiState.update { it.copy(auditEventTypeFilter = eventType) }
+        refreshAuditEvents()
+    }
+
+    fun refreshAuditEvents() {
+        refreshAuditJob?.cancel()
+        val eventType = _uiState.value.auditEventTypeFilter
+        refreshAuditJob = viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingAudit = true, auditError = null) }
+            getAuditEventsUseCase(eventType = eventType, limit = AUDIT_PAGE_SIZE, cursor = null)
+                .onSuccess { page ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingAudit = false,
+                            auditEvents = page.events,
+                            auditNextCursor = page.nextCursor,
+                            auditError = null,
+                        )
+                    }
+                }
+                .onError { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingAudit = false,
+                            auditError = err.toSettingsUiError(),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun loadMoreAuditEvents() {
+        val state = _uiState.value
+        val cursor = state.auditNextCursor ?: return
+        if (state.isLoadingAudit || state.isLoadingMoreAudit) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingMoreAudit = true) }
+            getAuditEventsUseCase(
+                eventType = state.auditEventTypeFilter,
+                limit = AUDIT_PAGE_SIZE,
+                cursor = cursor,
+            ).onSuccess { page ->
+                _uiState.update { current ->
+                    val existingIds = current.auditEvents.mapTo(HashSet()) { it.id }
+                    val merged = current.auditEvents + page.events.filterNot { it.id in existingIds }
+                    current.copy(
+                        isLoadingMoreAudit = false,
+                        auditEvents = merged,
+                        auditNextCursor = page.nextCursor,
+                        auditError = null,
+                    )
+                }
+            }.onError { err ->
+                _uiState.update { it.copy(isLoadingMoreAudit = false) }
+                _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+            }
+        }
+    }
+
+    // --- Admin Webhooks ---
+
+    fun refreshWebhooks() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingWebhooks = true) }
+            refreshWebhooksUseCase()
+            _uiState.update { it.copy(isLoadingWebhooks = false) }
+        }
+    }
+
+    fun openCreateWebhook() {
+        _uiState.update { it.copy(isWebhookDialogOpen = true, editingWebhook = null) }
+    }
+
+    fun openEditWebhook(webhook: Webhook) {
+        _uiState.update { it.copy(isWebhookDialogOpen = true, editingWebhook = webhook) }
+    }
+
+    fun dismissWebhookDialog() {
+        if (_uiState.value.isSubmittingWebhook) return
+        _uiState.update { it.copy(isWebhookDialogOpen = false, editingWebhook = null) }
+    }
+
+    fun submitWebhook(
+        name: String,
+        preset: WebhookPreset,
+        url: String,
+        secret: String,
+        clearSecret: Boolean,
+        events: List<String>,
+        isEnabled: Boolean,
+    ) {
+        if (_uiState.value.isSubmittingWebhook) return
+        val editing = _uiState.value.editingWebhook
+        viewModelScope.launch {
+            _uiState.update { it.copy(isSubmittingWebhook = true) }
+            if (editing == null) {
+                createWebhookUseCase(
+                    CreateWebhookParams(
+                        name = name,
+                        preset = preset,
+                        url = url,
+                        secret = secret.takeIf { it.isNotBlank() },
+                        events = events,
+                        isEnabled = isEnabled,
+                    )
+                ).onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingWebhook = false,
+                            isWebhookDialogOpen = false,
+                            editingWebhook = null,
+                        )
+                    }
+                    _events.emit(SettingsUiEvent.WebhookCreated)
+                }.onError { err ->
+                    _uiState.update { it.copy(isSubmittingWebhook = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+            } else {
+                updateWebhookUseCase(
+                    UpdateWebhookParams(
+                        id = editing.id,
+                        name = name,
+                        preset = preset,
+                        url = url,
+                        secret = if (clearSecret) null else secret.takeIf { it.isNotBlank() },
+                        clearSecret = clearSecret,
+                        events = events,
+                        isEnabled = isEnabled,
+                    )
+                ).onSuccess {
+                    _uiState.update {
+                        it.copy(
+                            isSubmittingWebhook = false,
+                            isWebhookDialogOpen = false,
+                            editingWebhook = null,
+                        )
+                    }
+                    _events.emit(SettingsUiEvent.WebhookUpdated)
+                }.onError { err ->
+                    _uiState.update { it.copy(isSubmittingWebhook = false) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+            }
+        }
+    }
+
+    fun toggleWebhookEnabled(webhook: Webhook) {
+        if (webhook.id in _uiState.value.togglingWebhookIds) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(togglingWebhookIds = it.togglingWebhookIds + webhook.id) }
+            updateWebhookUseCase(
+                UpdateWebhookParams(
+                    id = webhook.id,
+                    isEnabled = !webhook.isEnabled,
+                )
+            ).onSuccess {
+                _uiState.update { it.copy(togglingWebhookIds = it.togglingWebhookIds - webhook.id) }
+                _events.emit(SettingsUiEvent.WebhookUpdated)
+            }.onError { err ->
+                _uiState.update { it.copy(togglingWebhookIds = it.togglingWebhookIds - webhook.id) }
+                _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+            }
+        }
+    }
+
+    fun testWebhook(webhook: Webhook) {
+        if (webhook.id in _uiState.value.testingWebhookIds) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(testingWebhookIds = it.testingWebhookIds + webhook.id) }
+            testWebhookUseCase(webhook.id)
+                .onSuccess { result ->
+                    _uiState.update { it.copy(testingWebhookIds = it.testingWebhookIds - webhook.id) }
+                    if (result.ok) {
+                        _events.emit(SettingsUiEvent.WebhookTestSucceeded(result.statusCode))
+                    } else {
+                        _events.emit(SettingsUiEvent.WebhookTestFailed(result.statusCode, result.error))
+                    }
+                    refreshWebhooksUseCase()
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(testingWebhookIds = it.testingWebhookIds - webhook.id) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    fun requestDeleteWebhook(webhook: Webhook) {
+        _uiState.update { it.copy(pendingDeleteWebhook = webhook) }
+    }
+
+    fun dismissDeleteWebhook() {
+        _uiState.update { it.copy(pendingDeleteWebhook = null) }
+    }
+
+    fun confirmDeleteWebhook() {
+        val target = _uiState.value.pendingDeleteWebhook ?: return
+        if (target.id in _uiState.value.deletingWebhookIds) return
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    pendingDeleteWebhook = null,
+                    deletingWebhookIds = it.deletingWebhookIds + target.id,
+                )
+            }
+            deleteWebhookUseCase(target.id)
+                .onSuccess {
+                    _uiState.update { it.copy(deletingWebhookIds = it.deletingWebhookIds - target.id) }
+                    _events.emit(SettingsUiEvent.WebhookDeleted)
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(deletingWebhookIds = it.deletingWebhookIds - target.id) }
+                    _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+                }
+        }
+    }
+
+    // --- Admin Storage & Maintenance ---
+
+    fun refreshStorageStats() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingStorage = true, storageError = null) }
+            getStorageStatsUseCase()
+                .onSuccess { stats ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingStorage = false,
+                            storageStats = stats,
+                            storageError = null,
+                        )
+                    }
+                }
+                .onError { err ->
+                    _uiState.update {
+                        it.copy(
+                            isLoadingStorage = false,
+                            storageError = err.toSettingsUiError(),
+                        )
+                    }
+                }
+        }
+    }
+
+    fun setCleanupPurgeExpiredShares(checked: Boolean) {
+        _uiState.update { it.copy(cleanupPurgeExpiredShares = checked) }
+    }
+
+    fun setCleanupPurgeOrphanUploads(checked: Boolean) {
+        _uiState.update { it.copy(cleanupPurgeOrphanUploads = checked) }
+    }
+
+    fun setCleanupClearThumbnailCache(checked: Boolean) {
+        _uiState.update { it.copy(cleanupClearThumbnailCache = checked) }
+    }
+
+    fun requestStorageCleanup() {
+        val state = _uiState.value
+        if (state.isCleaningStorage) return
+        if (
+            !state.cleanupPurgeExpiredShares &&
+            !state.cleanupPurgeOrphanUploads &&
+            !state.cleanupClearThumbnailCache
+        ) {
+            return
+        }
+        _uiState.update { it.copy(isStorageCleanupConfirmOpen = true) }
+    }
+
+    fun dismissStorageCleanupConfirm() {
+        if (_uiState.value.isCleaningStorage) return
+        _uiState.update { it.copy(isStorageCleanupConfirmOpen = false) }
+    }
+
+    fun confirmStorageCleanup() {
+        val state = _uiState.value
+        if (state.isCleaningStorage) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isCleaningStorage = true, isStorageCleanupConfirmOpen = false) }
+            runStorageCleanupUseCase(
+                StorageCleanupRequest(
+                    purgeExpiredShares = state.cleanupPurgeExpiredShares,
+                    purgeOrphanUploads = state.cleanupPurgeOrphanUploads,
+                    clearThumbnailCache = state.cleanupClearThumbnailCache,
+                )
+            ).onSuccess { result ->
+                _uiState.update { it.copy(isCleaningStorage = false) }
+                refreshStorageStats()
+                _events.emit(SettingsUiEvent.StorageCleaned(result.freedBytes, result.removedItems))
+            }.onError { err ->
+                _uiState.update { it.copy(isCleaningStorage = false) }
+                _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
+            }
+        }
+    }
+
     fun requestLogout() {
         _uiState.update { it.copy(isLogoutConfirmOpen = true) }
     }
@@ -897,6 +1229,10 @@ class SettingsViewModel(
                     _events.emit(SettingsUiEvent.Error(err.toSettingsUiError()))
                 }
         }
+    }
+
+    private companion object {
+        const val AUDIT_PAGE_SIZE = 50
     }
 }
 

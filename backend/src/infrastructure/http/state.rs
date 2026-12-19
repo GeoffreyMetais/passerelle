@@ -1,10 +1,13 @@
+use crate::application::audit_use_cases::AuditUseCases;
 use crate::application::auth_use_cases::{AuthUseCases, AuthenticatedActor};
 use crate::application::file_request_use_cases::FileRequestUseCases;
 use crate::application::file_use_cases::FileUseCases;
 use crate::application::root_use_cases::RootUseCases;
 use crate::application::share_use_cases::ShareUseCases;
+use crate::application::storage_use_cases::StorageUseCases;
 use crate::application::two_factor_use_cases::TwoFactorUseCases;
 use crate::application::user_use_cases::UserUseCases;
+use crate::application::webhook_use_cases::WebhookUseCases;
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{ThumbnailPort, UploadStoragePort};
 use crate::infrastructure::fs::PathGuard;
@@ -25,6 +28,9 @@ pub struct AppState {
     pub shares: ShareUseCases,
     pub requests: FileRequestUseCases,
     pub roots: RootUseCases,
+    pub audit: AuditUseCases,
+    pub webhooks: WebhookUseCases,
+    pub storage: StorageUseCases,
     pub path_guard: PathGuard,
     pub upload_storage: Arc<dyn UploadStoragePort>,
     pub thumbnailer: Arc<dyn ThumbnailPort>,

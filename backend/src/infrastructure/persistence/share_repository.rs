@@ -464,7 +464,7 @@ impl ShareRepository for SqliteShareRepository {
 
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Internal(format!("DB begin tx error: {e}")))?;
 
@@ -545,7 +545,7 @@ impl ShareRepository for SqliteShareRepository {
 
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Internal(format!("DB begin tx error: {e}")))?;
 
@@ -683,7 +683,7 @@ impl ShareRepository for SqliteShareRepository {
     async fn update(&self, id: Uuid, patch: SharePatch) -> Result<ShareLink, DomainError> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Internal(format!("DB begin tx error: {e}")))?;
 
@@ -764,7 +764,7 @@ impl ShareRepository for SqliteShareRepository {
     ) -> Result<bool, DomainError> {
         let mut tx = self
             .pool
-            .begin()
+            .begin_with("BEGIN IMMEDIATE")
             .await
             .map_err(|e| DomainError::Internal(format!("DB begin tx error: {e}")))?;
 

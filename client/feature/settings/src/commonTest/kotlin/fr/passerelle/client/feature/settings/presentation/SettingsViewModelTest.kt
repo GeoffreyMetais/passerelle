@@ -501,6 +501,120 @@ private class FakePlatformActionsForSettingsVm : fr.passerelle.client.core.platf
     override fun openExternalUrl(url: String) {}
 }
 
+private class FakeAdminOpsRepositoryForSettingsVm :
+    fr.passerelle.client.core.domain.repository.AdminOpsRepository {
+    val webhooksFlow = MutableStateFlow<List<fr.passerelle.client.core.domain.model.Webhook>>(emptyList())
+    var auditPagesByCursor = mutableMapOf<String?, fr.passerelle.client.core.domain.model.AuditPage>()
+    var lastAuditEventType: String? = null
+    var lastAuditCursor: String? = null
+    var nextTestResult = fr.passerelle.client.core.domain.model.WebhookTestResult(ok = true, statusCode = 200)
+    var nextStorageStats = fr.passerelle.client.core.domain.model.StorageStats(
+        dbBytes = 100_000L,
+        uploadsBytes = 500_000L,
+        thumbnailsBytes = 200_000L,
+        expiredOrRevokedSharesCount = 3L,
+        orphanUploadsCount = 2L,
+        orphanUploadsBytes = 150_000L,
+    )
+    var nextCleanupResult = fr.passerelle.client.core.domain.model.StorageCleanupResult(
+        freedBytes = 150_000L,
+        removedItems = 5L,
+    )
+    var lastCleanupRequest: fr.passerelle.client.core.domain.model.StorageCleanupRequest? = null
+    var getAuditCalls = 0
+    var getWebhooksCalls = 0
+    var getStorageCalls = 0
+
+    override suspend fun getAuditEvents(
+        eventType: String?,
+        actor: String?,
+        limit: Int,
+        cursor: String?,
+    ): Resource<fr.passerelle.client.core.domain.model.AuditPage> {
+        getAuditCalls++
+        lastAuditEventType = eventType
+        lastAuditCursor = cursor
+        val page = auditPagesByCursor[cursor]
+            ?: fr.passerelle.client.core.domain.model.AuditPage(emptyList(), null)
+        val filtered = if (eventType == null) page else page.copy(
+            events = page.events.filter { it.eventType == eventType }
+        )
+        return Resource.Success(filtered)
+    }
+
+    override fun observeWebhooks(): StateFlow<List<fr.passerelle.client.core.domain.model.Webhook>> = webhooksFlow
+
+    override suspend fun getWebhooks(): Resource<List<fr.passerelle.client.core.domain.model.Webhook>> {
+        getWebhooksCalls++
+        return Resource.Success(webhooksFlow.value)
+    }
+
+    override suspend fun createWebhook(
+        params: fr.passerelle.client.core.domain.model.CreateWebhookParams,
+    ): Resource<fr.passerelle.client.core.domain.model.Webhook> {
+        val created = fr.passerelle.client.core.domain.model.Webhook(
+            id = "wh-${webhooksFlow.value.size + 1}",
+            name = params.name,
+            preset = params.preset,
+            url = params.url,
+            hasSecret = !params.secret.isNullOrEmpty(),
+            events = params.events,
+            isEnabled = params.isEnabled,
+            createdAt = NOW,
+        )
+        webhooksFlow.value = listOf(created) + webhooksFlow.value
+        return Resource.Success(created)
+    }
+
+    override suspend fun updateWebhook(
+        params: fr.passerelle.client.core.domain.model.UpdateWebhookParams,
+    ): Resource<fr.passerelle.client.core.domain.model.Webhook> {
+        val existing = webhooksFlow.value.firstOrNull { it.id == params.id }
+            ?: return Resource.Error(AppError.NotFound)
+        val updated = existing.copy(
+            name = params.name ?: existing.name,
+            preset = params.preset ?: existing.preset,
+            url = params.url ?: existing.url,
+            hasSecret = when {
+                params.clearSecret -> false
+                !params.secret.isNullOrEmpty() -> true
+                else -> existing.hasSecret
+            },
+            events = params.events ?: existing.events,
+            isEnabled = params.isEnabled ?: existing.isEnabled,
+        )
+        webhooksFlow.value = webhooksFlow.value.map { if (it.id == params.id) updated else it }
+        return Resource.Success(updated)
+    }
+
+    override suspend fun deleteWebhook(id: String): Resource<Unit> {
+        webhooksFlow.value = webhooksFlow.value.filterNot { it.id == id }
+        return Resource.Success(Unit)
+    }
+
+    override suspend fun testWebhook(
+        id: String,
+    ): Resource<fr.passerelle.client.core.domain.model.WebhookTestResult> = Resource.Success(nextTestResult)
+
+    override suspend fun getStorageStats(): Resource<fr.passerelle.client.core.domain.model.StorageStats> {
+        getStorageCalls++
+        return Resource.Success(nextStorageStats)
+    }
+
+    override suspend fun runStorageCleanup(
+        request: fr.passerelle.client.core.domain.model.StorageCleanupRequest,
+    ): Resource<fr.passerelle.client.core.domain.model.StorageCleanupResult> {
+        lastCleanupRequest = request
+        nextStorageStats = nextStorageStats.copy(
+            expiredOrRevokedSharesCount = if (request.purgeExpiredShares) 0L else nextStorageStats.expiredOrRevokedSharesCount,
+            orphanUploadsCount = if (request.purgeOrphanUploads) 0L else nextStorageStats.orphanUploadsCount,
+            orphanUploadsBytes = if (request.purgeOrphanUploads) 0L else nextStorageStats.orphanUploadsBytes,
+            thumbnailsBytes = if (request.clearThumbnailCache) 0L else nextStorageStats.thumbnailsBytes,
+        )
+        return Resource.Success(nextCleanupResult)
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
 
@@ -508,6 +622,7 @@ class SettingsViewModelTest {
     private lateinit var authRepo: FakeAuthRepositoryForSettingsVm
     private lateinit var userRepo: FakeUserManagementRepositoryForSettingsVm
     private lateinit var twoFactorRepo: FakeTwoFactorRepositoryForSettingsVm
+    private lateinit var adminOpsRepo: FakeAdminOpsRepositoryForSettingsVm
     private lateinit var securityKeyProvider: FakeSecurityKeyProviderForSettingsVm
     private lateinit var viewModel: SettingsViewModel
 
@@ -518,6 +633,7 @@ class SettingsViewModelTest {
         authRepo = FakeAuthRepositoryForSettingsVm()
         userRepo = FakeUserManagementRepositoryForSettingsVm()
         twoFactorRepo = FakeTwoFactorRepositoryForSettingsVm()
+        adminOpsRepo = FakeAdminOpsRepositoryForSettingsVm()
         securityKeyProvider = FakeSecurityKeyProviderForSettingsVm()
         viewModel = SettingsViewModel(
             observeRootFoldersUseCase = ObserveRootFoldersUseCase(rootRepo),
@@ -555,6 +671,15 @@ class SettingsViewModelTest {
             finishWebAuthnRegistrationUseCase = FinishWebAuthnRegistrationUseCase(twoFactorRepo),
             deleteSecurityKeyUseCase = DeleteSecurityKeyUseCase(twoFactorRepo),
             resetUserTwoFactorUseCase = ResetUserTwoFactorUseCase(userRepo),
+            getAuditEventsUseCase = fr.passerelle.client.core.domain.usecase.GetAuditEventsUseCase(adminOpsRepo),
+            observeWebhooksUseCase = fr.passerelle.client.core.domain.usecase.ObserveWebhooksUseCase(adminOpsRepo),
+            refreshWebhooksUseCase = fr.passerelle.client.core.domain.usecase.RefreshWebhooksUseCase(adminOpsRepo),
+            createWebhookUseCase = fr.passerelle.client.core.domain.usecase.CreateWebhookUseCase(adminOpsRepo),
+            updateWebhookUseCase = fr.passerelle.client.core.domain.usecase.UpdateWebhookUseCase(adminOpsRepo),
+            deleteWebhookUseCase = fr.passerelle.client.core.domain.usecase.DeleteWebhookUseCase(adminOpsRepo),
+            testWebhookUseCase = fr.passerelle.client.core.domain.usecase.TestWebhookUseCase(adminOpsRepo),
+            getStorageStatsUseCase = fr.passerelle.client.core.domain.usecase.GetStorageStatsUseCase(adminOpsRepo),
+            runStorageCleanupUseCase = fr.passerelle.client.core.domain.usecase.RunStorageCleanupUseCase(adminOpsRepo),
             securityKeyProvider = securityKeyProvider,
             platformActions = FakePlatformActionsForSettingsVm(),
         )
@@ -871,10 +996,17 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `admin sees all three settings sections in order and navigates compact detail`() = runTest {
+    fun `admin sees all six settings sections in order and navigates compact detail`() = runTest {
         val initial = viewModel.uiState.value
         assertEquals(
-            listOf(SettingsSection.CONNECTION, SettingsSection.FOLDERS, SettingsSection.USERS),
+            listOf(
+                SettingsSection.CONNECTION,
+                SettingsSection.FOLDERS,
+                SettingsSection.USERS,
+                SettingsSection.AUDIT,
+                SettingsSection.WEBHOOKS,
+                SettingsSection.STORAGE,
+            ),
             initial.availableSections,
         )
         assertEquals(SettingsSection.CONNECTION, initial.selectedSection)
@@ -891,6 +1023,13 @@ class SettingsViewModelTest {
         viewModel.selectSection(SettingsSection.USERS)
         assertEquals(SettingsSection.USERS, viewModel.uiState.value.selectedSection)
         assertTrue(viewModel.uiState.value.isCompactDetailOpen)
+
+        viewModel.selectSection(SettingsSection.AUDIT)
+        assertEquals(SettingsSection.AUDIT, viewModel.uiState.value.selectedSection)
+        viewModel.selectSection(SettingsSection.WEBHOOKS)
+        assertEquals(SettingsSection.WEBHOOKS, viewModel.uiState.value.selectedSection)
+        viewModel.selectSection(SettingsSection.STORAGE)
+        assertEquals(SettingsSection.STORAGE, viewModel.uiState.value.selectedSection)
     }
 
     @Test
@@ -907,13 +1046,17 @@ class SettingsViewModelTest {
         assertEquals(listOf(SettingsSection.CONNECTION), state.availableSections)
         assertEquals(SettingsSection.CONNECTION, state.selectedSection)
 
-        viewModel.selectSection(SettingsSection.FOLDERS)
-        assertEquals(SettingsSection.CONNECTION, viewModel.uiState.value.selectedSection)
-        assertFalse(viewModel.uiState.value.isCompactDetailOpen)
-
-        viewModel.selectSection(SettingsSection.USERS)
-        assertEquals(SettingsSection.CONNECTION, viewModel.uiState.value.selectedSection)
-        assertFalse(viewModel.uiState.value.isCompactDetailOpen)
+        listOf(
+            SettingsSection.FOLDERS,
+            SettingsSection.USERS,
+            SettingsSection.AUDIT,
+            SettingsSection.WEBHOOKS,
+            SettingsSection.STORAGE,
+        ).forEach { section ->
+            viewModel.selectSection(section)
+            assertEquals(SettingsSection.CONNECTION, viewModel.uiState.value.selectedSection)
+            assertFalse(viewModel.uiState.value.isCompactDetailOpen)
+        }
     }
 
     @Test
@@ -934,6 +1077,117 @@ class SettingsViewModelTest {
         assertEquals(listOf(SettingsSection.CONNECTION), downgraded.availableSections)
         assertEquals(SettingsSection.CONNECTION, downgraded.selectedSection)
         assertFalse(downgraded.isCompactDetailOpen)
+    }
+
+    @Test
+    fun `audit filter and loadMore append paginated events cleanly`() = runTest {
+        val evt1 = fr.passerelle.client.core.domain.model.AuditEvent(
+            id = "e-1",
+            createdAt = NOW,
+            eventType = "share.created",
+            actorUsername = "admin",
+            summary = "Share 1 created",
+        )
+        val evt2 = fr.passerelle.client.core.domain.model.AuditEvent(
+            id = "e-2",
+            createdAt = NOW,
+            eventType = "share.downloaded",
+            actorUsername = "guest",
+            summary = "Share 1 downloaded",
+        )
+        adminOpsRepo.auditPagesByCursor[null] = fr.passerelle.client.core.domain.model.AuditPage(
+            events = listOf(evt1),
+            nextCursor = "cursor-1",
+        )
+        adminOpsRepo.auditPagesByCursor["cursor-1"] = fr.passerelle.client.core.domain.model.AuditPage(
+            events = listOf(evt2),
+            nextCursor = null,
+        )
+
+        viewModel.refreshAuditEvents()
+        assertEquals(listOf("e-1"), viewModel.uiState.value.auditEvents.map { it.id })
+        assertEquals("cursor-1", viewModel.uiState.value.auditNextCursor)
+
+        viewModel.loadMoreAuditEvents()
+        assertEquals(listOf("e-1", "e-2"), viewModel.uiState.value.auditEvents.map { it.id })
+        assertNull(viewModel.uiState.value.auditNextCursor)
+
+        viewModel.selectAuditEventTypeFilter("share.created")
+        assertEquals("share.created", viewModel.uiState.value.auditEventTypeFilter)
+        assertEquals(listOf("e-1"), viewModel.uiState.value.auditEvents.map { it.id })
+    }
+
+    @Test
+    fun `webhook create toggle test and delete update reactive state and emit events`() = runTest {
+        viewModel.openCreateWebhook()
+        assertTrue(viewModel.uiState.value.isWebhookDialogOpen)
+
+        viewModel.events.test {
+            viewModel.submitWebhook(
+                name = "Homelab ntfy",
+                preset = fr.passerelle.client.core.domain.model.WebhookPreset.NTFY,
+                url = "https://ntfy.example.com/passerelle",
+                secret = "secret123",
+                clearSecret = false,
+                events = listOf("share.downloaded"),
+                isEnabled = true,
+            )
+            assertEquals(SettingsUiEvent.WebhookCreated, awaitItem())
+
+            val created = viewModel.uiState.value.webhooks.single()
+            assertFalse(viewModel.uiState.value.isWebhookDialogOpen)
+            assertTrue(created.isEnabled)
+            assertTrue(created.hasSecret)
+
+            viewModel.toggleWebhookEnabled(created)
+            assertEquals(SettingsUiEvent.WebhookUpdated, awaitItem())
+            assertFalse(viewModel.uiState.value.webhooks.single().isEnabled)
+
+            adminOpsRepo.nextTestResult = fr.passerelle.client.core.domain.model.WebhookTestResult(
+                ok = true,
+                statusCode = 200,
+            )
+            viewModel.testWebhook(viewModel.uiState.value.webhooks.single())
+            assertEquals(SettingsUiEvent.WebhookTestSucceeded(200), awaitItem())
+
+            adminOpsRepo.nextTestResult = fr.passerelle.client.core.domain.model.WebhookTestResult(
+                ok = false,
+                statusCode = 502,
+                error = "Bad Gateway",
+            )
+            viewModel.testWebhook(viewModel.uiState.value.webhooks.single())
+            assertEquals(SettingsUiEvent.WebhookTestFailed(502, "Bad Gateway"), awaitItem())
+
+            viewModel.requestDeleteWebhook(viewModel.uiState.value.webhooks.single())
+            viewModel.confirmDeleteWebhook()
+            assertEquals(SettingsUiEvent.WebhookDeleted, awaitItem())
+            assertTrue(viewModel.uiState.value.webhooks.isEmpty())
+        }
+    }
+
+    @Test
+    fun `storage cleanup validates selection confirms and refreshes stats`() = runTest {
+        assertNotNull(viewModel.uiState.value.storageStats)
+        assertEquals(3L, viewModel.uiState.value.storageStats?.expiredOrRevokedSharesCount)
+
+        viewModel.setCleanupPurgeExpiredShares(false)
+        viewModel.setCleanupPurgeOrphanUploads(false)
+        viewModel.setCleanupClearThumbnailCache(false)
+        viewModel.requestStorageCleanup()
+        assertFalse(viewModel.uiState.value.isStorageCleanupConfirmOpen)
+
+        viewModel.setCleanupPurgeExpiredShares(true)
+        viewModel.setCleanupPurgeOrphanUploads(true)
+        viewModel.requestStorageCleanup()
+        assertTrue(viewModel.uiState.value.isStorageCleanupConfirmOpen)
+
+        viewModel.events.test {
+            viewModel.confirmStorageCleanup()
+            assertEquals(SettingsUiEvent.StorageCleaned(150_000L, 5L), awaitItem())
+        }
+        assertFalse(viewModel.uiState.value.isStorageCleanupConfirmOpen)
+        assertEquals(0L, viewModel.uiState.value.storageStats?.expiredOrRevokedSharesCount)
+        assertEquals(0L, viewModel.uiState.value.storageStats?.orphanUploadsCount)
     }
 }
 

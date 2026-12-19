@@ -124,6 +124,20 @@ import fr.passerelle.client.core.designsystem.resources.settings_user_created
 import fr.passerelle.client.core.designsystem.resources.settings_user_deleted
 import fr.passerelle.client.core.designsystem.resources.settings_user_password_reset
 import fr.passerelle.client.core.designsystem.resources.settings_user_updated
+import fr.passerelle.client.core.designsystem.format.formatFileSize
+import fr.passerelle.client.core.designsystem.resources.settings_storage_cleanup_action
+import fr.passerelle.client.core.designsystem.resources.settings_storage_cleanup_confirm_message
+import fr.passerelle.client.core.designsystem.resources.settings_storage_cleanup_confirm_title
+import fr.passerelle.client.core.designsystem.resources.settings_storage_cleanup_snackbar
+import fr.passerelle.client.core.designsystem.resources.settings_webhooks_delete_message
+import fr.passerelle.client.core.designsystem.resources.settings_webhooks_delete_title
+import fr.passerelle.client.core.designsystem.resources.settings_webhooks_snackbar_created
+import fr.passerelle.client.core.designsystem.resources.settings_webhooks_snackbar_deleted
+import fr.passerelle.client.core.designsystem.resources.settings_webhooks_snackbar_test_failed
+import fr.passerelle.client.core.designsystem.resources.settings_webhooks_snackbar_test_failed_no_code
+import fr.passerelle.client.core.designsystem.resources.settings_webhooks_snackbar_test_ok
+import fr.passerelle.client.core.designsystem.resources.settings_webhooks_snackbar_test_ok_no_code
+import fr.passerelle.client.core.designsystem.resources.settings_webhooks_snackbar_updated
 import fr.passerelle.client.core.designsystem.resources.snackbar_root_added
 import fr.passerelle.client.core.designsystem.resources.snackbar_root_deleted
 import fr.passerelle.client.core.designsystem.resources.snackbar_root_updated
@@ -132,6 +146,8 @@ import fr.passerelle.client.core.domain.model.RootFolder
 import fr.passerelle.client.core.domain.model.UserAccount
 import fr.passerelle.client.core.domain.model.UserRole
 import fr.passerelle.client.core.domain.model.UserRootPermission
+import fr.passerelle.client.core.domain.model.Webhook
+import fr.passerelle.client.core.domain.model.WebhookPreset
 import fr.passerelle.client.feature.settings.presentation.SettingsSection
 import fr.passerelle.client.feature.settings.presentation.SettingsUiEvent
 import fr.passerelle.client.feature.settings.presentation.SettingsUiState
@@ -169,6 +185,9 @@ fun SettingsRoute(
     val inviteRevokedMsg = stringResource(Res.string.settings_invite_revoked)
     val inviteCopiedMsg = stringResource(Res.string.settings_invite_copied)
     val inviteTitle = stringResource(Res.string.settings_invite_created_title)
+    val webhookCreatedMsg = stringResource(Res.string.settings_webhooks_snackbar_created)
+    val webhookUpdatedMsg = stringResource(Res.string.settings_webhooks_snackbar_updated)
+    val webhookDeletedMsg = stringResource(Res.string.settings_webhooks_snackbar_deleted)
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val hasPendingInvites = uiState.invites.isNotEmpty()
@@ -211,6 +230,31 @@ fun SettingsRoute(
                 SettingsUiEvent.UserTwoFactorReset -> userTwoFactorResetMsg
                 SettingsUiEvent.InviteRevoked -> inviteRevokedMsg
                 SettingsUiEvent.InviteCopied -> inviteCopiedMsg
+                SettingsUiEvent.WebhookCreated -> webhookCreatedMsg
+                SettingsUiEvent.WebhookUpdated -> webhookUpdatedMsg
+                SettingsUiEvent.WebhookDeleted -> webhookDeletedMsg
+                is SettingsUiEvent.WebhookTestSucceeded -> {
+                    if (event.statusCode != null) {
+                        getString(Res.string.settings_webhooks_snackbar_test_ok, event.statusCode)
+                    } else {
+                        getString(Res.string.settings_webhooks_snackbar_test_ok_no_code)
+                    }
+                }
+                is SettingsUiEvent.WebhookTestFailed -> {
+                    val errorText = event.errorMessage?.takeIf { it.isNotBlank() } ?: "Error"
+                    if (event.statusCode != null) {
+                        getString(Res.string.settings_webhooks_snackbar_test_failed, event.statusCode, errorText)
+                    } else {
+                        getString(Res.string.settings_webhooks_snackbar_test_failed_no_code, errorText)
+                    }
+                }
+                is SettingsUiEvent.StorageCleaned -> {
+                    getString(
+                        Res.string.settings_storage_cleanup_snackbar,
+                        event.removedItems,
+                        formatFileSize(event.freedBytes),
+                    )
+                }
                 is SettingsUiEvent.Error -> event.error.getResolvedMessage()
             }
             snackbarHostState.showSnackbar(msg)
@@ -277,6 +321,23 @@ fun SettingsRoute(
         onRequestDeleteRoot = viewModel::requestDeleteRoot,
         onDismissDeleteRoot = viewModel::dismissDeleteRoot,
         onConfirmDeleteRoot = viewModel::confirmDeleteRoot,
+        onSelectAuditEventType = viewModel::selectAuditEventTypeFilter,
+        onLoadMoreAudit = viewModel::loadMoreAuditEvents,
+        onOpenCreateWebhook = viewModel::openCreateWebhook,
+        onEditWebhook = viewModel::openEditWebhook,
+        onDismissWebhookDialog = viewModel::dismissWebhookDialog,
+        onSubmitWebhook = viewModel::submitWebhook,
+        onToggleWebhookEnabled = viewModel::toggleWebhookEnabled,
+        onTestWebhook = viewModel::testWebhook,
+        onRequestDeleteWebhook = viewModel::requestDeleteWebhook,
+        onDismissDeleteWebhook = viewModel::dismissDeleteWebhook,
+        onConfirmDeleteWebhook = viewModel::confirmDeleteWebhook,
+        onPurgeExpiredSharesChange = viewModel::setCleanupPurgeExpiredShares,
+        onPurgeOrphanUploadsChange = viewModel::setCleanupPurgeOrphanUploads,
+        onClearThumbnailCacheChange = viewModel::setCleanupClearThumbnailCache,
+        onRequestStorageCleanup = viewModel::requestStorageCleanup,
+        onDismissStorageCleanupConfirm = viewModel::dismissStorageCleanupConfirm,
+        onConfirmStorageCleanup = viewModel::confirmStorageCleanup,
         onRequestLogout = viewModel::requestLogout,
         onDismissLogout = viewModel::dismissLogout,
         onConfirmLogout = viewModel::confirmLogout,
@@ -345,6 +406,23 @@ fun SettingsScreenContent(
     onRequestDeleteRoot: (RootFolder) -> Unit,
     onDismissDeleteRoot: () -> Unit,
     onConfirmDeleteRoot: () -> Unit,
+    onSelectAuditEventType: (String?) -> Unit,
+    onLoadMoreAudit: () -> Unit,
+    onOpenCreateWebhook: () -> Unit,
+    onEditWebhook: (Webhook) -> Unit,
+    onDismissWebhookDialog: () -> Unit,
+    onSubmitWebhook: (String, WebhookPreset, String, String, Boolean, List<String>, Boolean) -> Unit,
+    onToggleWebhookEnabled: (Webhook) -> Unit,
+    onTestWebhook: (Webhook) -> Unit,
+    onRequestDeleteWebhook: (Webhook) -> Unit,
+    onDismissDeleteWebhook: () -> Unit,
+    onConfirmDeleteWebhook: () -> Unit,
+    onPurgeExpiredSharesChange: (Boolean) -> Unit,
+    onPurgeOrphanUploadsChange: (Boolean) -> Unit,
+    onClearThumbnailCacheChange: (Boolean) -> Unit,
+    onRequestStorageCleanup: () -> Unit,
+    onDismissStorageCleanupConfirm: () -> Unit,
+    onConfirmStorageCleanup: () -> Unit,
     onRequestLogout: () -> Unit,
     onDismissLogout: () -> Unit,
     onConfirmLogout: () -> Unit,
@@ -352,7 +430,11 @@ fun SettingsScreenContent(
 ) {
     val hasMultipleSections = uiState.availableSections.size > 1
     val showCompactBack = hasMultipleSections && !useTwoPaneLayout && uiState.isCompactDetailOpen
-    val refreshEnabled = !uiState.isLoadingRoots && !uiState.isLoadingSessions
+    val refreshEnabled = !uiState.isLoadingRoots &&
+        !uiState.isLoadingSessions &&
+        !uiState.isLoadingAudit &&
+        !uiState.isLoadingWebhooks &&
+        !uiState.isLoadingStorage
 
     PlatformBackHandler(
         enabled = showCompactBack,
@@ -392,6 +474,17 @@ fun SettingsScreenContent(
                 onResetTwoFactor = onRequestResetUserTwoFactor,
                 onDeleteUser = onRequestDeleteUser,
                 onRevokeInvite = onRevokeInvite,
+                onSelectAuditEventType = onSelectAuditEventType,
+                onLoadMoreAudit = onLoadMoreAudit,
+                onOpenCreateWebhook = onOpenCreateWebhook,
+                onEditWebhook = onEditWebhook,
+                onToggleWebhookEnabled = onToggleWebhookEnabled,
+                onTestWebhook = onTestWebhook,
+                onRequestDeleteWebhook = onRequestDeleteWebhook,
+                onPurgeExpiredSharesChange = onPurgeExpiredSharesChange,
+                onPurgeOrphanUploadsChange = onPurgeOrphanUploadsChange,
+                onClearThumbnailCacheChange = onClearThumbnailCacheChange,
+                onRequestStorageCleanup = onRequestStorageCleanup,
             )
         }
 
@@ -574,6 +667,12 @@ fun SettingsScreenContent(
         onShareInviteLink = onShareInviteLink,
         onDismissDeleteRoot = onDismissDeleteRoot,
         onConfirmDeleteRoot = onConfirmDeleteRoot,
+        onDismissWebhookDialog = onDismissWebhookDialog,
+        onSubmitWebhook = onSubmitWebhook,
+        onDismissDeleteWebhook = onDismissDeleteWebhook,
+        onConfirmDeleteWebhook = onConfirmDeleteWebhook,
+        onDismissStorageCleanupConfirm = onDismissStorageCleanupConfirm,
+        onConfirmStorageCleanup = onConfirmStorageCleanup,
         onDismissLogout = onDismissLogout,
         onConfirmLogout = onConfirmLogout,
     )
@@ -681,6 +780,17 @@ private fun SettingsSectionDetailContent(
     onResetTwoFactor: (UserAccount) -> Unit,
     onDeleteUser: (UserAccount) -> Unit,
     onRevokeInvite: (String) -> Unit,
+    onSelectAuditEventType: (String?) -> Unit,
+    onLoadMoreAudit: () -> Unit,
+    onOpenCreateWebhook: () -> Unit,
+    onEditWebhook: (Webhook) -> Unit,
+    onToggleWebhookEnabled: (Webhook) -> Unit,
+    onTestWebhook: (Webhook) -> Unit,
+    onRequestDeleteWebhook: (Webhook) -> Unit,
+    onPurgeExpiredSharesChange: (Boolean) -> Unit,
+    onPurgeOrphanUploadsChange: (Boolean) -> Unit,
+    onClearThumbnailCacheChange: (Boolean) -> Unit,
+    onRequestStorageCleanup: () -> Unit,
 ) {
     when (section) {
         SettingsSection.CONNECTION -> {
@@ -757,6 +867,56 @@ private fun SettingsSectionDetailContent(
                 )
             }
         }
+
+        SettingsSection.AUDIT -> {
+            if (uiState.isAdmin) {
+                SettingsAuditCard(
+                    events = uiState.auditEvents,
+                    selectedEventType = uiState.auditEventTypeFilter,
+                    nextCursor = uiState.auditNextCursor,
+                    isLoading = uiState.isLoadingAudit,
+                    isLoadingMore = uiState.isLoadingMoreAudit,
+                    error = uiState.auditError,
+                    onSelectEventType = onSelectAuditEventType,
+                    onLoadMore = onLoadMoreAudit,
+                )
+            }
+        }
+
+        SettingsSection.WEBHOOKS -> {
+            if (uiState.isAdmin) {
+                SettingsWebhooksCard(
+                    webhooks = uiState.webhooks,
+                    isLoading = uiState.isLoadingWebhooks,
+                    testingIds = uiState.testingWebhookIds,
+                    togglingIds = uiState.togglingWebhookIds,
+                    deletingIds = uiState.deletingWebhookIds,
+                    onOpenCreate = onOpenCreateWebhook,
+                    onEdit = onEditWebhook,
+                    onToggleEnabled = onToggleWebhookEnabled,
+                    onTest = onTestWebhook,
+                    onRequestDelete = onRequestDeleteWebhook,
+                )
+            }
+        }
+
+        SettingsSection.STORAGE -> {
+            if (uiState.isAdmin) {
+                SettingsStorageCard(
+                    stats = uiState.storageStats,
+                    isLoading = uiState.isLoadingStorage,
+                    isCleaning = uiState.isCleaningStorage,
+                    purgeExpiredShares = uiState.cleanupPurgeExpiredShares,
+                    purgeOrphanUploads = uiState.cleanupPurgeOrphanUploads,
+                    clearThumbnailCache = uiState.cleanupClearThumbnailCache,
+                    error = uiState.storageError,
+                    onPurgeExpiredSharesChange = onPurgeExpiredSharesChange,
+                    onPurgeOrphanUploadsChange = onPurgeOrphanUploadsChange,
+                    onClearThumbnailCacheChange = onClearThumbnailCacheChange,
+                    onRequestCleanup = onRequestStorageCleanup,
+                )
+            }
+        }
     }
 }
 
@@ -794,9 +954,83 @@ private fun SettingsDialogs(
     onShareInviteLink: (String) -> Unit,
     onDismissDeleteRoot: () -> Unit,
     onConfirmDeleteRoot: () -> Unit,
+    onDismissWebhookDialog: () -> Unit,
+    onSubmitWebhook: (String, WebhookPreset, String, String, Boolean, List<String>, Boolean) -> Unit,
+    onDismissDeleteWebhook: () -> Unit,
+    onConfirmDeleteWebhook: () -> Unit,
+    onDismissStorageCleanupConfirm: () -> Unit,
+    onConfirmStorageCleanup: () -> Unit,
     onDismissLogout: () -> Unit,
     onConfirmLogout: () -> Unit,
 ) {
+    if (uiState.isWebhookDialogOpen) {
+        WebhookEditorDialog(
+            editingWebhook = uiState.editingWebhook,
+            isSubmitting = uiState.isSubmittingWebhook,
+            onDismiss = onDismissWebhookDialog,
+            onSubmit = onSubmitWebhook,
+        )
+    }
+
+    uiState.pendingDeleteWebhook?.let { webhook ->
+        AlertDialog(
+            onDismissRequest = onDismissDeleteWebhook,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            title = { Text(stringResource(Res.string.settings_webhooks_delete_title)) },
+            text = { Text(stringResource(Res.string.settings_webhooks_delete_message, webhook.name)) },
+            confirmButton = {
+                Button(
+                    onClick = onConfirmDeleteWebhook,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                ) {
+                    Text(stringResource(Res.string.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissDeleteWebhook,
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                ) {
+                    Text(stringResource(Res.string.action_cancel))
+                }
+            },
+        )
+    }
+
+    if (uiState.isStorageCleanupConfirmOpen) {
+        AlertDialog(
+            onDismissRequest = onDismissStorageCleanupConfirm,
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+            title = { Text(stringResource(Res.string.settings_storage_cleanup_confirm_title)) },
+            text = { Text(stringResource(Res.string.settings_storage_cleanup_confirm_message)) },
+            confirmButton = {
+                Button(
+                    onClick = onConfirmStorageCleanup,
+                    shape = CircleShape,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                ) {
+                    Text(stringResource(Res.string.settings_storage_cleanup_action))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismissStorageCleanupConfirm,
+                    modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                ) {
+                    Text(stringResource(Res.string.action_cancel))
+                }
+            },
+        )
+    }
     if (uiState.isChangePasswordOpen) {
         ChangePasswordDialog(
             isSubmitting = uiState.isChangingPassword,

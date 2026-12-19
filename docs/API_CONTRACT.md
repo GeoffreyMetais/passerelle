@@ -994,7 +994,7 @@ Allows users with `canWrite == true` on a writable `:rw` folder to create public
 
 ### Admin Endpoints (`Authorization: Bearer <accessToken>`)
 - **`POST /api/v1/requests`**: `{ "destinationPath", "title", "description"?, "customSlug"?, "password"?, "expiresInSeconds"?, "maxFiles"?, "maxFileSizeBytes"?, "maxTotalBytes"?, "allowedExtensions"? }` → `201 Created` (`FileRequestDto`). Requires `canWrite == true` on a writable `:rw` directory.
-- **`GET /api/v1/requests`**: → `200 OK` `{ "requests": [FileRequestDto] }` (standard users see only their own requests; admins see all).
+- **`GET /api/v1/requests`**: → `200 OK` `[FileRequestDto]` (standard users see only their own requests; admins see all).
 - **`PATCH /api/v1/requests/{id}`**: partial update (`title`?, `description`?, `isRevoked`?, `expiresAt`?, `clearExpiration`?, `maxFiles`?, `clearMaxFiles`?, `maxFileSizeBytes`?, `clearMaxFileSizeBytes`?, `maxTotalBytes`?, `clearMaxTotalBytes`?, `allowedExtensions`?, `clearAllowedExtensions`?, `newPassword`?, `clearPassword`?) → `200 OK` (`FileRequestDto`).
 - **`DELETE /api/v1/requests/{id}`**: → `204 No Content` (does not delete files already deposited in `/data`).
 - **`GET /api/v1/requests/{id}/qr`**: → `200 OK` (`image/svg+xml`).
@@ -1003,3 +1003,81 @@ Allows users with `canWrite == true` on a writable `:rw` folder to create public
 - **`GET /r/{slug}`**: lightweight Material 3 HTML page (`< 20 KB`, drag & drop, XHR progress bar, limits summary, unlock form if password-protected, `410 Gone` if expired/revoked/quota reached).
 - **`POST /r/{slug}/unlock`**: form `password=...` (rate-limited), sets `passerelle_req_unlock_{slug}` cookie (`HttpOnly; SameSite=Lax`) and redirects (`303`) to `/r/{slug}`.
 - **`POST /r/{slug}/upload`**: `multipart/form-data` with one or more `file` parts (rate-limited, streaming, **never overwrites** existing files — auto-renames `photo (1).jpg`, sanitizes filenames, rejects hidden dotfiles, enforces `allowedExtensions`, per-file size limit, and atomic `maxFiles`/`maxTotalBytes` quotas). Returns `201 Created` `{ "uploaded": [{ "originalName", "storedName", "sizeBytes" }] }`.
+
+---
+
+## 9. Admin Operations — Audit Log, Webhooks & Storage Maintenance
+
+All endpoints in this section require an active administrator (`role == "admin"`); non-admins receive `403 Forbidden`.
+
+### 9.1 Audit Log
+- **`GET /api/v1/admin/audit?eventType=&actor=&limit=&cursor=`** → `200 OK`:
+  ```json
+  {
+    "events": [
+      {
+        "id": "01936d8a-7c10-7000-8000-000000000101",
+        "createdAt": "2026-12-19T12:00:00Z",
+        "eventType": "share.created",
+        "actorUserId": "01936d8a-7c10-7000-8000-000000000001",
+        "actorUsername": "admin",
+        "targetType": "share",
+        "targetId": "01936d8a-7c10-7000-8000-000000000042",
+        "summary": "Created share 'my-slug' for Photos/beach.jpg",
+        "ipRedacted": "203.0.113.0",
+        "metadata": { "slug": "my-slug" }
+      }
+    ],
+    "nextCursor": "2026-12-19T12:00:00Z|01936d8a-7c10-7000-8000-000000000101"
+  }
+  ```
+- Event types include: `auth.login`, `auth.login_failed`, `share.created`, `share.downloaded`, `share.revealed`, `request.created`, `request.uploaded`, `user.created`, `user.deleted`, `file.deleted`, `file.uploaded`.
+- `AUDIT_IP_MODE`: `anonymized` (default — IPv4 `/24`, IPv6 `/48`), `full`, or `off`.
+
+### 9.2 Webhooks / Notifications
+- Presets: `"generic"`, `"ntfy"`, `"gotify"`, `"discord"`.
+- **`WebhookDto`**:
+  ```json
+  {
+    "id": "01936d8a-7c10-7000-8000-000000000201",
+    "name": "Homelab ntfy",
+    "preset": "ntfy",
+    "url": "https://ntfy.example.com/passerelle",
+    "hasSecret": true,
+    "events": ["share.downloaded", "request.uploaded"],
+    "isEnabled": true,
+    "lastStatus": 200,
+    "lastError": null,
+    "lastTriggeredAt": "2026-12-19T12:05:00Z",
+    "createdAt": "2026-12-19T10:00:00Z"
+  }
+  ```
+  (Note: the raw `secret` is never returned in API responses.)
+- **`GET /api/v1/admin/webhooks`** → `200 OK` `[WebhookDto]`
+- **`POST /api/v1/admin/webhooks`**: `{ "name", "preset", "url", "secret"?, "events": string[], "isEnabled"? }` → `201 Created` (`WebhookDto`). Enforces SSRF protection (blocks private/loopback/link-local/CGNAT/ULA/multicast/unspecified IPs unless `WEBHOOK_ALLOW_PRIVATE_NETWORKS=true`).
+- **`PATCH /api/v1/admin/webhooks/{id}`**: `{ "name"?, "preset"?, "url"?, "secret"?, "clearSecret"?, "events"?, "isEnabled"? }` → `200 OK` (`WebhookDto`).
+- **`DELETE /api/v1/admin/webhooks/{id}`** → `204 No Content`.
+- **`POST /api/v1/admin/webhooks/{id}/test`** → `200 OK`: `{ "ok": true, "statusCode": 200, "error": null }`.
+- For `"generic"` webhooks with a `secret`, outgoing requests include `X-Passerelle-Signature: sha256=<hmac-sha256-hex>`.
+
+### 9.3 Storage & Maintenance
+- **`GET /api/v1/admin/storage`** → `200 OK`:
+  ```json
+  {
+    "dbBytes": 524288,
+    "uploadsBytes": 10485760,
+    "thumbnailsBytes": 2097152,
+    "expiredOrRevokedSharesCount": 4,
+    "orphanUploadsCount": 2,
+    "orphanUploadsBytes": 1048576
+  }
+  ```
+- **`POST /api/v1/admin/storage/cleanup`**:
+  ```json
+  {
+    "purgeExpiredShares": true,
+    "purgeOrphanUploads": true,
+    "clearThumbnailCache": false
+  }
+  ```
+  → `200 OK`: `{ "freedBytes": 1048576, "removedItems": 3 }`. Never deletes files in `/data` roots or uploads still referenced by active shares.

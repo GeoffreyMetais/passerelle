@@ -1,3 +1,4 @@
+use crate::application::audit_use_cases::AuditRecordInput;
 use crate::application::file_request_use_cases::{
     CreateFileRequestCommand, DepositedFileResult, FileRequestDto, PublicRequestStatus,
     REQUEST_UNLOCK_COOKIE_TTL_SECONDS, UpdateFileRequestCommand,
@@ -13,6 +14,7 @@ use axum::http::{Extensions, HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use futures::TryStreamExt;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use tokio_util::io::StreamReader;
 use uuid::Uuid;
 
@@ -70,9 +72,28 @@ pub struct UploadResponse {
 pub async fn create_request(
     State(state): State<AppState>,
     AuthUser(actor): AuthUser,
+    headers: HeaderMap,
+    extensions: Extensions,
     Json(cmd): Json<CreateFileRequestCommand>,
 ) -> Result<(StatusCode, Json<FileRequestDto>), ApiError> {
+    let ip = extract_client_ip(&headers, &extensions);
     let dto = state.requests.create_request(&actor, cmd).await?;
+    state.audit.record_async(AuditRecordInput {
+        event_type: "request.created".to_string(),
+        actor_user_id: Some(actor.user_id),
+        actor_username: Some(actor.username),
+        target_type: Some("request".to_string()),
+        target_id: Some(dto.id.to_string()),
+        summary: format!(
+            "Created file request '{}' for {}",
+            dto.slug, dto.destination_path
+        ),
+        client_ip: ip,
+        metadata: Some(json!({
+            "slug": dto.slug,
+            "destinationPath": dto.destination_path,
+        })),
+    });
     Ok((StatusCode::CREATED, Json(dto)))
 }
 
@@ -298,6 +319,24 @@ pub async fn upload_to_public_request(
             "No file field provided.".to_string(),
         )));
     }
+
+    state.audit.record_async(AuditRecordInput {
+        event_type: "request.uploaded".to_string(),
+        actor_user_id: None,
+        actor_username: None,
+        target_type: Some("request".to_string()),
+        target_id: Some(req.id.to_string()),
+        summary: format!(
+            "Uploaded {} file(s) to request '{}'",
+            uploaded.len(),
+            req.slug.as_str()
+        ),
+        client_ip: ip,
+        metadata: Some(json!({
+            "slug": req.slug.as_str(),
+            "fileCount": uploaded.len(),
+        })),
+    });
 
     Ok((StatusCode::CREATED, Json(UploadResponse { uploaded })))
 }

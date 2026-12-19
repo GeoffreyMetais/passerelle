@@ -141,4 +141,17 @@ val coreDataModule = module {
     factory { fr.passerelle.client.core.domain.usecase.UpdateFileRequestUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.DeleteFileRequestUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.GetFileRequestQrSvgUseCase(get()) }
+
+    single<fr.passerelle.client.core.domain.repository.AdminOpsRepository> {
+        fr.passerelle.client.core.data.repository.AdminOpsRepositoryImpl(get(), get())
+    }
+    factory { fr.passerelle.client.core.domain.usecase.GetAuditEventsUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.ObserveWebhooksUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.RefreshWebhooksUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.CreateWebhookUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.UpdateWebhookUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.DeleteWebhookUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.TestWebhookUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.GetStorageStatsUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.RunStorageCleanupUseCase(get()) }
 }

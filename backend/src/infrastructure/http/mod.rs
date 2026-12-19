@@ -1,4 +1,5 @@
 pub mod error;
+pub mod handlers_admin;
 pub mod handlers_auth;
 pub mod handlers_files;
 pub mod handlers_public;
@@ -107,6 +108,28 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
             "/api/v1/security/policy",
             get(handlers_two_factor::get_security_policy)
                 .patch(handlers_two_factor::update_security_policy),
+        )
+        // Admin operations: audit log, webhooks & storage maintenance
+        .route("/api/v1/admin/audit", get(handlers_admin::get_audit_log))
+        .route(
+            "/api/v1/admin/webhooks",
+            get(handlers_admin::list_webhooks).post(handlers_admin::create_webhook),
+        )
+        .route(
+            "/api/v1/admin/webhooks/{id}",
+            patch(handlers_admin::update_webhook).delete(handlers_admin::delete_webhook),
+        )
+        .route(
+            "/api/v1/admin/webhooks/{id}/test",
+            post(handlers_admin::test_webhook),
+        )
+        .route(
+            "/api/v1/admin/storage",
+            get(handlers_admin::get_storage_stats),
+        )
+        .route(
+            "/api/v1/admin/storage/cleanup",
+            post(handlers_admin::cleanup_storage),
         )
         .route(
             "/api/v1/invites/{token}",

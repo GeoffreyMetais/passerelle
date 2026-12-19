@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -25,14 +27,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import fr.passerelle.client.core.designsystem.component.PasserelleIconBadge
+import fr.passerelle.client.core.designsystem.format.formatFileSize
 import fr.passerelle.client.core.designsystem.icon.PasserelleIcons
 import fr.passerelle.client.core.designsystem.resources.Res
+import fr.passerelle.client.core.designsystem.resources.settings_section_audit_title
 import fr.passerelle.client.core.designsystem.resources.settings_section_connection_subtitle
 import fr.passerelle.client.core.designsystem.resources.settings_section_connection_title
 import fr.passerelle.client.core.designsystem.resources.settings_section_folders_title
+import fr.passerelle.client.core.designsystem.resources.settings_section_storage_subtitle
+import fr.passerelle.client.core.designsystem.resources.settings_section_storage_title
 import fr.passerelle.client.core.designsystem.resources.settings_section_users_title
+import fr.passerelle.client.core.designsystem.resources.settings_section_webhooks_title
+import fr.passerelle.client.core.designsystem.resources.settings_storage_summary_db
+import fr.passerelle.client.core.designsystem.resources.settings_storage_summary_orphans
 import fr.passerelle.client.core.designsystem.resources.settings_summary_2fa_disabled
 import fr.passerelle.client.core.designsystem.resources.settings_summary_2fa_enabled
+import fr.passerelle.client.core.designsystem.resources.settings_summary_audit_many
+import fr.passerelle.client.core.designsystem.resources.settings_summary_audit_none
+import fr.passerelle.client.core.designsystem.resources.settings_summary_audit_one
 import fr.passerelle.client.core.designsystem.resources.settings_summary_folder_many
 import fr.passerelle.client.core.designsystem.resources.settings_summary_folder_none
 import fr.passerelle.client.core.designsystem.resources.settings_summary_folder_one
@@ -42,6 +54,9 @@ import fr.passerelle.client.core.designsystem.resources.settings_summary_session
 import fr.passerelle.client.core.designsystem.resources.settings_summary_session_one
 import fr.passerelle.client.core.designsystem.resources.settings_summary_user_many
 import fr.passerelle.client.core.designsystem.resources.settings_summary_user_one
+import fr.passerelle.client.core.designsystem.resources.settings_summary_webhook_many
+import fr.passerelle.client.core.designsystem.resources.settings_summary_webhook_none
+import fr.passerelle.client.core.designsystem.resources.settings_summary_webhook_one
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.feature.settings.presentation.SettingsSection
 import fr.passerelle.client.feature.settings.presentation.SettingsUiState
@@ -78,12 +93,18 @@ internal fun settingsSectionTitle(section: SettingsSection): String = when (sect
     SettingsSection.CONNECTION -> stringResource(Res.string.settings_section_connection_title)
     SettingsSection.FOLDERS -> stringResource(Res.string.settings_section_folders_title)
     SettingsSection.USERS -> stringResource(Res.string.settings_section_users_title)
+    SettingsSection.AUDIT -> stringResource(Res.string.settings_section_audit_title)
+    SettingsSection.WEBHOOKS -> stringResource(Res.string.settings_section_webhooks_title)
+    SettingsSection.STORAGE -> stringResource(Res.string.settings_section_storage_title)
 }
 
 internal fun settingsSectionIcon(section: SettingsSection): ImageVector = when (section) {
     SettingsSection.CONNECTION -> PasserelleIcons.Lock
     SettingsSection.FOLDERS -> PasserelleIcons.Folder
     SettingsSection.USERS -> PasserelleIcons.Group
+    SettingsSection.AUDIT -> PasserelleIcons.Event
+    SettingsSection.WEBHOOKS -> Icons.Default.Notifications
+    SettingsSection.STORAGE -> PasserelleIcons.Archive
 }
 
 internal fun formatSettingsSummary(vararg parts: String?): String = parts
@@ -135,6 +156,34 @@ internal fun settingsSectionSummary(
             else -> stringResource(Res.string.settings_summary_invite_many, inviteCount)
         }
         formatSettingsSummary(usersPart, invitesPart)
+    }
+    SettingsSection.AUDIT -> {
+        when (val count = uiState.auditEvents.size) {
+            0 -> stringResource(Res.string.settings_summary_audit_none)
+            1 -> stringResource(Res.string.settings_summary_audit_one)
+            else -> stringResource(Res.string.settings_summary_audit_many, count)
+        }
+    }
+    SettingsSection.WEBHOOKS -> {
+        when (val count = uiState.webhooks.size) {
+            0 -> stringResource(Res.string.settings_summary_webhook_none)
+            1 -> stringResource(Res.string.settings_summary_webhook_one)
+            else -> stringResource(Res.string.settings_summary_webhook_many, count)
+        }
+    }
+    SettingsSection.STORAGE -> {
+        val stats = uiState.storageStats
+        if (stats == null) {
+            stringResource(Res.string.settings_section_storage_subtitle)
+        } else {
+            val dbPart = stringResource(Res.string.settings_storage_summary_db, formatFileSize(stats.dbBytes))
+            val orphansPart = if (stats.orphanUploadsCount > 0L) {
+                stringResource(Res.string.settings_storage_summary_orphans, stats.orphanUploadsCount)
+            } else {
+                null
+            }
+            formatSettingsSummary(dbPart, orphansPart)
+        }
     }
 }
 

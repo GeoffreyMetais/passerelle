@@ -1,3 +1,4 @@
+use crate::domain::admin_ops::AuditIpMode;
 use crate::domain::errors::DomainError;
 use crate::domain::value_objects::RootName;
 use std::net::SocketAddr;
@@ -5,6 +6,8 @@ use std::path::PathBuf;
 
 pub const DEFAULT_MAX_ZIP_SIZE_BYTES: u64 = 10_737_418_240; // 10 GiB
 pub const DEFAULT_SEARCH_INDEX_REFRESH_SECS: u64 = 300; // 5 minutes
+pub const DEFAULT_AUDIT_RETENTION_DAYS: u64 = 90;
+pub const DEFAULT_EXPIRED_UPLOAD_GRACE_DAYS: u64 = 7;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SearchIndexMode {
@@ -47,6 +50,10 @@ pub struct Config {
     pub search_index_refresh_secs: u64,
     pub search_index_mode: SearchIndexMode,
     pub allow_localhost_webauthn_origins: bool,
+    pub audit_ip_mode: AuditIpMode,
+    pub audit_retention_days: u64,
+    pub webhook_allow_private_networks: bool,
+    pub expired_upload_grace_days: u64,
 }
 
 fn split_mode_suffix(raw: &str) -> (&str, bool) {
@@ -248,6 +255,34 @@ impl Config {
                 t == "1" || t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("yes")
             });
 
+        let audit_ip_mode = match std::env::var("AUDIT_IP_MODE") {
+            Ok(v) => AuditIpMode::parse(&v)?,
+            Err(_) => AuditIpMode::Anonymized,
+        };
+
+        let audit_retention_days = match std::env::var("AUDIT_RETENTION_DAYS") {
+            Ok(v) => v.parse::<u64>().map_err(|e| {
+                DomainError::ValidationError(format!("Invalid AUDIT_RETENTION_DAYS '{v}': {e}"))
+            })?,
+            Err(_) => DEFAULT_AUDIT_RETENTION_DAYS,
+        };
+
+        let webhook_allow_private_networks = std::env::var("WEBHOOK_ALLOW_PRIVATE_NETWORKS")
+            .ok()
+            .is_some_and(|v| {
+                let t = v.trim();
+                t == "1" || t.eq_ignore_ascii_case("true") || t.eq_ignore_ascii_case("yes")
+            });
+
+        let expired_upload_grace_days = match std::env::var("EXPIRED_UPLOAD_GRACE_DAYS") {
+            Ok(v) => v.parse::<u64>().map_err(|e| {
+                DomainError::ValidationError(format!(
+                    "Invalid EXPIRED_UPLOAD_GRACE_DAYS '{v}': {e}"
+                ))
+            })?,
+            Err(_) => DEFAULT_EXPIRED_UPLOAD_GRACE_DAYS,
+        };
+
         Ok(Self {
             bind_addr,
             data_dirs,
@@ -264,6 +299,10 @@ impl Config {
             search_index_refresh_secs,
             search_index_mode,
             allow_localhost_webauthn_origins,
+            audit_ip_mode,
+            audit_retention_days,
+            webhook_allow_private_networks,
+            expired_upload_grace_days,
         })
     }
 }
@@ -286,6 +325,10 @@ impl Default for Config {
             search_index_refresh_secs: DEFAULT_SEARCH_INDEX_REFRESH_SECS,
             search_index_mode: SearchIndexMode::Memory,
             allow_localhost_webauthn_origins: false,
+            audit_ip_mode: AuditIpMode::Anonymized,
+            audit_retention_days: DEFAULT_AUDIT_RETENTION_DAYS,
+            webhook_allow_private_networks: false,
+            expired_upload_grace_days: DEFAULT_EXPIRED_UPLOAD_GRACE_DAYS,
         }
     }
 }

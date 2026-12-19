@@ -247,3 +247,12 @@ Passerelle strictly applies the **Clean Architecture** and **TDD (Red → Green 
 - **KMP Client (`client/`)**:
   - `:core:domain` ← `:core:data` / `:core:platform` / `:core:designsystem` ← `:feature:auth`, `:feature:files`, `:feature:shares` ← `:composeApp`.
   - Strict unidirectional MVI flow (`StateFlow<UiState>` + `SharedFlow<UiEvent>`).
+
+### Optional Admin Operations Environment Variables (Backend)
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `AUDIT_IP_MODE` | `anonymized` | Audit log IP storage mode: `anonymized` (IPv4 `/24`, IPv6 `/48`), `full`, or `off`. |
+| `AUDIT_RETENTION_DAYS` | `90` | Number of days before old audit events are automatically pruned. |
+| `WEBHOOK_ALLOW_PRIVATE_NETWORKS` | `false` | Set to `true` only to allow webhooks targeting private/LAN/loopback hosts (e.g., local ntfy/Gotify). |
+| `EXPIRED_UPLOAD_GRACE_DAYS` | `7` | Days to wait before automatically removing uploaded files for expired/revoked shares. |

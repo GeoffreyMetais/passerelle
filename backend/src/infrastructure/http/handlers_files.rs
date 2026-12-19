@@ -1,15 +1,17 @@
+use crate::application::audit_use_cases::AuditRecordInput;
 use crate::domain::entities::{DirectoryListing, SortBy, SortOrder};
 use crate::domain::errors::DomainError;
 use crate::infrastructure::http::error::ApiError;
-use crate::infrastructure::http::state::{AppState, AuthUser};
+use crate::infrastructure::http::state::{AppState, AuthUser, extract_client_ip};
 use axum::Json;
 use axum::body::Body;
 use axum::extract::{Multipart, Query, Request, State};
-use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
+use axum::http::{Extensions, HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use chrono::{DateTime, Utc};
 use futures::TryStreamExt;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use tokio_util::io::StreamReader;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
@@ -292,9 +294,26 @@ pub async fn delete_preview(
 pub async fn delete_files(
     State(state): State<AppState>,
     AuthUser(actor): AuthUser,
+    headers: HeaderMap,
+    extensions: Extensions,
     Json(body): Json<DeleteFilesRequest>,
 ) -> Result<Json<crate::application::file_use_cases::DeleteResult>, ApiError> {
+    let ip = extract_client_ip(&headers, &extensions);
+    let paths_snapshot = body.paths.clone();
     let res = state.files.delete_files(&actor, &body.paths).await?;
+    state.audit.record_async(AuditRecordInput {
+        event_type: "file.deleted".to_string(),
+        actor_user_id: Some(actor.user_id),
+        actor_username: Some(actor.username),
+        target_type: Some("file".to_string()),
+        target_id: None,
+        summary: format!("Deleted {} item(s)", res.deleted_count),
+        client_ip: ip,
+        metadata: Some(json!({
+            "paths": paths_snapshot,
+            "deletedCount": res.deleted_count,
+        })),
+    });
     Ok(Json(res))
 }
 
@@ -358,6 +377,8 @@ pub struct UploadFilesQuery {
 pub async fn upload_files(
     State(state): State<AppState>,
     AuthUser(actor): AuthUser,
+    headers: HeaderMap,
+    extensions: Extensions,
     Query(query): Query<UploadFilesQuery>,
     mut multipart: Multipart,
 ) -> Result<
@@ -367,6 +388,7 @@ pub async fn upload_files(
     ),
     ApiError,
 > {
+    let ip = extract_client_ip(&headers, &extensions);
     let mut destination_dir = query.destination_dir.unwrap_or_default();
     let mut overwrite = query.overwrite.unwrap_or(false);
     let mut uploaded = Vec::new();
@@ -410,6 +432,24 @@ pub async fn upload_files(
             "At least one 'file' part is required.".to_string(),
         )));
     }
+
+    state.audit.record_async(AuditRecordInput {
+        event_type: "file.uploaded".to_string(),
+        actor_user_id: Some(actor.user_id),
+        actor_username: Some(actor.username),
+        target_type: Some("file".to_string()),
+        target_id: None,
+        summary: format!(
+            "Uploaded {} file(s) to '{}'",
+            uploaded.len(),
+            destination_dir
+        ),
+        client_ip: ip,
+        metadata: Some(json!({
+            "destinationDir": destination_dir,
+            "fileCount": uploaded.len(),
+        })),
+    });
 
     Ok((
         StatusCode::CREATED,

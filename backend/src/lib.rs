@@ -4,26 +4,31 @@ pub mod application;
 pub mod domain;
 pub mod infrastructure;
 
+use crate::application::audit_use_cases::AuditUseCases;
 use crate::application::auth_use_cases::{ACCESS_TOKEN_TTL_SECONDS, AuthUseCases};
 use crate::application::file_request_use_cases::FileRequestUseCases;
 use crate::application::file_use_cases::FileUseCases;
 use crate::application::root_use_cases::RootUseCases;
 use crate::application::share_use_cases::ShareUseCases;
+use crate::application::storage_use_cases::StorageUseCases;
 use crate::application::two_factor_use_cases::TwoFactorUseCases;
 use crate::application::user_use_cases::UserUseCases;
+use crate::application::webhook_use_cases::WebhookUseCases;
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{RootFolderRepository, RootRegistryPort};
 use crate::infrastructure::config::{Config, SearchIndexMode, extract_url_path_prefix};
 use crate::infrastructure::fs::{
-    LocalFileSystem, LocalUploadStorage, PathGuard, SearchIndex, WebpThumbnailer,
+    LocalFileSystem, LocalStorageMaintenance, LocalUploadStorage, PathGuard, SearchIndex,
+    WebpThumbnailer,
 };
 use crate::infrastructure::http::build_router;
 use crate::infrastructure::http::rate_limit::RateLimiter;
 use crate::infrastructure::http::state::AppState;
+use crate::infrastructure::notifications::AsyncWebhookDispatcher;
 use crate::infrastructure::persistence::{
-    SqliteFileRequestRepository, SqliteInviteRepository, SqliteRootFolderRepository,
-    SqliteSessionRepository, SqliteShareRepository, SqliteTwoFactorRepository,
-    SqliteUserRepository, init_sqlite_pool,
+    SqliteAuditRepository, SqliteFileRequestRepository, SqliteInviteRepository,
+    SqliteRootFolderRepository, SqliteSessionRepository, SqliteShareRepository,
+    SqliteTwoFactorRepository, SqliteUserRepository, SqliteWebhookRepository, init_sqlite_pool,
 };
 use crate::infrastructure::security::{Argon2Hasher, JwtTokenService, TwoFactorCryptoAdapter};
 use axum::Router;
@@ -76,7 +81,11 @@ pub async fn build_app_with_limits(
     let share_repo = Arc::new(SqliteShareRepository::new(pool.clone()));
     let session_repo = Arc::new(SqliteSessionRepository::new(pool.clone()));
     let request_repo = Arc::new(SqliteFileRequestRepository::new(pool.clone()));
-    let two_factor_repo = Arc::new(SqliteTwoFactorRepository::new(pool));
+    let two_factor_repo = Arc::new(SqliteTwoFactorRepository::new(pool.clone()));
+    let audit_repo = Arc::new(SqliteAuditRepository::new(pool.clone()));
+    let webhook_repo = Arc::new(SqliteWebhookRepository::new(pool.clone()));
+    let storage_maintenance =
+        Arc::new(LocalStorageMaintenance::new(config.state_dir.clone(), pool));
     let hasher = Arc::new(Argon2Hasher);
     let token_service = Arc::new(JwtTokenService::new(
         config.jwt_secret.as_bytes().to_vec(),
@@ -167,6 +176,38 @@ pub async fn build_app_with_limits(
         config.max_upload_size_bytes,
     );
     let roots = RootUseCases::new(root_repo, root_registry);
+    let webhook_dispatcher = Arc::new(AsyncWebhookDispatcher::new(
+        webhook_repo.clone(),
+        config.webhook_allow_private_networks,
+    )?);
+    let audit = AuditUseCases::new(audit_repo, webhook_dispatcher.clone(), config.audit_ip_mode);
+    let webhooks = WebhookUseCases::new(webhook_repo, webhook_dispatcher);
+    let storage = StorageUseCases::new(storage_maintenance);
+
+    // Daily background maintenance: purge expired audit entries and aged expired upload files.
+    let maintenance_audit = audit.clone();
+    let maintenance_storage = storage.clone();
+    let audit_retention_days = config.audit_retention_days;
+    let expired_upload_grace_days = config.expired_upload_grace_days;
+    tokio::spawn(async move {
+        let first_run = tokio::time::Instant::now() + Duration::from_secs(60);
+        let mut interval = tokio::time::interval_at(first_run, Duration::from_secs(86_400));
+        loop {
+            interval.tick().await;
+            if let Err(err) = maintenance_audit
+                .purge_older_than_days(audit_retention_days)
+                .await
+            {
+                tracing::warn!(error = %err, "Daily audit retention purge failed");
+            }
+            if let Err(err) = maintenance_storage
+                .purge_expired_uploads_after_grace(expired_upload_grace_days)
+                .await
+            {
+                tracing::warn!(error = %err, "Daily expired upload purge failed");
+            }
+        }
+    });
 
     let public_path_prefix = extract_url_path_prefix(&config.public_base_url);
 
@@ -178,6 +219,9 @@ pub async fn build_app_with_limits(
         shares,
         requests,
         roots,
+        audit,
+        webhooks,
+        storage,
         path_guard,
         upload_storage,
         thumbnailer,
