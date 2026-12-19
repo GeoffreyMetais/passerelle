@@ -198,14 +198,8 @@ pub struct PasserelleClient {
 
 impl PasserelleClient {
     pub fn new(base_url: impl Into<String>, token: impl Into<String>) -> Result<Self, CliError> {
-        let base_url = base_url.into().trim().trim_end_matches('/').to_string();
-        let token = token.into().trim().to_string();
-        if base_url.is_empty() {
-            return Err(CliError::Config("Server URL cannot be empty.".to_string()));
-        }
-        if token.is_empty() {
-            return Err(CliError::Config("API token cannot be empty.".to_string()));
-        }
+        let base_url = crate::config::normalize_and_validate_url(&base_url.into())?;
+        let token = crate::config::validate_token(&token.into())?;
         let http = reqwest::Client::builder().build()?;
         Ok(Self {
             http,
@@ -369,4 +363,20 @@ pub fn render_qr_unicode(url: &str) -> Result<String, CliError> {
         .light_color(Dense1x2::Dark)
         .build();
     Ok(rendered)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn client_new_rejects_invalid_url_and_token_with_config_error() {
+        let bad_url = PasserelleClient::new("share.example.com", "pat_valid_123")
+            .expect_err("schemeless URL should fail");
+        assert!(matches!(bad_url, CliError::Config(_)), "got {bad_url:?}");
+
+        let bad_tok = PasserelleClient::new("https://share.example.com", "pat_a1b2c3d4…")
+            .expect_err("truncated token should fail");
+        assert!(matches!(bad_tok, CliError::Config(_)), "got {bad_tok:?}");
+    }
 }

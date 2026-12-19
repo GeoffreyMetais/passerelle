@@ -149,7 +149,7 @@ async fn main() -> ExitCode {
     match run().await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
-            eprintln!("error: {err}");
+            eprintln!("error: {}", passerelle_cli::format_error_chain(&err));
             ExitCode::FAILURE
         }
     }
@@ -161,14 +161,9 @@ async fn run() -> Result<(), CliError> {
     match cli.command {
         Commands::Login { url, token } => {
             let cfg = CliConfig {
-                url: url.trim().trim_end_matches('/').to_string(),
-                token: token.trim().to_string(),
+                url: passerelle_cli::config::normalize_and_validate_url(&url)?,
+                token: passerelle_cli::config::validate_token(&token)?,
             };
-            if cfg.url.is_empty() || cfg.token.is_empty() {
-                return Err(CliError::Config(
-                    "Both --url and --token must be non-empty.".to_string(),
-                ));
-            }
             let path = save_config(&cfg)?;
             println!("Saved configuration to {}", path.display());
             Ok(())

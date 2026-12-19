@@ -100,29 +100,157 @@ pub fn resolve_config(config_path: Option<&Path>) -> Result<CliConfig, CliError>
 
     let url = env_url
         .or_else(|| stored.as_ref().map(|c| c.url.clone()))
-        .map(|s| s.trim().trim_end_matches('/').to_string())
-        .filter(|s| !s.is_empty())
         .ok_or_else(|| {
             CliError::Config(
                 "Missing server URL. Run `passerelle login --url <URL> --token <PAT>` or set PASSERELLE_URL."
                     .to_string(),
             )
         })?;
+    let url = normalize_and_validate_url(&url)?;
 
     let token = env_token
         .or_else(|| stored.as_ref().map(|c| c.token.clone()))
-        .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty())
         .ok_or_else(|| {
             CliError::Config(
                 "Missing API token. Run `passerelle login --url <URL> --token <PAT>` or set PASSERELLE_TOKEN."
                     .to_string(),
             )
         })?;
+    let token = validate_token(&token)?;
 
     Ok(CliConfig { url, token })
 }
 
+/// Validates and normalizes the Passerelle base server URL.
+/// Requires an explicit `http://` or `https://` scheme and a host.
+pub fn normalize_and_validate_url(raw: &str) -> Result<String, CliError> {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        return Err(CliError::Config("Server URL cannot be empty.".to_string()));
+    }
+    if !(trimmed.starts_with("http://") || trimmed.starts_with("https://")) {
+        return Err(CliError::Config(format!(
+            "Invalid server URL '{trimmed}': must start with http:// or https:// (e.g. https://share.example.com)."
+        )));
+    }
+    let parsed = reqwest::Url::parse(trimmed).map_err(|e| {
+        CliError::Config(format!(
+            "Invalid server URL '{trimmed}': {e} (expected e.g. https://share.example.com)."
+        ))
+    })?;
+    if !matches!(parsed.scheme(), "http" | "https") || !parsed.has_host() {
+        return Err(CliError::Config(format!(
+            "Invalid server URL '{trimmed}': must be a valid http:// or https:// URL with a host."
+        )));
+    }
+    Ok(trimmed.to_string())
+}
+
+/// Validates that an API token can safely be sent in an HTTP `Authorization: Bearer` header.
+pub fn validate_token(raw: &str) -> Result<String, CliError> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(CliError::Config("API token cannot be empty.".to_string()));
+    }
+    if trimmed.contains('…') {
+        return Err(CliError::Config(
+            "API token looks like a truncated prefix (contains '…'). Paste the full secret shown once when creating the token."
+                .to_string(),
+        ));
+    }
+    if trimmed.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(CliError::Config(
+            "API token cannot contain whitespace or control characters.".to_string(),
+        ));
+    }
+    if !trimmed.is_ascii() {
+        return Err(CliError::Config(
+            "API token must contain only ASCII characters.".to_string(),
+        ));
+    }
+    let header_value = format!("Bearer {trimmed}");
+    reqwest::header::HeaderValue::from_str(&header_value).map_err(|e| {
+        CliError::Config(format!(
+            "API token contains characters invalid in an HTTP Authorization header: {e}."
+        ))
+    })?;
+    Ok(trimmed.to_string())
+}
+
 fn non_empty_env(key: &str) -> Option<String> {
     std::env::var(key).ok().filter(|v| !v.trim().is_empty())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn url_validation_rejects_schemeless_unsupported_and_hostless_urls() {
+        for bad in [
+            "share.example.com",
+            "192.168.1.10:8080",
+            "localhost:8080",
+            "ftp://example.com",
+            "https://",
+            "   ",
+        ] {
+            let err =
+                normalize_and_validate_url(bad).expect_err(&format!("expected err for {bad}"));
+            match err {
+                CliError::Config(msg) => {
+                    assert!(
+                        msg.contains("http://")
+                            || msg.contains("https://")
+                            || msg.contains("empty"),
+                        "unexpected message for {bad}: {msg}"
+                    );
+                }
+                other => panic!("expected CliError::Config for {bad}, got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn url_validation_accepts_and_normalizes_valid_http_and_https_urls() {
+        assert_eq!(
+            normalize_and_validate_url("  https://s.domaine.fr/  ").unwrap(),
+            "https://s.domaine.fr"
+        );
+        assert_eq!(
+            normalize_and_validate_url("http://192.168.1.10:8080/passerelle-api/").unwrap(),
+            "http://192.168.1.10:8080/passerelle-api"
+        );
+    }
+
+    #[test]
+    fn token_validation_rejects_empty_whitespace_non_ascii_and_truncated_ellipsis() {
+        assert!(matches!(validate_token("   "), Err(CliError::Config(_))));
+        assert!(matches!(
+            validate_token("pat_abc def"),
+            Err(CliError::Config(_))
+        ));
+        assert!(matches!(
+            validate_token("pat_abc\ndef"),
+            Err(CliError::Config(_))
+        ));
+        assert!(matches!(
+            validate_token("pat_café"),
+            Err(CliError::Config(_))
+        ));
+
+        let err = validate_token("pat_a1b2c3d4…").expect_err("truncated ellipsis must fail");
+        match err {
+            CliError::Config(msg) => assert!(
+                msg.to_ascii_lowercase().contains("truncat"),
+                "expected truncated hint, got: {msg}"
+            ),
+            other => panic!("expected CliError::Config, got {other:?}"),
+        }
+
+        assert_eq!(
+            validate_token("  pat_valid_123  ").unwrap(),
+            "pat_valid_123"
+        );
+    }
 }
