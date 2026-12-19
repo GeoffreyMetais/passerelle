@@ -1,3 +1,4 @@
+pub mod body_drain;
 pub mod error;
 pub mod handlers_admin;
 pub mod handlers_auth;
@@ -200,7 +201,9 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
         )
         .route(
             "/api/v1/files/upload",
-            post(handlers_files::upload_files).layer(axum::extract::DefaultBodyLimit::disable()),
+            post(handlers_files::upload_files)
+                .layer(axum::extract::DefaultBodyLimit::disable())
+                .layer(axum::middleware::from_fn(body_drain::drain_unread_body)),
         )
         .route(
             "/api/v1/files/content",
@@ -229,7 +232,8 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
         .route(
             "/api/v1/shares/upload",
             post(handlers_shares::create_uploaded_file_share)
-                .layer(axum::extract::DefaultBodyLimit::disable()),
+                .layer(axum::extract::DefaultBodyLimit::disable())
+                .layer(axum::middleware::from_fn(body_drain::drain_unread_body)),
         )
         .route(
             "/api/v1/shares/{id}",
@@ -256,7 +260,8 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
         .route(
             "/r/{slug}/upload",
             post(handlers_requests::upload_to_public_request)
-                .layer(axum::extract::DefaultBodyLimit::disable()),
+                .layer(axum::extract::DefaultBodyLimit::disable())
+                .layer(axum::middleware::from_fn(body_drain::drain_unread_body)),
         )
         .route("/d/{slug}", get(handlers_public::download_public_share))
         .route(

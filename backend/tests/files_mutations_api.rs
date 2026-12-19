@@ -935,3 +935,120 @@ async fn text_content_get_and_put_handle_utf8_conflict_and_readonly() {
     let err: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(err["code"], "READ_ONLY");
 }
+
+fn build_tracked_multipart_body(
+    destination_dir: &str,
+    file_size: usize,
+) -> (
+    String,
+    Body,
+    usize,
+    std::sync::Arc<std::sync::atomic::AtomicUsize>,
+) {
+    use futures::StreamExt as _;
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let boundary = "----passerelle-drain-test-boundary";
+    let mut payload = Vec::with_capacity(file_size + 512);
+    payload.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"destinationDir\"\r\n\r\n{destination_dir}\r\n"
+        )
+        .as_bytes(),
+    );
+    payload.extend_from_slice(
+        format!(
+            "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"big.txt\"\r\nContent-Type: text/plain\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    payload.resize(payload.len() + file_size, b'A');
+    payload.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+
+    let total_len = payload.len();
+    let consumed = Arc::new(AtomicUsize::new(0));
+    let consumed_clone = Arc::clone(&consumed);
+    let chunks: Vec<Result<Vec<u8>, std::io::Error>> = payload
+        .chunks(64 * 1024)
+        .map(|chunk| Ok(chunk.to_vec()))
+        .collect();
+
+    let stream = futures::stream::iter(chunks).map(move |item| {
+        if let Ok(ref bytes) = item {
+            consumed_clone.fetch_add(bytes.len(), Ordering::SeqCst);
+        }
+        item
+    });
+
+    (
+        format!("multipart/form-data; boundary={boundary}"),
+        Body::from_stream(stream),
+        total_len,
+        consumed,
+    )
+}
+
+#[tokio::test]
+async fn upload_early_errors_drain_unread_body_before_returning_response() {
+    use std::sync::atomic::Ordering;
+
+    let env = MultiRootEnv::new().await;
+    let token = env.login().await;
+    let file_size = 2 * 1024 * 1024;
+
+    // 1. Non-existent destination "rw" -> 404 NOT_FOUND and full body drained.
+    let (ct, body, total_len, consumed) = build_tracked_multipart_body("rw", file_size);
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/upload")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, ct)
+        .body(body)
+        .unwrap();
+    let (status, bytes) = env.send(req).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(err["code"], "NOT_FOUND");
+    assert_eq!(
+        consumed.load(Ordering::SeqCst),
+        total_len,
+        "nonexistent destination error must drain unread upload body"
+    );
+
+    // 2. Read-only root -> 403 READ_ONLY and full body drained.
+    let (ct, body, total_len, consumed) = build_tracked_multipart_body("ReadOnlyRoot", file_size);
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/upload")
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, ct)
+        .body(body)
+        .unwrap();
+    let (status, bytes) = env.send(req).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let err: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(err["code"], "READ_ONLY");
+    assert_eq!(
+        consumed.load(Ordering::SeqCst),
+        total_len,
+        "read-only destination error must drain unread upload body"
+    );
+
+    // 3. Invalid Bearer token -> 401 UNAUTHORIZED and full body drained.
+    let (ct, body, total_len, consumed) = build_tracked_multipart_body("WorkA", file_size);
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/files/upload")
+        .header(header::AUTHORIZATION, "Bearer invalid-token")
+        .header(header::CONTENT_TYPE, ct)
+        .body(body)
+        .unwrap();
+    let (status, _) = env.send(req).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        consumed.load(Ordering::SeqCst),
+        total_len,
+        "unauthorized upload error must drain unread upload body"
+    );
+}
