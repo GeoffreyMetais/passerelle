@@ -2,7 +2,7 @@ use crate::application::audit_use_cases::AuditRecordInput;
 use crate::application::share_use_cases::{
     PublicBreadcrumb, PublicEntryItem, PublicPreviewKind, PublicShareStatus,
 };
-use crate::domain::entities::{EncryptionMode, ShareKind};
+use crate::domain::entities::{EncryptionMode, ShareKind, ShareLink};
 use crate::domain::errors::DomainError;
 use crate::infrastructure::fs::{
     collect_collection_zip_entries, collect_zip_entries, stream_directory_zip,
@@ -417,7 +417,8 @@ pub async fn unlock_public_share(
                 format!("{prefix}/")
             };
             let set_cookie = format!(
-                "{cookie_name}={signed_cookie}; Path={cookie_path}; Max-Age=3600; HttpOnly; SameSite=Lax"
+                "{cookie_name}={signed_cookie}; Path={cookie_path}; Max-Age=3600; HttpOnly; SameSite=Lax{}",
+                crate::infrastructure::http::state::secure_cookie_suffix(&state.public_base_url)
             );
             let mut resp = Redirect::to(&format!("{prefix}/{slug}")).into_response();
             if let Ok(val) = HeaderValue::from_str(&set_cookie) {
@@ -675,7 +676,7 @@ pub async fn download_public_share_item(
             .resolve_within_base(&resolved.base_path, &resolved.target_path)?
     };
 
-    if !query.inline && !is_range_continuation {
+    if !query.inline && !is_range_continuation_exempt(&share, is_range_continuation) {
         state.shares.commit_public_download(share.id).await?;
         state.audit.record_async(AuditRecordInput {
             event_type: "share.downloaded".to_string(),
@@ -830,6 +831,13 @@ fn extract_basic_auth_password(headers: &HeaderMap) -> Option<String> {
     Some(pass.to_string())
 }
 
+/// A range request may only skip quota accounting when the share has no download quota
+/// (nothing to bypass) — with `maxDownloads` set, every request counts so the quota
+/// cannot be bypassed by always sending a `Range` header.
+fn is_range_continuation_exempt(share: &ShareLink, is_range_continuation: bool) -> bool {
+    is_range_continuation && share.max_downloads.is_none()
+}
+
 fn is_nonzero_range_header(headers: &HeaderMap) -> bool {
     let Some(range) = headers.get(header::RANGE).and_then(|v| v.to_str().ok()) else {
         return false;
@@ -842,8 +850,9 @@ fn is_nonzero_range_header(headers: &HeaderMap) -> bool {
         return false;
     };
     if start_str.is_empty() {
-        // Suffix range `bytes=-500`
-        return true;
+        // Suffix range `bytes=-500` can cover the whole file: it is not a resume
+        // and must never exempt the request from download quota accounting.
+        return false;
     }
     matches!(start_str.parse::<u64>(), Ok(start) if start > 0)
 }

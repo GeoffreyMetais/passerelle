@@ -239,6 +239,7 @@ pub async fn build_app_with_limits(
             unlock_max_requests.max(30),
             rate_window,
         )),
+        trusted_proxies: config.trusted_proxies.clone(),
     };
 
     Ok(build_router(

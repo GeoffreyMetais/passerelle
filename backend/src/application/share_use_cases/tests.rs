@@ -244,21 +244,43 @@ async fn unlock_and_quota_and_range_continuation() {
         )
         .await
         .unwrap();
-    // Continuation chunk does not consume quota
+    // With max_downloads set, a range request is NOT exempt: it consumes quota
+    // (fail-closed, so a `Range` header cannot bypass the quota).
     uc.prepare_public_download("range-doc", None, None, true)
         .await
         .unwrap();
-    // Initial download still succeeds (consumes the 1 allowed download)
-    uc.prepare_public_download("range-doc", None, None, false)
-        .await
-        .unwrap();
-    // Next initial download fails with QuotaExceeded
+    // Quota is now exhausted: any further download fails with QuotaExceeded
     assert_eq!(
         uc.prepare_public_download("range-doc", None, None, false)
             .await
             .unwrap_err(),
         DomainError::QuotaExceeded
     );
+
+    // Without a quota, range continuations keep not double-counting.
+    let _ = uc
+        .create_share(
+            &admin,
+            CreateShareCommand {
+                relative_path: "rapport.pdf".to_string(),
+                custom_slug: Some("range-doc-unlimited".to_string()),
+                password: None,
+                expires_in_seconds: None,
+                max_downloads: None,
+                allow_folder_browse: None,
+            },
+        )
+        .await
+        .unwrap();
+    uc.prepare_public_download("range-doc-unlimited", None, None, false)
+        .await
+        .unwrap();
+    uc.prepare_public_download("range-doc-unlimited", None, None, true)
+        .await
+        .unwrap();
+    uc.prepare_public_download("range-doc-unlimited", None, None, false)
+        .await
+        .unwrap();
 }
 
 #[tokio::test]
