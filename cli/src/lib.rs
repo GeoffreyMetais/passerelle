@@ -34,6 +34,13 @@ pub enum CliError {
         message: String,
     },
 
+    #[error("Unexpected response ({status}) from {url}: {message}")]
+    Decode {
+        status: u16,
+        url: String,
+        message: String,
+    },
+
     #[error("JSON serialization error: {0}")]
     Json(#[from] serde_json::Error),
 

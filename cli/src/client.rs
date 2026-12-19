@@ -24,8 +24,11 @@ pub struct FileEntry {
     pub size_bytes: Option<u64>,
     pub modified_at: String,
     pub mime_type: Option<String>,
+    #[serde(default)]
     pub has_thumbnail: bool,
+    #[serde(default)]
     pub active_share_count: u64,
+    #[serde(default)]
     pub is_writable: bool,
 }
 
@@ -34,8 +37,11 @@ pub struct FileEntry {
 pub struct DirectoryListing {
     pub current_path: String,
     pub parent_path: Option<String>,
+    #[serde(default)]
     pub is_writable: bool,
+    #[serde(default)]
     pub breadcrumbs: Vec<BreadcrumbItem>,
+    #[serde(default)]
     pub entries: Vec<FileEntry>,
 }
 
@@ -103,21 +109,30 @@ pub struct ShareDto {
     pub target_name: String,
     pub relative_path: String,
     pub is_directory: bool,
+    #[serde(default)]
     pub kind: String,
+    #[serde(default)]
     pub allow_folder_browse: bool,
+    #[serde(default)]
     pub collection_item_count: usize,
     pub file_size_bytes: Option<u64>,
     pub mime_type: Option<String>,
+    #[serde(default)]
     pub is_markdown: bool,
+    #[serde(default)]
     pub is_encrypted: bool,
     pub encryption_mode: Option<String>,
     pub encryption_iv: Option<String>,
     pub encryption_salt: Option<String>,
+    #[serde(default)]
     pub has_password: bool,
     pub expires_at: Option<String>,
     pub max_downloads: Option<u64>,
+    #[serde(default)]
     pub download_count: u64,
+    #[serde(default)]
     pub is_revoked: bool,
+    #[serde(default)]
     pub is_active: bool,
     pub created_at: String,
     pub last_accessed_at: Option<String>,
@@ -156,15 +171,21 @@ pub struct FileRequestDto {
     pub title: String,
     pub description: Option<String>,
     pub destination_path: String,
+    #[serde(default)]
     pub has_password: bool,
     pub expires_at: Option<String>,
     pub max_files: Option<u64>,
+    #[serde(default)]
     pub uploaded_files_count: u64,
     pub max_file_size_bytes: Option<u64>,
     pub max_total_bytes: Option<u64>,
+    #[serde(default)]
     pub uploaded_total_bytes: u64,
+    #[serde(default)]
     pub allowed_extensions: Vec<String>,
+    #[serde(default)]
     pub is_revoked: bool,
+    #[serde(default)]
     pub is_active: bool,
     pub created_at: String,
     pub last_upload_at: Option<String>,
@@ -315,10 +336,27 @@ impl PasserelleClient {
         req: reqwest::RequestBuilder,
     ) -> Result<T, CliError> {
         let resp = req.send().await?;
+        let url = resp.url().to_string();
         let status = resp.status();
+        let content_type = resp
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("")
+            .to_string();
+
         if status.is_success() {
-            let body = resp.json::<T>().await?;
-            return Ok(body);
+            let text = resp.text().await?;
+            if looks_like_html(&content_type, &text) {
+                return Err(CliError::Config(format!(
+                    "Server returned HTML instead of JSON from '{url}'. Check that your configured URL points to the Passerelle API endpoint (e.g. https://host/passerelle-api), not the web frontend."
+                )));
+            }
+            return serde_json::from_str::<T>(&text).map_err(|e| CliError::Decode {
+                status: status.as_u16(),
+                url,
+                message: format!("{e} — response preview: {}", preview_body(&text, 200)),
+            });
         }
 
         let text = resp.text().await.unwrap_or_default();
@@ -330,11 +368,67 @@ impl PasserelleClient {
             });
         }
 
+        let mut message = text;
+        if status == reqwest::StatusCode::PAYLOAD_TOO_LARGE
+            && message.to_ascii_lowercase().contains("nginx")
+        {
+            message.push_str(
+                " — Hint: increase or disable Nginx's body limit with 'client_max_body_size 0;' inside your API location block.",
+            );
+        }
+
         Err(CliError::Api {
             status: status.as_u16(),
             code: status.canonical_reason().unwrap_or("ERROR").to_string(),
-            message: text,
+            message,
         })
+    }
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PublicWebConfig {
+    api_base_url: Option<String>,
+}
+
+/// Best-effort discovery of the API base URL from a Passerelle web frontend's `/config.json`.
+/// Returns `None` on network errors, non-success statuses, or invalid payloads.
+pub async fn discover_api_base_url(url: &str) -> Option<String> {
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(3))
+        .build()
+        .ok()?;
+    let config_url = format!("{}/config.json", url.trim_end_matches('/'));
+    let resp = client.get(config_url).send().await.ok()?;
+    if !resp.status().is_success() {
+        return None;
+    }
+    let cfg: PublicWebConfig = resp.json().await.ok()?;
+    let raw = cfg.api_base_url?;
+    crate::config::normalize_and_validate_url(&raw).ok()
+}
+
+fn looks_like_html(content_type: &str, text: &str) -> bool {
+    if content_type.to_ascii_lowercase().contains("text/html") {
+        return true;
+    }
+    let prefix: String = text
+        .trim_start()
+        .chars()
+        .take(15)
+        .collect::<String>()
+        .to_ascii_lowercase();
+    prefix.starts_with("<!doctype") || prefix.starts_with("<html")
+}
+
+fn preview_body(text: &str, max_chars: usize) -> String {
+    let collapsed = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut chars = collapsed.chars();
+    let preview: String = chars.by_ref().take(max_chars).collect();
+    if chars.next().is_some() {
+        format!("{preview}...")
+    } else {
+        preview
     }
 }
 

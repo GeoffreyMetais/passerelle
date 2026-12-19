@@ -160,9 +160,19 @@ async fn run() -> Result<(), CliError> {
 
     match cli.command {
         Commands::Login { url, token } => {
+            let normalized_url = passerelle_cli::config::normalize_and_validate_url(&url)?;
+            let validated_token = passerelle_cli::config::validate_token(&token)?;
+            let effective_url =
+                match passerelle_cli::client::discover_api_base_url(&normalized_url).await {
+                    Some(api_url) if api_url != normalized_url => {
+                        println!("Detected web frontend URL; using API endpoint {api_url}");
+                        api_url
+                    }
+                    _ => normalized_url,
+                };
             let cfg = CliConfig {
-                url: passerelle_cli::config::normalize_and_validate_url(&url)?,
-                token: passerelle_cli::config::validate_token(&token)?,
+                url: effective_url,
+                token: validated_token,
             };
             let path = save_config(&cfg)?;
             println!("Saved configuration to {}", path.display());

@@ -249,3 +249,199 @@ async fn cli_client_paste_burn_e2ee_stores_ciphertext_and_burns_after_first_reve
         other => panic!("expected 410 Api error, got: {other}"),
     }
 }
+
+async fn spawn_mock_router(app: axum::Router) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = TcpListener::bind(SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0))
+        .await
+        .unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move {
+        let _ = axum::serve(listener, app).await;
+    });
+    (format!("http://{addr}"), task)
+}
+
+#[tokio::test]
+async fn list_files_html_response_returns_config_error_hinting_api_endpoint() {
+    use axum::http::{StatusCode, header};
+    use axum::routing::get;
+
+    let app = axum::Router::new().route(
+        "/api/v1/files",
+        get(|| async {
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "text/html; charset=utf-8")],
+                "<!doctype html><html><body>Passerelle Web</body></html>",
+            )
+        }),
+    );
+    let (base_url, _task) = spawn_mock_router(app).await;
+    let client = PasserelleClient::new(&base_url, "pat_test_123").unwrap();
+
+    let err = client.list_files("").await.unwrap_err();
+    match err {
+        CliError::Config(msg) => {
+            let lower = msg.to_ascii_lowercase();
+            assert!(lower.contains("html"), "expected html hint, got: {msg}");
+            assert!(lower.contains("json"), "expected json hint, got: {msg}");
+            assert!(
+                lower.contains("api"),
+                "expected API endpoint hint, got: {msg}"
+            );
+            assert!(
+                !lower.contains("error decoding response body"),
+                "unexpected opaque error: {msg}"
+            );
+        }
+        other => panic!("expected CliError::Config, got: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn list_files_invalid_json_returns_decode_error_with_preview() {
+    use axum::http::{StatusCode, header};
+    use axum::routing::get;
+
+    let app = axum::Router::new().route(
+        "/api/v1/files",
+        get(|| async {
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "application/json")],
+                r#"{"unexpected": true}"#,
+            )
+        }),
+    );
+    let (base_url, _task) = spawn_mock_router(app).await;
+    let client = PasserelleClient::new(&base_url, "pat_test_123").unwrap();
+
+    let err = client.list_files("").await.unwrap_err();
+    match err {
+        CliError::Decode {
+            status,
+            url,
+            message,
+        } => {
+            assert_eq!(status, 200);
+            assert!(url.contains("/api/v1/files"), "unexpected url: {url}");
+            assert!(
+                message.contains("unexpected"),
+                "expected response preview in message, got: {message}"
+            );
+        }
+        other => panic!("expected CliError::Decode, got: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn upload_413_nginx_html_includes_client_max_body_size_hint() {
+    use axum::http::{StatusCode, header};
+    use axum::routing::post;
+
+    let app = axum::Router::new().route(
+        "/api/v1/files/upload",
+        post(|| async {
+            (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                [(header::CONTENT_TYPE, "text/html")],
+                "<html>\n<head><title>413 Request Entity Too Large</title></head>\n<body>\n<center><h1>413 Request Entity Too Large</h1></center>\n<hr><center>nginx</center>\n</body>\n</html>",
+            )
+        }),
+    );
+    let (base_url, _task) = spawn_mock_router(app).await;
+    let client = PasserelleClient::new(&base_url, "pat_test_123").unwrap();
+
+    let tmp = TempDir::new().unwrap();
+    let local_file = tmp.path().join("rapport_nettoyage.txt");
+    std::fs::write(&local_file, b"hello").unwrap();
+
+    let err = client
+        .upload_file(&local_file, "rw", false)
+        .await
+        .unwrap_err();
+    match err {
+        CliError::Api {
+            status, message, ..
+        } => {
+            assert_eq!(status, 413);
+            assert!(
+                message.contains("client_max_body_size"),
+                "expected client_max_body_size hint, got: {message}"
+            );
+        }
+        other => panic!("expected CliError::Api(413), got: {other:?}"),
+    }
+}
+
+#[tokio::test]
+async fn discover_api_base_url_reads_config_json_and_handles_missing_or_invalid() {
+    use axum::http::{StatusCode, header};
+    use axum::routing::get;
+
+    let app = axum::Router::new()
+        .route(
+            "/web/config.json",
+            get(|| async {
+                (
+                    StatusCode::OK,
+                    [(header::CONTENT_TYPE, "application/json")],
+                    r#"{"apiBaseUrl": "https://host.example/passerelle-api/"}"#,
+                )
+            }),
+        )
+        .route(
+            "/missing/config.json",
+            get(|| async { (StatusCode::NOT_FOUND, "not found") }),
+        )
+        .route(
+            "/bad/config.json",
+            get(|| async {
+                (
+                    StatusCode::OK,
+                    [(header::CONTENT_TYPE, "application/json")],
+                    "not json",
+                )
+            }),
+        );
+    let (base_url, _task) = spawn_mock_router(app).await;
+
+    let found = passerelle_cli::client::discover_api_base_url(&format!("{base_url}/web")).await;
+    assert_eq!(
+        found.as_deref(),
+        Some("https://host.example/passerelle-api")
+    );
+    assert_eq!(
+        passerelle_cli::client::discover_api_base_url(&format!("{base_url}/missing")).await,
+        None
+    );
+    assert_eq!(
+        passerelle_cli::client::discover_api_base_url(&format!("{base_url}/bad")).await,
+        None
+    );
+}
+
+#[test]
+fn directory_listing_defaults_missing_additive_fields() {
+    let raw = r#"{
+        "currentPath": "",
+        "parentPath": null,
+        "entries": [
+            {
+                "name": "notes.txt",
+                "path": "notes.txt",
+                "isDirectory": false,
+                "sizeBytes": 42,
+                "modifiedAt": "2026-01-01T00:00:00Z",
+                "mimeType": "text/plain"
+            }
+        ]
+    }"#;
+    let parsed: passerelle_cli::client::DirectoryListing = serde_json::from_str(raw).unwrap();
+    assert!(!parsed.is_writable);
+    assert!(parsed.breadcrumbs.is_empty());
+    assert_eq!(parsed.entries.len(), 1);
+    assert!(!parsed.entries[0].has_thumbnail);
+    assert_eq!(parsed.entries[0].active_share_count, 0);
+    assert!(!parsed.entries[0].is_writable);
+}

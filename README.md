@@ -167,6 +167,9 @@ server {
     }
 
     location /passerelle-api/ {
+        # Disable Nginx body size limit (Passerelle enforces MAX_UPLOAD_SIZE_BYTES)
+        client_max_body_size 0;
+
         # Disable buffering for ZIP64 streaming and large files
         proxy_buffering off;
         proxy_request_buffering off;
