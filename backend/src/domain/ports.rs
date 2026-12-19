@@ -387,6 +387,70 @@ pub trait FileMutationPort: Send + Sync {
         content: &str,
         expected_modified_at: Option<DateTime<Utc>>,
     ) -> Result<FileEntry, DomainError>;
+
+    /// Streams an untrusted deposit file to a writable `:rw` directory without EVER overwriting
+    /// existing files (auto-renames collisions to `stem (1).ext`, `stem (2).ext`, ...).
+    /// Returns `(stored_filename, bytes_written)`.
+    async fn write_unique_uploaded_file(
+        &self,
+        destination_dir: &RelativeFilePath,
+        preferred_name: &str,
+        stream: &mut (dyn tokio::io::AsyncRead + Unpin + Send),
+        max_size_bytes: u64,
+    ) -> Result<(String, u64), DomainError>;
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct FileRequestPatch {
+    pub title: Option<String>,
+    pub description: Option<String>,
+    pub clear_description: bool,
+    pub is_revoked: Option<bool>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub clear_expiration: bool,
+    pub max_files: Option<u64>,
+    pub clear_max_files: bool,
+    pub max_file_size_bytes: Option<u64>,
+    pub clear_max_file_size_bytes: bool,
+    pub max_total_bytes: Option<u64>,
+    pub clear_max_total_bytes: bool,
+    pub allowed_extensions: Option<Vec<String>>,
+    pub clear_allowed_extensions: bool,
+    pub new_password_hash: Option<String>,
+    pub clear_password: bool,
+}
+
+#[async_trait]
+pub trait FileRequestRepository: Send + Sync {
+    async fn create(&self, req: &crate::domain::entities::FileRequest) -> Result<(), DomainError>;
+    async fn find_by_id(
+        &self,
+        id: Uuid,
+    ) -> Result<Option<crate::domain::entities::FileRequest>, DomainError>;
+    async fn find_by_slug(
+        &self,
+        slug: &Slug,
+    ) -> Result<Option<crate::domain::entities::FileRequest>, DomainError>;
+    async fn list(
+        &self,
+        owner_filter: Option<Uuid>,
+    ) -> Result<Vec<crate::domain::entities::FileRequest>, DomainError>;
+    async fn update(
+        &self,
+        id: Uuid,
+        patch: FileRequestPatch,
+    ) -> Result<crate::domain::entities::FileRequest, DomainError>;
+    async fn delete(&self, id: Uuid) -> Result<(), DomainError>;
+    /// Atomically increments `uploaded_files_count` by 1 and `uploaded_total_bytes` by `size_bytes`
+    /// only when the request is active and within `max_files` and `max_total_bytes`.
+    async fn record_upload_atomic(
+        &self,
+        id: Uuid,
+        size_bytes: u64,
+        now: DateTime<Utc>,
+    ) -> Result<bool, DomainError>;
+    /// Rolls back a reserved upload quota increment if writing to disk fails afterwards.
+    async fn rollback_upload_atomic(&self, id: Uuid, size_bytes: u64) -> Result<(), DomainError>;
 }
 
 pub trait PasswordHasher: Send + Sync {

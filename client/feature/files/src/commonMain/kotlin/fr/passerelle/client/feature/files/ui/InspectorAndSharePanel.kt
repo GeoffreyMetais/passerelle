@@ -84,6 +84,7 @@ import fr.passerelle.client.core.designsystem.resources.files_quota_unlimited
 import fr.passerelle.client.core.designsystem.resources.files_share_action_quick
 import fr.passerelle.client.core.designsystem.resources.files_share_created_title
 import fr.passerelle.client.core.designsystem.resources.action_preview
+import fr.passerelle.client.core.designsystem.resources.requests_create_action
 import fr.passerelle.client.core.designsystem.resources.share_allow_folder_browse
 import fr.passerelle.client.core.designsystem.resources.move_to_title
 import fr.passerelle.client.core.designsystem.theme.Spacing
@@ -130,6 +131,7 @@ internal fun InspectorAndSharePanel(
     onCopy: () -> Unit = {},
     onMove: () -> Unit = {},
     onDelete: () -> Unit = {},
+    onCreateFileRequest: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -225,6 +227,21 @@ internal fun InspectorAndSharePanel(
                 Icon(PasserelleIcons.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(Spacing.xs))
                 Text(stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.action_preview))
+            }
+        }
+
+        if (item.isDirectory && item.isWritable && onCreateFileRequest != null) {
+            OutlinedButton(
+                onClick = onCreateFileRequest,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerHoverIcon(PointerIcon.Hand),
+            ) {
+                Icon(PasserelleIcons.Upload, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Spacing.xs))
+                Text(stringResource(Res.string.requests_create_action))
             }
         }
 

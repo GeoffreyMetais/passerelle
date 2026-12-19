@@ -33,7 +33,7 @@ class ShareUseCasesTest {
 
     @Test
     fun `create share rejects reserved slugs case-insensitively`() = runTest {
-        for (reserved in listOf("api", "API", "d", "health", "assets", "robots.txt", "favicon.ico")) {
+        for (reserved in listOf("api", "API", "d", "r", "R", "health", "assets", "robots.txt", "favicon.ico")) {
             val result = createShareUseCase(CreateShareParams("file.jpg", customSlug = reserved))
             assertEquals(AppError.ReservedSlug, assertIs<Resource.Error>(result).error)
         }
@@ -147,6 +147,44 @@ class ShareUseCasesTest {
         assertEquals(2, link.collectionItemCount)
         assertEquals("Trip", link.targetName)
         assertEquals(listOf("Photos/a.jpg", "Docs/b.pdf"), shareRepository.lastCollectionParams?.paths)
+    }
+
+    @Test
+    fun `create file request validates title reserved slug and updates SSOT`() = runTest {
+        val repo = fr.passerelle.client.core.domain.fake.FakeFileRequestRepository()
+        val create = CreateFileRequestUseCase(repo)
+        val observe = ObserveFileRequestsUseCase(repo)
+
+        val blankTitle = create(
+            fr.passerelle.client.core.domain.model.CreateFileRequestParams(
+                destinationPath = "rw/Inbox",
+                title = "   ",
+            )
+        )
+        assertIs<AppError.ValidationError>(assertIs<Resource.Error>(blankTitle).error)
+
+        val reservedSlug = create(
+            fr.passerelle.client.core.domain.model.CreateFileRequestParams(
+                destinationPath = "rw/Inbox",
+                title = "Depot",
+                customSlug = "R",
+            )
+        )
+        assertEquals(AppError.ReservedSlug, assertIs<Resource.Error>(reservedSlug).error)
+
+        val ok = create(
+            fr.passerelle.client.core.domain.model.CreateFileRequestParams(
+                destinationPath = "/rw/Inbox/",
+                title = "  Photos Mariage  ",
+                allowedExtensions = listOf(".JPG", "png", "jpg"),
+                maxFiles = 10,
+            )
+        )
+        val created = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.FileRequest>>(ok).data
+        assertEquals("rw/Inbox", created.destinationPath)
+        assertEquals("Photos Mariage", created.title)
+        assertEquals(listOf("jpg", "png"), created.allowedExtensions)
+        assertEquals(listOf(created), observe().value)
     }
 }
 

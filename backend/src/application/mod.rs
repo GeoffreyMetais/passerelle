@@ -1,6 +1,7 @@
 //! Application layer (use cases orchestrating the domain ports).
 
 pub mod auth_use_cases;
+pub mod file_request_use_cases;
 pub mod file_use_cases;
 pub mod root_use_cases;
 pub mod share_use_cases;

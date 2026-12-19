@@ -31,6 +31,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -65,6 +68,7 @@ import fr.passerelle.client.core.designsystem.resources.action_delete
 import fr.passerelle.client.core.designsystem.resources.action_refresh
 import fr.passerelle.client.core.designsystem.resources.action_retry
 import fr.passerelle.client.core.designsystem.resources.files_clear_search
+import fr.passerelle.client.core.designsystem.resources.requests_empty
 import fr.passerelle.client.core.designsystem.resources.shares_active_count
 import fr.passerelle.client.core.designsystem.resources.shares_active_count_single
 import fr.passerelle.client.core.designsystem.resources.shares_delete_confirm_title
@@ -75,18 +79,25 @@ import fr.passerelle.client.core.designsystem.resources.shares_filter_inactive
 import fr.passerelle.client.core.designsystem.resources.shares_qr_title
 import fr.passerelle.client.core.designsystem.resources.shares_search_placeholder
 import fr.passerelle.client.core.designsystem.resources.shares_subtitle
+import fr.passerelle.client.core.designsystem.resources.shares_tab_requests
+import fr.passerelle.client.core.designsystem.resources.shares_tab_shares
 import fr.passerelle.client.core.designsystem.resources.shares_title
 import fr.passerelle.client.core.designsystem.resources.snackbar_link_copied
+import fr.passerelle.client.core.designsystem.resources.snackbar_request_deleted
+import fr.passerelle.client.core.designsystem.resources.snackbar_request_updated
 import fr.passerelle.client.core.designsystem.resources.snackbar_share_created
 import fr.passerelle.client.core.designsystem.resources.snackbar_share_deleted
 import fr.passerelle.client.core.designsystem.resources.snackbar_share_updated
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.EncryptionMode
+import fr.passerelle.client.core.domain.model.FileRequest
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.platform.PickedFile
+import fr.passerelle.client.feature.shares.presentation.EditFileRequestDialogState
 import fr.passerelle.client.feature.shares.presentation.IncomingSharePayload
 import fr.passerelle.client.feature.shares.presentation.ShareFilter
 import fr.passerelle.client.feature.shares.presentation.SharesEvent
+import fr.passerelle.client.feature.shares.presentation.SharesTab
 import fr.passerelle.client.feature.shares.presentation.SharesUiState
 import fr.passerelle.client.feature.shares.presentation.SharesViewModel
 import org.jetbrains.compose.resources.stringResource
@@ -104,6 +115,8 @@ fun SharesRoute(
     val createdMsg = stringResource(Res.string.snackbar_share_created)
     val updatedMsg = stringResource(Res.string.snackbar_share_updated)
     val deletedMsg = stringResource(Res.string.snackbar_share_deleted)
+    val reqUpdatedMsg = stringResource(Res.string.snackbar_request_updated)
+    val reqDeletedMsg = stringResource(Res.string.snackbar_request_deleted)
 
     LaunchedEffect(incomingShare) {
         if (incomingShare != null) {
@@ -121,6 +134,8 @@ fun SharesRoute(
                         SharesEvent.ShowMessage.MessageType.SHARE_CREATED -> createdMsg
                         SharesEvent.ShowMessage.MessageType.SHARE_UPDATED -> updatedMsg
                         SharesEvent.ShowMessage.MessageType.SHARE_DELETED -> deletedMsg
+                        SharesEvent.ShowMessage.MessageType.REQUEST_UPDATED -> reqUpdatedMsg
+                        SharesEvent.ShowMessage.MessageType.REQUEST_DELETED -> reqDeletedMsg
                     }
                     snackbarHostState.showSnackbar(msg)
                 }
@@ -131,7 +146,10 @@ fun SharesRoute(
     SharesScreenContent(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
-        onRefresh = viewModel::loadShares,
+        onRefresh = {
+            if (uiState.activeTab == SharesTab.REQUESTS) viewModel.loadFileRequests() else viewModel.loadShares()
+        },
+        onTabSelected = viewModel::onTabSelected,
         onFilterChanged = viewModel::onFilterChanged,
         onSearchQueryChanged = viewModel::onSearchQueryChanged,
         onCopyLink = viewModel::copyLink,
@@ -151,6 +169,16 @@ fun SharesRoute(
         onRequestDelete = viewModel::requestDelete,
         onDismissDelete = viewModel::dismissDelete,
         onConfirmDelete = viewModel::confirmDelete,
+        onCopyRequestLink = viewModel::copyRequestLink,
+        onShareRequestLink = viewModel::shareRequestLink,
+        onOpenRequestQr = viewModel::openRequestQrModal,
+        onOpenEditRequest = viewModel::openEditRequestDialog,
+        onUpdateEditRequest = viewModel::updateEditRequestDialog,
+        onDismissEditRequest = viewModel::dismissEditRequestDialog,
+        onSubmitEditRequest = viewModel::submitEditRequest,
+        onRequestDeleteFileRequest = viewModel::requestDeleteFileRequest,
+        onDismissDeleteFileRequest = viewModel::dismissDeleteFileRequest,
+        onConfirmDeleteFileRequest = viewModel::confirmDeleteFileRequest,
         onOpenCreateTextDialog = viewModel::openCreateTextDialog,
         onDismissCreateTextDialog = viewModel::dismissCreateTextDialog,
         onUpdateTextContent = viewModel::updateTextContent,
@@ -183,6 +211,7 @@ fun SharesScreenContent(
     uiState: SharesUiState,
     snackbarHostState: SnackbarHostState,
     onRefresh: () -> Unit,
+    onTabSelected: (SharesTab) -> Unit = {},
     onFilterChanged: (ShareFilter) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
     onCopyLink: (ShareLink) -> Unit,
@@ -202,6 +231,16 @@ fun SharesScreenContent(
     onRequestDelete: (ShareLink) -> Unit,
     onDismissDelete: () -> Unit,
     onConfirmDelete: () -> Unit,
+    onCopyRequestLink: (FileRequest) -> Unit = {},
+    onShareRequestLink: (FileRequest) -> Unit = {},
+    onOpenRequestQr: (FileRequest) -> Unit = {},
+    onOpenEditRequest: (FileRequest) -> Unit = {},
+    onUpdateEditRequest: (EditFileRequestDialogState) -> Unit = {},
+    onDismissEditRequest: () -> Unit = {},
+    onSubmitEditRequest: () -> Unit = {},
+    onRequestDeleteFileRequest: (FileRequest) -> Unit = {},
+    onDismissDeleteFileRequest: () -> Unit = {},
+    onConfirmDeleteFileRequest: () -> Unit = {},
     onOpenCreateTextDialog: () -> Unit,
     onDismissCreateTextDialog: () -> Unit,
     onUpdateTextContent: (String) -> Unit,
@@ -333,6 +372,23 @@ fun SharesScreenContent(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
 
+                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = uiState.activeTab == SharesTab.SHARES,
+                            onClick = { onTabSelected(SharesTab.SHARES) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        ) {
+                            Text(stringResource(Res.string.shares_tab_shares))
+                        }
+                        SegmentedButton(
+                            selected = uiState.activeTab == SharesTab.REQUESTS,
+                            onClick = { onTabSelected(SharesTab.REQUESTS) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        ) {
+                            Text(stringResource(Res.string.shares_tab_requests))
+                        }
+                    }
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -352,88 +408,135 @@ fun SharesScreenContent(
                         )
                     }
 
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
-                    ) {
-                        PasserelleFilterPill(
-                            label = stringResource(Res.string.shares_filter_all),
-                            selected = uiState.filter == ShareFilter.ALL,
-                            count = totalCount,
-                            showCheckOnSelected = true,
-                            onClick = { onFilterChanged(ShareFilter.ALL) },
-                        )
-                        PasserelleFilterPill(
-                            label = stringResource(Res.string.shares_filter_active),
-                            selected = uiState.filter == ShareFilter.ACTIVE,
-                            count = activeCount,
-                            showCheckOnSelected = true,
-                            onClick = { onFilterChanged(ShareFilter.ACTIVE) },
-                        )
-                        PasserelleFilterPill(
-                            label = stringResource(Res.string.shares_filter_inactive),
-                            selected = uiState.filter == ShareFilter.INACTIVE,
-                            count = inactiveCount,
-                            showCheckOnSelected = true,
-                            onClick = { onFilterChanged(ShareFilter.INACTIVE) },
-                        )
+                    if (uiState.activeTab == SharesTab.SHARES) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(Spacing.sm),
+                        ) {
+                            PasserelleFilterPill(
+                                label = stringResource(Res.string.shares_filter_all),
+                                selected = uiState.filter == ShareFilter.ALL,
+                                count = totalCount,
+                                showCheckOnSelected = true,
+                                onClick = { onFilterChanged(ShareFilter.ALL) },
+                            )
+                            PasserelleFilterPill(
+                                label = stringResource(Res.string.shares_filter_active),
+                                selected = uiState.filter == ShareFilter.ACTIVE,
+                                count = activeCount,
+                                showCheckOnSelected = true,
+                                onClick = { onFilterChanged(ShareFilter.ACTIVE) },
+                            )
+                            PasserelleFilterPill(
+                                label = stringResource(Res.string.shares_filter_inactive),
+                                selected = uiState.filter == ShareFilter.INACTIVE,
+                                count = inactiveCount,
+                                showCheckOnSelected = true,
+                                onClick = { onFilterChanged(ShareFilter.INACTIVE) },
+                            )
+                        }
                     }
                 }
             }
 
-            if (uiState.isLoading) {
+            if (uiState.isLoading || uiState.isLoadingRequests) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
             PasserellePullToRefreshBox(
-                isRefreshing = uiState.isLoading,
+                isRefreshing = uiState.isLoading || uiState.isLoadingRequests,
                 onRefresh = onRefresh,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
-                when {
-                    uiState.error != null && uiState.filteredShares.isEmpty() -> {
-                        Column(
-                            modifier = Modifier.align(Alignment.Center).padding(Spacing.lg),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                        ) {
-                            Text(
-                                text = uiState.error.resolveMessage(),
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                            FilledTonalButton(onClick = onRefresh) {
-                                Text(stringResource(Res.string.action_retry))
+                if (uiState.activeTab == SharesTab.REQUESTS) {
+                    val q = uiState.searchQuery.trim()
+                    val filteredRequests = remember(uiState.fileRequests, q) {
+                        if (q.isEmpty()) {
+                            uiState.fileRequests
+                        } else {
+                            uiState.fileRequests.filter {
+                                it.title.contains(q, ignoreCase = true) ||
+                                    it.slug.contains(q, ignoreCase = true) ||
+                                    it.destinationPath.contains(q, ignoreCase = true)
                             }
                         }
                     }
-                    !uiState.isLoading && uiState.filteredShares.isEmpty() -> {
-                        Text(
-                            text = stringResource(Res.string.shares_empty),
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.align(Alignment.Center).padding(Spacing.lg),
-                        )
+                    when {
+                        !uiState.isLoadingRequests && filteredRequests.isEmpty() -> {
+                            Text(
+                                text = stringResource(Res.string.requests_empty),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.Center).padding(Spacing.lg),
+                            )
+                        }
+                        else -> {
+                            LazyVerticalGrid(
+                                columns = GridCells.Adaptive(minSize = 340.dp),
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(Spacing.md),
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                            ) {
+                                items(filteredRequests, key = { it.id }) { req ->
+                                    FileRequestCard(
+                                        request = req,
+                                        onCopyLink = { onCopyRequestLink(req) },
+                                        onShareLink = { onShareRequestLink(req) },
+                                        onOpenQr = { onOpenRequestQr(req) },
+                                        onEdit = { onOpenEditRequest(req) },
+                                        onDelete = { onRequestDeleteFileRequest(req) },
+                                    )
+                                }
+                            }
+                        }
                     }
-                    else -> {
-                        LazyVerticalGrid(
-                            state = gridState,
-                            columns = GridCells.Adaptive(minSize = 340.dp),
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(Spacing.md),
-                            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                            verticalArrangement = Arrangement.spacedBy(Spacing.md),
-                        ) {
-                            items(uiState.filteredShares, key = { it.id }) { share ->
-                                ShareCard(
-                                    share = share,
-                                    onCopyLink = { onCopyLink(share) },
-                                    onShareLink = { onShareLink(share) },
-                                    onOpenQr = { onOpenQr(share) },
-                                    onEdit = { onOpenEdit(share) },
-                                    onDelete = { onRequestDelete(share) },
+                } else {
+                    when {
+                        uiState.error != null && uiState.filteredShares.isEmpty() -> {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center).padding(Spacing.lg),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                            ) {
+                                Text(
+                                    text = uiState.error.resolveMessage(),
+                                    color = MaterialTheme.colorScheme.error,
                                 )
+                                FilledTonalButton(onClick = onRefresh) {
+                                    Text(stringResource(Res.string.action_retry))
+                                }
+                            }
+                        }
+                        !uiState.isLoading && uiState.filteredShares.isEmpty() -> {
+                            Text(
+                                text = stringResource(Res.string.shares_empty),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.align(Alignment.Center).padding(Spacing.lg),
+                            )
+                        }
+                        else -> {
+                            LazyVerticalGrid(
+                                state = gridState,
+                                columns = GridCells.Adaptive(minSize = 340.dp),
+                                modifier = Modifier.fillMaxSize(),
+                                contentPadding = PaddingValues(Spacing.md),
+                                horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                            ) {
+                                items(uiState.filteredShares, key = { it.id }) { share ->
+                                    ShareCard(
+                                        share = share,
+                                        onCopyLink = { onCopyLink(share) },
+                                        onShareLink = { onShareLink(share) },
+                                        onOpenQr = { onOpenQr(share) },
+                                        onEdit = { onOpenEdit(share) },
+                                        onDelete = { onRequestDelete(share) },
+                                    )
+                                }
                             }
                         }
                     }
@@ -542,6 +645,22 @@ fun SharesScreenContent(
                     Text(stringResource(Res.string.action_cancel))
                 }
             },
+        )
+    }
+
+    uiState.editingRequest?.let { editReq ->
+        EditFileRequestDialog(
+            state = editReq,
+            onDismiss = onDismissEditRequest,
+            onUpdate = onUpdateEditRequest,
+            onSubmit = onSubmitEditRequest,
+        )
+    }
+
+    uiState.deletingRequest?.let {
+        DeleteFileRequestDialog(
+            onConfirm = onConfirmDeleteFileRequest,
+            onDismiss = onDismissDeleteFileRequest,
         )
     }
 }

@@ -87,6 +87,7 @@ import fr.passerelle.client.core.designsystem.resources.snackbar_folder_created
 import fr.passerelle.client.core.designsystem.resources.snackbar_link_copied
 import fr.passerelle.client.core.designsystem.resources.snackbar_share_created
 import fr.passerelle.client.core.designsystem.resources.upload_drop_hint
+import fr.passerelle.client.core.designsystem.resources.snackbar_request_created
 import fr.passerelle.client.core.designsystem.resources.upload_progress_label
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.Breadcrumb
@@ -173,6 +174,8 @@ fun FilesRoute(
                             getString(Res.string.snackbar_file_saved)
                         FilesEvent.ShowMessage.MessageType.COLLECTION_CREATED ->
                             getString(fr.passerelle.client.core.designsystem.resources.Res.string.snackbar_collection_created)
+                        FilesEvent.ShowMessage.MessageType.REQUEST_CREATED ->
+                            getString(fr.passerelle.client.core.designsystem.resources.Res.string.snackbar_request_created)
                     }
                     snackbarHostState.showSnackbar(msg)
                 }
@@ -285,6 +288,11 @@ fun FilesRoute(
         onOpenPreview = viewModel::openFilePreview,
         onDismissPreview = viewModel::dismissFilePreview,
         onOpenInlineInBrowser = viewModel::openItemInlineInBrowser,
+        onOpenFileRequest = viewModel::openFileRequestDialog,
+        onUpdateFileRequest = viewModel::updateFileRequestDialog,
+        onDismissFileRequest = viewModel::dismissFileRequestDialog,
+        onConfirmFileRequest = viewModel::submitFileRequest,
+        onDismissCreatedFileRequest = viewModel::dismissCreatedFileRequestUrl,
         modifier = modifier,
     )
 }
@@ -367,6 +375,11 @@ fun FilesScreenContent(
     onOpenPreview: (FileItem) -> Unit = {},
     onDismissPreview: () -> Unit = {},
     onOpenInlineInBrowser: (FileItem) -> Unit = {},
+    onOpenFileRequest: (FileItem) -> Unit = {},
+    onUpdateFileRequest: (fr.passerelle.client.feature.files.presentation.FileRequestDialogState) -> Unit = {},
+    onDismissFileRequest: () -> Unit = {},
+    onConfirmFileRequest: () -> Unit = {},
+    onDismissCreatedFileRequest: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val searchFocusRequester = remember { FocusRequester() }
@@ -722,6 +735,7 @@ fun FilesScreenContent(
                                 onCopy = { onOpenCopy(listOf(selected)) },
                                 onMove = { onOpenMove(listOf(selected)) },
                                 onDelete = { onOpenDelete(listOf(selected)) },
+                                onCreateFileRequest = { onOpenFileRequest(selected) },
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .verticalScroll(rememberScrollState())
@@ -776,6 +790,7 @@ fun FilesScreenContent(
                         onCopy = { onOpenCopy(listOf(selected)) },
                         onMove = { onOpenMove(listOf(selected)) },
                         onDelete = { onOpenDelete(listOf(selected)) },
+                        onCreateFileRequest = { onOpenFileRequest(selected) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .imePadding()
@@ -913,6 +928,23 @@ fun FilesScreenContent(
             onOpenInBrowser = { onOpenInlineInBrowser(previewState.item) },
             onDownload = { onDownloadDirect(previewState.item) },
             onDismiss = onDismissPreview,
+        )
+    }
+
+    uiState.fileRequestDialog?.let { reqState ->
+        CreateFileRequestDialog(
+            state = reqState,
+            onDismiss = onDismissFileRequest,
+            onUpdate = onUpdateFileRequest,
+            onConfirm = onConfirmFileRequest,
+        )
+    }
+
+    uiState.createdFileRequestUrl?.let { url ->
+        CreatedFileRequestDialog(
+            url = url,
+            onCopy = { onCopyLink(url) },
+            onDismiss = onDismissCreatedFileRequest,
         )
     }
 }

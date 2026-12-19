@@ -131,4 +131,14 @@ val coreDataModule = module {
     factory { fr.passerelle.client.core.domain.usecase.AddRootFolderUseCase(get()) }
     factory { UpdateRootFolderUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.DeleteRootFolderUseCase(get()) }
+
+    single<fr.passerelle.client.core.domain.repository.FileRequestRepository> {
+        fr.passerelle.client.core.data.repository.FileRequestRepositoryImpl(get(), get())
+    }
+    factory { fr.passerelle.client.core.domain.usecase.ObserveFileRequestsUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.RefreshFileRequestsUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.CreateFileRequestUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.UpdateFileRequestUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.DeleteFileRequestUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.GetFileRequestQrSvgUseCase(get()) }
 }

@@ -382,4 +382,95 @@ class SharesViewModelTest {
 
         assertEquals(false, shareRepo.lastUpdateParams?.allowFolderBrowse)
     }
+
+    @Test
+    fun `file requests tab observes SSOT updates and edits or deletes requests`() = runTest {
+        val reqRepo = FakeFileRequestRepositoryForSharesVm()
+        val vm = SharesViewModel(
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            updateShareUseCase = UpdateShareUseCase(shareRepo),
+            deleteShareUseCase = DeleteShareUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            createTextShareUseCase = CreateTextShareUseCase(shareRepo),
+            uploadAndShareFileUseCase = UploadAndShareFileUseCase(shareRepo),
+            textCryptoProvider = crypto,
+            platformActions = platform,
+            observeFileRequestsUseCase = fr.passerelle.client.core.domain.usecase.ObserveFileRequestsUseCase(reqRepo),
+            refreshFileRequestsUseCase = fr.passerelle.client.core.domain.usecase.RefreshFileRequestsUseCase(reqRepo),
+            updateFileRequestUseCase = fr.passerelle.client.core.domain.usecase.UpdateFileRequestUseCase(reqRepo),
+            deleteFileRequestUseCase = fr.passerelle.client.core.domain.usecase.DeleteFileRequestUseCase(reqRepo),
+            getFileRequestQrSvgUseCase = fr.passerelle.client.core.domain.usecase.GetFileRequestQrSvgUseCase(reqRepo),
+        )
+
+        // Simulate creation from :feature:files directly into the shared repository SSOT
+        val created = (
+            reqRepo.createFileRequest(
+                fr.passerelle.client.core.domain.model.CreateFileRequestParams(
+                    destinationPath = "rw/Inbox",
+                    title = "Client Drop",
+                )
+            ) as Resource.Success
+            ).data
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(listOf(created), vm.uiState.value.fileRequests)
+
+        vm.onTabSelected(SharesTab.REQUESTS)
+        assertEquals(SharesTab.REQUESTS, vm.uiState.value.activeTab)
+
+        vm.openEditRequestDialog(created)
+        vm.updateEditRequestDialog(vm.uiState.value.editingRequest!!.copy(isRevoked = true))
+        vm.submitEditRequest()
+        testScheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.fileRequests.first().isRevoked)
+
+        vm.requestDeleteFileRequest(vm.uiState.value.fileRequests.first())
+        vm.confirmDeleteFileRequest()
+        testScheduler.advanceUntilIdle()
+        assertTrue(vm.uiState.value.fileRequests.isEmpty())
+    }
+}
+
+private class FakeFileRequestRepositoryForSharesVm :
+    fr.passerelle.client.core.domain.repository.FileRequestRepository {
+    private val flow = MutableStateFlow<List<fr.passerelle.client.core.domain.model.FileRequest>>(emptyList())
+
+    override fun observeFileRequests() = flow
+
+    override suspend fun getFileRequests() = Resource.Success(flow.value)
+
+    override suspend fun createFileRequest(
+        params: fr.passerelle.client.core.domain.model.CreateFileRequestParams,
+    ): Resource<fr.passerelle.client.core.domain.model.FileRequest> {
+        val created = fr.passerelle.client.core.domain.model.FileRequest(
+            id = "req-1",
+            slug = params.customSlug ?: "client-drop",
+            publicUrl = "https://s.domaine.fr/r/client-drop",
+            title = params.title,
+            description = params.description,
+            destinationPath = params.destinationPath,
+            createdAt = NOW,
+        )
+        flow.value = listOf(created) + flow.value
+        return Resource.Success(created)
+    }
+
+    override suspend fun updateFileRequest(
+        params: fr.passerelle.client.core.domain.model.UpdateFileRequestParams,
+    ): Resource<fr.passerelle.client.core.domain.model.FileRequest> {
+        val existing = flow.value.firstOrNull { it.id == params.id }
+            ?: return Resource.Error(AppError.NotFound)
+        val isRevoked = params.isRevoked ?: existing.isRevoked
+        val updated = existing.copy(isRevoked = isRevoked, isActive = !isRevoked)
+        flow.value = flow.value.map { if (it.id == updated.id) updated else it }
+        return Resource.Success(updated)
+    }
+
+    override suspend fun deleteFileRequest(id: String): Resource<Unit> {
+        flow.value = flow.value.filterNot { it.id == id }
+        return Resource.Success(Unit)
+    }
+
+    override suspend fun getFileRequestQrSvg(id: String) = Resource.Success("<svg/>")
 }

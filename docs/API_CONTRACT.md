@@ -765,7 +765,7 @@ Request:
   "allowFolderBrowse": true
 }
 ```
-- `customSlug`: `null` or a string `[a-zA-Z0-9_-]{3,64}` excluding reserved words (`api`, `d`, `health`, `assets`, `robots.txt`, `favicon.ico`). If `null`, generates a short random slug of 8 alphanumeric characters.
+- `customSlug`: `null` or a string `[a-zA-Z0-9_-]{3,64}` excluding reserved words (`api`, `d`, `r`, `health`, `assets`, `robots.txt`, `favicon.ico`). If `null`, generates a short random slug of 8 alphanumeric characters.
 - `expiresInSeconds`: `null` (permanent) or a positive integer (`> 0`).
 - `maxDownloads`: `null` (unlimited) or a positive integer (`> 0`).
 - `password`: `null` or a non-empty string (Argon2id-hashed).
@@ -960,3 +960,46 @@ Removes a dynamically added root folder by its UUID.
    - Serves a cached WebP thumbnail for an image scoped strictly to the share (single file, browsable directory subtree, or collection item/descendant).
    - Requires the same unlock cookie / BasicAuth if password-protected.
    - NEVER increments `download_count`.
+
+---
+
+## 8. File Requests / Dropboxes (`/api/v1/requests` & `/r/{slug}`)
+
+Allows users with `canWrite == true` on a writable `:rw` folder to create public upload links so external recipients can deposit files directly into `destinationPath` without an account.
+
+### `FileRequestDto` JSON Model
+```json
+{
+  "id": "01936d8a-7c10-7000-8000-000000000099",
+  "slug": "drop-photos",
+  "publicUrl": "https://s.domaine.fr/r/drop-photos",
+  "title": "Wedding Photos",
+  "description": "Upload your photos here",
+  "destinationPath": "Photos/Wedding",
+  "hasPassword": false,
+  "expiresAt": "2026-12-31T23:59:59Z",
+  "maxFiles": 100,
+  "uploadedFilesCount": 3,
+  "maxFileSizeBytes": 104857600,
+  "maxTotalBytes": 5368709120,
+  "uploadedTotalBytes": 1245184,
+  "allowedExtensions": ["jpg", "jpeg", "png", "heic"],
+  "isRevoked": false,
+  "isActive": true,
+  "createdAt": "2026-11-27T09:30:00Z",
+  "lastUploadAt": "2026-11-28T14:15:00Z",
+  "createdByUsername": "admin"
+}
+```
+
+### Admin Endpoints (`Authorization: Bearer <accessToken>`)
+- **`POST /api/v1/requests`**: `{ "destinationPath", "title", "description"?, "customSlug"?, "password"?, "expiresInSeconds"?, "maxFiles"?, "maxFileSizeBytes"?, "maxTotalBytes"?, "allowedExtensions"? }` → `201 Created` (`FileRequestDto`). Requires `canWrite == true` on a writable `:rw` directory.
+- **`GET /api/v1/requests`**: → `200 OK` `{ "requests": [FileRequestDto] }` (standard users see only their own requests; admins see all).
+- **`PATCH /api/v1/requests/{id}`**: partial update (`title`?, `description`?, `isRevoked`?, `expiresAt`?, `clearExpiration`?, `maxFiles`?, `clearMaxFiles`?, `maxFileSizeBytes`?, `clearMaxFileSizeBytes`?, `maxTotalBytes`?, `clearMaxTotalBytes`?, `allowedExtensions`?, `clearAllowedExtensions`?, `newPassword`?, `clearPassword`?) → `200 OK` (`FileRequestDto`).
+- **`DELETE /api/v1/requests/{id}`**: → `204 No Content` (does not delete files already deposited in `/data`).
+- **`GET /api/v1/requests/{id}/qr`**: → `200 OK` (`image/svg+xml`).
+
+### Public Deposit Routes
+- **`GET /r/{slug}`**: lightweight Material 3 HTML page (`< 20 KB`, drag & drop, XHR progress bar, limits summary, unlock form if password-protected, `410 Gone` if expired/revoked/quota reached).
+- **`POST /r/{slug}/unlock`**: form `password=...` (rate-limited), sets `passerelle_req_unlock_{slug}` cookie (`HttpOnly; SameSite=Lax`) and redirects (`303`) to `/r/{slug}`.
+- **`POST /r/{slug}/upload`**: `multipart/form-data` with one or more `file` parts (rate-limited, streaming, **never overwrites** existing files — auto-renames `photo (1).jpg`, sanitizes filenames, rejects hidden dotfiles, enforces `allowedExtensions`, per-file size limit, and atomic `maxFiles`/`maxTotalBytes` quotas). Returns `201 Created` `{ "uploaded": [{ "originalName", "storedName", "sizeBytes" }] }`.

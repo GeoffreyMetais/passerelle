@@ -616,6 +616,144 @@ impl FileMutationPort for LocalFileSystem {
         .await
         .map_err(|e| DomainError::Internal(format!("spawn_blocking write_text_file error: {e}")))?
     }
+
+    async fn write_unique_uploaded_file(
+        &self,
+        destination_dir: &RelativeFilePath,
+        preferred_name: &str,
+        stream: &mut (dyn tokio::io::AsyncRead + Unpin + Send),
+        max_size_bytes: u64,
+    ) -> Result<(String, u64), DomainError> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let guard = self.guard().clone();
+        let search_index = self.search_index().clone();
+        let destination_dir = destination_dir.clone();
+        let preferred_name = preferred_name.to_string();
+
+        let dest_abs = {
+            let guard = guard.clone();
+            let destination_dir = destination_dir.clone();
+            tokio::task::spawn_blocking(move || {
+                let dest_abs = match guard.resolve_target(&destination_dir)? {
+                    ResolvedTarget::VirtualRoot(_) => return Err(DomainError::ReadOnly),
+                    ResolvedTarget::Path {
+                        is_writable: false, ..
+                    } => return Err(DomainError::ReadOnly),
+                    ResolvedTarget::Path {
+                        canonical_path,
+                        is_writable: true,
+                        ..
+                    } => canonical_path,
+                };
+                let dest_meta = std::fs::metadata(&dest_abs).map_err(|_| DomainError::NotFound)?;
+                if !dest_meta.is_dir() {
+                    return Err(DomainError::InvalidOperation(
+                        "Destination must be an existing directory.".to_string(),
+                    ));
+                }
+                Ok(dest_abs)
+            })
+            .await
+            .map_err(|e| {
+                DomainError::Internal(format!("spawn_blocking deposit preflight error: {e}"))
+            })??
+        };
+
+        let tmp_name = format!(".passerelle-upload-{}.tmp", uuid::Uuid::now_v7());
+        let tmp_path = dest_abs.join(tmp_name);
+        let mut temp_guard = AsyncTempFileGuard::new(tmp_path.clone());
+
+        let mut tmp_file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+            .await
+            .map_err(|e| map_io_mutation_error("Failed to create temporary deposit file", e))?;
+
+        let mut total_bytes = 0u64;
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let n = stream.read(&mut buf).await.map_err(|e| {
+                DomainError::Internal(format!("Failed to read deposit stream: {e}"))
+            })?;
+            if n == 0 {
+                break;
+            }
+            total_bytes = total_bytes.saturating_add(n as u64);
+            if total_bytes > max_size_bytes {
+                drop(tmp_file);
+                let _ = tokio::fs::remove_file(&tmp_path).await;
+                temp_guard.disarm();
+                return Err(DomainError::PayloadTooLarge);
+            }
+            tmp_file
+                .write_all(&buf[..n])
+                .await
+                .map_err(|e| map_io_mutation_error("Failed to write deposit file", e))?;
+        }
+
+        tmp_file
+            .flush()
+            .await
+            .map_err(|e| map_io_mutation_error("Failed to flush deposit file", e))?;
+        drop(tmp_file);
+
+        let result = tokio::task::spawn_blocking(move || {
+            let (stem, ext) = split_filename_stem_ext(&preferred_name);
+            let mut stored_name: Option<String> = None;
+
+            for idx in 0..10_000u32 {
+                let candidate_name = if idx == 0 {
+                    preferred_name.clone()
+                } else {
+                    match ext {
+                        Some(e) => format!("{stem} ({idx}).{e}"),
+                        None => format!("{stem} ({idx})"),
+                    }
+                };
+                let candidate_path = dest_abs.join(&candidate_name);
+                match std::fs::hard_link(&tmp_path, &candidate_path) {
+                    Ok(()) => {
+                        stored_name = Some(candidate_name);
+                        break;
+                    }
+                    Err(e) if e.kind() == ErrorKind::AlreadyExists => continue,
+                    Err(e) => {
+                        return Err(map_io_mutation_error(
+                            "Failed to finalize deposited file",
+                            e,
+                        ));
+                    }
+                }
+            }
+
+            let Some(final_name) = stored_name else {
+                return Err(DomainError::Conflict(
+                    "Unable to allocate a unique filename.".to_string(),
+                ));
+            };
+            let _ = std::fs::remove_file(&tmp_path);
+            search_index.invalidate();
+            Ok((final_name, total_bytes))
+        })
+        .await
+        .map_err(|e| {
+            DomainError::Internal(format!("spawn_blocking deposit finalize error: {e}"))
+        })?;
+
+        if result.is_ok() {
+            temp_guard.disarm();
+        }
+        result
+    }
+}
+
+fn split_filename_stem_ext(name: &str) -> (&str, Option<&str>) {
+    match name.rsplit_once('.') {
+        Some((stem, ext)) if !stem.is_empty() && !ext.is_empty() => (stem, Some(ext)),
+        _ => (name, None),
+    }
 }
 
 struct AsyncTempFileGuard {

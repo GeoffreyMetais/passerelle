@@ -69,6 +69,7 @@ class FilesViewModel(
     private val readTextFileUseCase: fr.passerelle.client.core.domain.usecase.ReadTextFileUseCase? = null,
     private val saveTextFileUseCase: fr.passerelle.client.core.domain.usecase.SaveTextFileUseCase? = null,
     private val createCollectionShareUseCase: fr.passerelle.client.core.domain.usecase.CreateCollectionShareUseCase? = null,
+    private val createFileRequestUseCase: fr.passerelle.client.core.domain.usecase.CreateFileRequestUseCase? = null,
     initialPath: String = "",
 ) : ViewModel() {
 
@@ -298,6 +299,10 @@ class FilesViewModel(
         }
         if (state.filePreviewDialog != null) {
             dismissFilePreview()
+            return true
+        }
+        if (state.fileRequestDialog != null) {
+            dismissFileRequestDialog()
             return true
         }
         if (state.collectionShareDialog != null) {
@@ -1780,5 +1785,79 @@ class FilesViewModel(
                 _uiState.update { it.copy(error = err.toFilesUiError()) }
             }
         }
+    }
+
+    fun openFileRequestDialog(folder: FileItem) {
+        if (!folder.isDirectory || !folder.isWritable) return
+        _uiState.update {
+            it.copy(
+                fileRequestDialog = FileRequestDialogState(
+                    destinationPath = folder.path,
+                    folderName = folder.name,
+                    title = folder.name,
+                )
+            )
+        }
+    }
+
+    fun updateFileRequestDialog(updated: FileRequestDialogState) {
+        _uiState.update { it.copy(fileRequestDialog = updated) }
+    }
+
+    fun dismissFileRequestDialog() {
+        _uiState.update { it.copy(fileRequestDialog = null) }
+    }
+
+    fun submitFileRequest() {
+        val useCase = createFileRequestUseCase ?: return
+        val dialog = _uiState.value.fileRequestDialog ?: return
+        if (dialog.isSubmitting) return
+
+        val maxFiles = dialog.maxFilesText.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
+        val maxFileSizeBytes = dialog.maxFileSizeMbText.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
+            ?.let { it * 1024L * 1024L }
+        val extensions = dialog.allowedExtensionsText
+            .split(',', ';', ' ')
+            .map { it.trim().trimStart('.').lowercase() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+
+        _uiState.update { it.copy(fileRequestDialog = dialog.copy(isSubmitting = true, error = null)) }
+        viewModelScope.launch {
+            useCase(
+                fr.passerelle.client.core.domain.model.CreateFileRequestParams(
+                    destinationPath = dialog.destinationPath,
+                    title = dialog.title,
+                    description = dialog.description.takeIf { it.isNotBlank() },
+                    customSlug = dialog.customSlug.takeIf { it.isNotBlank() },
+                    password = dialog.password.takeIf { it.isNotEmpty() },
+                    expiresInSeconds = dialog.expiryPreset.seconds,
+                    maxFiles = maxFiles,
+                    maxFileSizeBytes = maxFileSizeBytes,
+                    allowedExtensions = extensions,
+                )
+            ).onSuccess { created ->
+                _uiState.update {
+                    it.copy(
+                        fileRequestDialog = null,
+                        createdFileRequestUrl = created.publicUrl,
+                    )
+                }
+                _events.emit(FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.REQUEST_CREATED))
+            }.onError { err ->
+                _uiState.update {
+                    it.copy(
+                        fileRequestDialog = dialog.copy(
+                            isSubmitting = false,
+                            error = err.toFilesUiError(),
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun dismissCreatedFileRequestUrl() {
+        _uiState.update { it.copy(createdFileRequestUrl = null) }
     }
 }

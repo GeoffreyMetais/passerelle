@@ -183,7 +183,7 @@ class CreateShareUseCase(
 
     companion object {
         private val SLUG_REGEX = Regex("^[a-zA-Z0-9_-]{3,64}$")
-        val RESERVED_SLUGS = setOf("api", "d", "health", "assets", "robots.txt", "favicon.ico")
+        val RESERVED_SLUGS = setOf("api", "d", "r", "health", "assets", "robots.txt", "favicon.ico")
     }
 }
 

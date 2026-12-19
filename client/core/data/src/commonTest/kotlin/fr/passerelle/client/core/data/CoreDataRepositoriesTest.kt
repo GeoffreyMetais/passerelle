@@ -1264,5 +1264,78 @@ class CoreDataRepositoriesTest {
         assertEquals(2, result.collectionItemCount)
         assertTrue(result.allowFolderBrowse)
     }
+
+    @Test
+    fun `file request repository updates StateFlow SSOT on create list update delete`() = runTest {
+        val sampleJson = """
+            {
+              "id": "fr-1",
+              "slug": "drop-1",
+              "publicUrl": "https://s.domaine.fr/r/drop-1",
+              "title": "Invoices",
+              "destinationPath": "rw/Invoices",
+              "hasPassword": false,
+              "uploadedFilesCount": 0,
+              "uploadedTotalBytes": 0,
+              "allowedExtensions": ["pdf"],
+              "isRevoked": false,
+              "isActive": true,
+              "createdAt": "2026-12-19T10:00:00Z"
+            }
+        """.trimIndent()
+        val revokedJson = sampleJson.replace("\"isRevoked\": false", "\"isRevoked\": true").replace("\"isActive\": true", "\"isActive\": false")
+        val mockEngine = MockEngine { request ->
+            when {
+                request.url.encodedPath == "/api/v1/requests" && request.method == HttpMethod.Post -> respond(
+                    content = sampleJson,
+                    status = HttpStatusCode.Created,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+                request.url.encodedPath == "/api/v1/requests" && request.method == HttpMethod.Get -> respond(
+                    content = "[$sampleJson]",
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+                request.url.encodedPath == "/api/v1/requests/fr-1" && request.method == HttpMethod.Patch -> respond(
+                    content = revokedJson,
+                    status = HttpStatusCode.OK,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+                request.url.encodedPath == "/api/v1/requests/fr-1" && request.method == HttpMethod.Delete -> respond(
+                    content = "",
+                    status = HttpStatusCode.NoContent,
+                )
+                else -> respond("{}", HttpStatusCode.NotFound)
+            }
+        }
+        val urlProvider = FixedServerUrlProvider("https://s.domaine.fr")
+        val client = createPasserelleHttpClient(
+            engine = mockEngine,
+            serverUrlProvider = urlProvider,
+            sessionStore = InMemorySessionStore(),
+        )
+        val repo = fr.passerelle.client.core.data.repository.FileRequestRepositoryImpl(client, urlProvider)
+
+        assertIs<Resource.Success<*>>(
+            repo.createFileRequest(
+                fr.passerelle.client.core.domain.model.CreateFileRequestParams(
+                    destinationPath = "rw/Invoices",
+                    title = "Invoices",
+                    allowedExtensions = listOf("pdf"),
+                )
+            )
+        )
+        assertEquals(1, repo.observeFileRequests().value.size)
+
+        assertIs<Resource.Success<*>>(
+            repo.updateFileRequest(
+                fr.passerelle.client.core.domain.model.UpdateFileRequestParams(id = "fr-1", isRevoked = true)
+            )
+        )
+        assertTrue(repo.observeFileRequests().value.first().isRevoked)
+
+        assertIs<Resource.Success<Unit>>(repo.deleteFileRequest("fr-1"))
+        assertTrue(repo.observeFileRequests().value.isEmpty())
+    }
 }
 

@@ -5,6 +5,7 @@ pub mod domain;
 pub mod infrastructure;
 
 use crate::application::auth_use_cases::{ACCESS_TOKEN_TTL_SECONDS, AuthUseCases};
+use crate::application::file_request_use_cases::FileRequestUseCases;
 use crate::application::file_use_cases::FileUseCases;
 use crate::application::root_use_cases::RootUseCases;
 use crate::application::share_use_cases::ShareUseCases;
@@ -20,8 +21,9 @@ use crate::infrastructure::http::build_router;
 use crate::infrastructure::http::rate_limit::RateLimiter;
 use crate::infrastructure::http::state::AppState;
 use crate::infrastructure::persistence::{
-    SqliteInviteRepository, SqliteRootFolderRepository, SqliteSessionRepository,
-    SqliteShareRepository, SqliteTwoFactorRepository, SqliteUserRepository, init_sqlite_pool,
+    SqliteFileRequestRepository, SqliteInviteRepository, SqliteRootFolderRepository,
+    SqliteSessionRepository, SqliteShareRepository, SqliteTwoFactorRepository,
+    SqliteUserRepository, init_sqlite_pool,
 };
 use crate::infrastructure::security::{Argon2Hasher, JwtTokenService, TwoFactorCryptoAdapter};
 use axum::Router;
@@ -73,6 +75,7 @@ pub async fn build_app_with_limits(
     let invite_repo = Arc::new(SqliteInviteRepository::new(pool.clone()));
     let share_repo = Arc::new(SqliteShareRepository::new(pool.clone()));
     let session_repo = Arc::new(SqliteSessionRepository::new(pool.clone()));
+    let request_repo = Arc::new(SqliteFileRequestRepository::new(pool.clone()));
     let two_factor_repo = Arc::new(SqliteTwoFactorRepository::new(pool));
     let hasher = Arc::new(Argon2Hasher);
     let token_service = Arc::new(JwtTokenService::new(
@@ -141,16 +144,27 @@ pub async fn build_app_with_limits(
     );
     let upload_storage = Arc::new(LocalUploadStorage::new(config.state_dir.clone()));
     let shares = ShareUseCases::new(
-        share_repo,
-        local_fs,
+        share_repo.clone(),
+        local_fs.clone(),
         upload_storage.clone(),
         root_registry.clone(),
-        hasher,
-        token_service,
+        hasher.clone(),
+        token_service.clone(),
         config.public_base_url.clone(),
         config.max_zip_size_bytes,
         config.max_upload_size_bytes,
         config.max_text_size_bytes,
+    );
+    let requests = FileRequestUseCases::new(
+        request_repo,
+        share_repo,
+        local_fs.clone(),
+        local_fs,
+        root_registry.clone(),
+        hasher,
+        token_service,
+        config.public_base_url.clone(),
+        config.max_upload_size_bytes,
     );
     let roots = RootUseCases::new(root_repo, root_registry);
 
@@ -162,6 +176,7 @@ pub async fn build_app_with_limits(
         users,
         files,
         shares,
+        requests,
         roots,
         path_guard,
         upload_storage,
@@ -170,6 +185,10 @@ pub async fn build_app_with_limits(
         public_path_prefix,
         login_limiter: Arc::new(RateLimiter::new(login_max_requests, rate_window)),
         unlock_limiter: Arc::new(RateLimiter::new(unlock_max_requests, rate_window)),
+        request_upload_limiter: Arc::new(RateLimiter::new(
+            unlock_max_requests.max(30),
+            rate_window,
+        )),
     };
 
     Ok(build_router(

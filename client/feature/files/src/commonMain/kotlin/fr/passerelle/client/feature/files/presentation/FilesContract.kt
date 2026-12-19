@@ -142,6 +142,21 @@ data class FilePreviewDialogState(
     val error: UiError? = null,
 )
 
+data class FileRequestDialogState(
+    val destinationPath: String,
+    val folderName: String,
+    val title: String = "",
+    val description: String = "",
+    val customSlug: String = "",
+    val password: String = "",
+    val expiryPreset: ExpiryPreset = ExpiryPreset.SEVEN_DAYS,
+    val maxFilesText: String = "",
+    val maxFileSizeMbText: String = "",
+    val allowedExtensionsText: String = "",
+    val isSubmitting: Boolean = false,
+    val error: UiError? = null,
+)
+
 data class FilesUiState(
     val currentPath: String = "",
     val parentPath: String? = null,
@@ -183,6 +198,8 @@ data class FilesUiState(
     val collectionShareDialog: CollectionShareDialogState? = null,
     val filePreviewDialog: FilePreviewDialogState? = null,
     val createdCollectionUrl: String? = null,
+    val fileRequestDialog: FileRequestDialogState? = null,
+    val createdFileRequestUrl: String? = null,
     val isDragOver: Boolean = false,
 ) {
     val hasWritableRoot: Boolean
@@ -239,7 +256,8 @@ data class FilesUiState(
             (if (createFolderDialog != null) 1 else 0) +
             (if (textEditor != null) 1 else 0) +
             (if (collectionShareDialog != null) 1 else 0) +
-            (if (filePreviewDialog != null) 1 else 0)
+            (if (filePreviewDialog != null) 1 else 0) +
+            (if (fileRequestDialog != null) 1 else 0)
 
     val hasLocalBackHandler: Boolean
         get() = localBackDepth > 0
@@ -311,6 +329,7 @@ sealed interface FilesEvent {
             LINK_COPIED,
             SHARE_CREATED,
             COLLECTION_CREATED,
+            REQUEST_CREATED,
             FILE_RENAMED,
             FILES_DELETED,
             FILES_COPIED,

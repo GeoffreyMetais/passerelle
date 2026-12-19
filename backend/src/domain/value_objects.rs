@@ -2,7 +2,15 @@ use crate::domain::errors::DomainError;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 
-const RESERVED_SLUGS: &[&str] = &["api", "d", "health", "assets", "robots.txt", "favicon.ico"];
+const RESERVED_SLUGS: &[&str] = &[
+    "api",
+    "d",
+    "r",
+    "health",
+    "assets",
+    "robots.txt",
+    "favicon.ico",
+];
 
 /// Value Object representing a validated URL slug `[a-zA-Z0-9_-]{3,64}` excluding reserved words.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -299,6 +307,63 @@ pub fn validate_password(password: &str) -> Result<(), DomainError> {
         )));
     }
     Ok(())
+}
+
+pub const MAX_DEPOSIT_FILENAME_LEN: usize = 200;
+
+/// Sanitizes an untrusted filename submitted to a public file request (dropbox).
+/// Strips path prefixes, replaces/rejects control characters and separators, rejects hidden
+/// dot-prefixed names (e.g. `.htaccess`, `.env`), and enforces a safe maximum length.
+pub fn sanitize_deposit_filename(raw: &str) -> Result<String, DomainError> {
+    let normalized = raw.replace('\\', "/");
+    let leaf = normalized.rsplit('/').next().unwrap_or("").trim();
+
+    if leaf.is_empty() || leaf == "." || leaf == ".." {
+        return Err(DomainError::ValidationError(
+            "Invalid filename.".to_string(),
+        ));
+    }
+    if leaf.starts_with('.') {
+        return Err(DomainError::ValidationError(
+            "Hidden files starting with '.' are not allowed.".to_string(),
+        ));
+    }
+
+    let cleaned: String = leaf
+        .chars()
+        .filter(|c| !c.is_control() && *c != '/' && *c != '\\' && *c != '\0')
+        .collect();
+    let trimmed = cleaned.trim().trim_start_matches('.');
+    if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
+        return Err(DomainError::ValidationError(
+            "Invalid filename.".to_string(),
+        ));
+    }
+
+    if trimmed.len() > MAX_DEPOSIT_FILENAME_LEN {
+        let (stem, ext) = match trimmed.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() && e.len() <= 16 => (s, Some(e)),
+            _ => (trimmed, None),
+        };
+        let suffix_len = ext.map(|e| e.len() + 1).unwrap_or(0);
+        let max_stem = MAX_DEPOSIT_FILENAME_LEN.saturating_sub(suffix_len);
+        let mut cut = max_stem.min(stem.len());
+        while cut > 0 && !stem.is_char_boundary(cut) {
+            cut -= 1;
+        }
+        let truncated = match ext {
+            Some(e) => format!("{}.{e}", &stem[..cut]),
+            None => stem[..cut].to_string(),
+        };
+        if truncated.is_empty() || truncated.starts_with('.') {
+            return Err(DomainError::ValidationError(
+                "Invalid filename.".to_string(),
+            ));
+        }
+        return Ok(truncated);
+    }
+
+    Ok(trimmed.to_string())
 }
 
 #[cfg(test)]

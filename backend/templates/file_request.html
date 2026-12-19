@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{ title }}</title>
+  <meta property="og:title" content="{{ og_title }}">
+  <meta property="og:description" content="{{ og_description }}">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="{{ og_url }}">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --p: #1d4ed8; --ph: #1e40af; --op: #fff; --pc: #dce1ff; --opc: #001551;
+      --t: #004f35; --tc: #d1fae5; --otc: #002114;
+      --bg: #f8f9ff; --s0: #fff; --s1: #eff4ff; --s2: #e5eeff;
+      --fg: #0b1c30; --fg2: #434655; --ov: #c4c5d7;
+      --err: #ba1a1a; --errc: #ffdad6; --oerrc: #93000a;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --p: #b7c4ff; --ph: #dce1ff; --op: #00247b; --pc: #0037b0; --opc: #dce1ff;
+        --t: #68dba9; --tc: #005137; --otc: #85f8c4;
+        --bg: #0b1320; --s0: #101a2b; --s1: #162236; --s2: #1e2c44;
+        --fg: #e5eeff; --fg2: #c4c5d7; --ov: #324156;
+        --err: #ffb4ab; --errc: #93000a; --oerrc: #ffdad6;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+      font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--fg); -webkit-font-smoothing: antialiased;
+    }
+    .topbar {
+      padding: 16px 24px; background: var(--s0); border-bottom: 1px solid var(--ov);
+      display: flex; justify-content: center;
+    }
+    .topbar-inner {
+      width: 100%; max-width: 560px; display: flex; align-items: center;
+      justify-content: space-between; gap: 12px;
+    }
+    .brand { display: inline-flex; align-items: center; gap: 10px; font-weight: 600; font-size: 1rem; }
+    .brand-icon {
+      width: 34px; height: 34px; border-radius: 10px; background: var(--p); color: var(--op);
+      display: grid; place-items: center;
+    }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px;
+      background: var(--s2); color: var(--fg2); font-size: 0.75rem; font-weight: 500;
+    }
+    .dot { width: 7px; height: 7px; border-radius: 999px; background: var(--t); }
+    main { flex: 1; display: grid; place-items: center; padding: 24px 16px 40px; }
+    .card {
+      width: 100%; max-width: 560px; background: var(--s0); border: 1px solid var(--ov);
+      border-radius: 24px; padding: 28px; box-shadow: 0 8px 32px rgba(11, 28, 48, 0.06);
+    }
+    h1 { margin: 0 0 8px; font-size: 1.35rem; letter-spacing: -0.02em; }
+    .sub { margin: 0 0 18px; color: var(--fg2); font-size: 0.92rem; line-height: 1.5; white-space: pre-wrap; }
+    .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; }
+    .chip {
+      padding: 5px 10px; border-radius: 999px; background: var(--s1); border: 1px solid var(--ov);
+      font-size: 0.78rem; color: var(--fg2);
+    }
+    .error-banner {
+      padding: 12px 14px; border-radius: 12px; background: var(--errc); color: var(--oerrc);
+      font-size: 0.88rem; margin-bottom: 16px;
+    }
+    .ok-banner {
+      padding: 12px 14px; border-radius: 12px; background: var(--tc); color: var(--otc);
+      font-size: 0.88rem; margin-bottom: 16px;
+    }
+    label { display: block; font-size: 0.85rem; font-weight: 500; margin-bottom: 6px; }
+    input[type="password"] {
+      width: 100%; padding: 12px 14px; border-radius: 12px; border: 1px solid var(--ov);
+      background: var(--s1); color: var(--fg); font-size: 0.95rem; margin-bottom: 14px;
+    }
+    .btn {
+      width: 100%; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      padding: 12px 18px; border-radius: 999px; border: none; background: var(--p); color: var(--op);
+      font-size: 0.95rem; font-weight: 600; cursor: pointer; transition: background 0.15s;
+    }
+    .btn:hover:not(:disabled) { background: var(--ph); }
+    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+    .dropzone {
+      border: 2px dashed var(--ov); border-radius: 18px; padding: 28px 18px; text-align: center;
+      background: var(--s1); cursor: pointer; transition: border-color 0.15s, background 0.15s;
+      margin-bottom: 16px;
+    }
+    .dropzone.drag { border-color: var(--p); background: var(--pc); color: var(--opc); }
+    .dropzone p { margin: 8px 0 4px; font-weight: 600; }
+    .dropzone small { color: var(--fg2); }
+    .file-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; }
+    .file-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 12px; background: var(--s1); border: 1px solid var(--ov);
+      font-size: 0.85rem;
+    }
+    .file-item span.name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .file-item button {
+      border: none; background: transparent; color: var(--err); cursor: pointer; font-weight: 600;
+    }
+    .progress-wrap {
+      display: none; margin-bottom: 14px; background: var(--s2); border-radius: 999px;
+      height: 10px; overflow: hidden;
+    }
+    .progress-bar { height: 100%; width: 0%; background: var(--p); transition: width 0.15s; }
+    footer { padding: 16px; text-align: center; color: var(--fg2); font-size: 0.78rem; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+        </div>
+        <span>Passerelle</span>
+      </div>
+      <span class="pill"><span class="dot"></span>Boîte de dépôt</span>
+    </div>
+  </header>
+
+  <main>
+    <section class="card">
+      {% match state %}
+      {% when RequestViewState::Gone with { heading, message } %}
+        <h1>{{ heading }}</h1>
+        <p class="sub">{{ message }}</p>
+
+      {% when RequestViewState::Locked with { slug, req_title, description, has_error } %}
+        <h1>{{ req_title }}</h1>
+        {% if let Some(desc) = description %}
+          <p class="sub">{{ desc }}</p>
+        {% endif %}
+        {% if has_error %}
+          <div class="error-banner" role="alert">Mot de passe incorrect.</div>
+        {% endif %}
+        <form method="post" action="{{ public_path_prefix }}/r/{{ slug }}/unlock">
+          <label for="password">Mot de passe requis pour déposer des fichiers</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" required autofocus>
+          <button class="btn" type="submit">Déverrouiller la boîte de dépôt</button>
+        </form>
+
+      {% when RequestViewState::Ready with { slug, req_title, description, max_file_size_label, remaining_files_label, allowed_ext_label, expires_label } %}
+        <h1>{{ req_title }}</h1>
+        {% if let Some(desc) = description %}
+          <p class="sub">{{ desc }}</p>
+        {% endif %}
+        <div class="chips">
+          {% if let Some(lbl) = max_file_size_label %}<span class="chip">Max {{ lbl }} / fichier</span>{% endif %}
+          {% if let Some(lbl) = remaining_files_label %}<span class="chip">{{ lbl }}</span>{% endif %}
+          {% if let Some(lbl) = allowed_ext_label %}<span class="chip">Types : {{ lbl }}</span>{% endif %}
+          {% if let Some(lbl) = expires_label %}<span class="chip">Expire le {{ lbl }}</span>{% endif %}
+        </div>
+
+        <div id="status" role="status" aria-live="polite"></div>
+
+        <div id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="Choisir des fichiers à déposer">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <p>Glissez-déposez vos fichiers ici</p>
+          <small>ou cliquez pour parcourir votre appareil</small>
+          <input id="file-input" type="file" multiple hidden>
+        </div>
+
+        <div id="file-list" class="file-list"></div>
+        <div id="progress-wrap" class="progress-wrap"><div id="progress-bar" class="progress-bar"></div></div>
+        <button id="upload-btn" class="btn" type="button" disabled>Déposer les fichiers</button>
+
+        <script>
+          (() => {
+            const dz = document.getElementById('dropzone');
+            const input = document.getElementById('file-input');
+            const list = document.getElementById('file-list');
+            const btn = document.getElementById('upload-btn');
+            const status = document.getElementById('status');
+            const pWrap = document.getElementById('progress-wrap');
+            const pBar = document.getElementById('progress-bar');
+            const uploadUrl = "{{ public_path_prefix }}/r/{{ slug }}/upload";
+            let queue = [];
+
+            const fmt = (b) => b >= 1048576 ? (b/1048576).toFixed(1) + ' Mo' : b >= 1024 ? (b/1024).toFixed(1) + ' Ko' : b + ' o';
+            const setStatus = (cls, msg) => {
+              status.className = cls || '';
+              status.textContent = msg || '';
+            };
+            const render = () => {
+              list.innerHTML = '';
+              queue.forEach((f, i) => {
+                const row = document.createElement('div');
+                row.className = 'file-item';
+                const name = document.createElement('span');
+                name.className = 'name';
+                name.textContent = `${f.name} (${fmt(f.size)})`;
+                const rm = document.createElement('button');
+                rm.type = 'button';
+                rm.textContent = 'Retirer';
+                rm.onclick = () => { queue.splice(i, 1); render(); };
+                row.append(name, rm);
+                list.append(row);
+              });
+              btn.disabled = queue.length === 0;
+            };
+            const addFiles = (files) => {
+              for (const f of files) queue.push(f);
+              render();
+            };
+
+            dz.onclick = () => input.click();
+            dz.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); input.click(); } };
+            input.onchange = () => { addFiles(input.files); input.value = ''; };
+            ['dragenter', 'dragover'].forEach(ev => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('drag'); }));
+            ['dragleave', 'drop'].forEach(ev => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('drag'); }));
+            dz.addEventListener('drop', (e) => addFiles(e.dataTransfer.files));
+
+            btn.onclick = () => {
+              if (!queue.length) return;
+              const fd = new FormData();
+              queue.forEach(f => fd.append('file', f, f.name));
+              btn.disabled = true;
+              pWrap.style.display = 'block';
+              pBar.style.width = '0%';
+              setStatus('', '');
+
+              const xhr = new XMLHttpRequest();
+              xhr.open('POST', uploadUrl, true);
+              xhr.upload.onprogress = (e) => {
+                if (e.lengthComputable) pBar.style.width = Math.round((e.loaded / e.total) * 100) + '%';
+              };
+              xhr.onload = () => {
+                pWrap.style.display = 'none';
+                if (xhr.status >= 200 && xhr.status < 300) {
+                  let count = queue.length;
+                  try { count = JSON.parse(xhr.responseText).uploaded.length; } catch (_) {}
+                  queue = [];
+                  render();
+                  setStatus('ok-banner', `${count} fichier(s) déposé(s) avec succès.`);
+                } else {
+                  let msg = 'Échec du dépôt.';
+                  try { msg = JSON.parse(xhr.responseText).message || msg; } catch (_) {}
+                  btn.disabled = queue.length === 0;
+                  setStatus('error-banner', msg);
+                }
+              };
+              xhr.onerror = () => {
+                pWrap.style.display = 'none';
+                btn.disabled = queue.length === 0;
+                setStatus('error-banner', 'Erreur réseau pendant le transfert.');
+              };
+              xhr.send(fd);
+            };
+          })();
+        </script>
+      {% endmatch %}
+    </section>
+  </main>
+
+  <footer>Propulsé par Passerelle — Dépôt chiffré sans écrasement</footer>
+</body>
+</html>

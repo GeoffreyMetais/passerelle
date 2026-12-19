@@ -349,3 +349,21 @@ interface RootFolderRepository {
     suspend fun deleteRoot(id: String): Resource<Unit>
 }
 
+interface FileRequestRepository {
+    fun observeFileRequests(): StateFlow<List<fr.passerelle.client.core.domain.model.FileRequest>>
+
+    suspend fun getFileRequests(): Resource<List<fr.passerelle.client.core.domain.model.FileRequest>>
+
+    suspend fun createFileRequest(
+        params: fr.passerelle.client.core.domain.model.CreateFileRequestParams,
+    ): Resource<fr.passerelle.client.core.domain.model.FileRequest>
+
+    suspend fun updateFileRequest(
+        params: fr.passerelle.client.core.domain.model.UpdateFileRequestParams,
+    ): Resource<fr.passerelle.client.core.domain.model.FileRequest>
+
+    suspend fun deleteFileRequest(id: String): Resource<Unit>
+
+    suspend fun getFileRequestQrSvg(id: String): Resource<String>
+}
+

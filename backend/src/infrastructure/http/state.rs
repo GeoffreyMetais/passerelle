@@ -1,4 +1,5 @@
 use crate::application::auth_use_cases::{AuthUseCases, AuthenticatedActor};
+use crate::application::file_request_use_cases::FileRequestUseCases;
 use crate::application::file_use_cases::FileUseCases;
 use crate::application::root_use_cases::RootUseCases;
 use crate::application::share_use_cases::ShareUseCases;
@@ -22,6 +23,7 @@ pub struct AppState {
     pub users: UserUseCases,
     pub files: FileUseCases,
     pub shares: ShareUseCases,
+    pub requests: FileRequestUseCases,
     pub roots: RootUseCases,
     pub path_guard: PathGuard,
     pub upload_storage: Arc<dyn UploadStoragePort>,
@@ -30,6 +32,7 @@ pub struct AppState {
     pub public_path_prefix: String,
     pub login_limiter: Arc<RateLimiter>,
     pub unlock_limiter: Arc<RateLimiter>,
+    pub request_upload_limiter: Arc<RateLimiter>,
 }
 
 /// Bearer JWT authentication extractor for `/api/v1/*` routes (any active user).

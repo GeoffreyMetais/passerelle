@@ -30,6 +30,7 @@ val filesModule = module {
             readTextFileUseCase = get(),
             saveTextFileUseCase = get(),
             createCollectionShareUseCase = get(),
+            createFileRequestUseCase = get(),
         )
     }
 }

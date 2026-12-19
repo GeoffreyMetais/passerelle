@@ -37,6 +37,11 @@ class SharesViewModel(
     private val uploadAndShareFileUseCase: UploadAndShareFileUseCase,
     private val textCryptoProvider: TextCryptoProvider,
     private val platformActions: PlatformActions,
+    private val observeFileRequestsUseCase: fr.passerelle.client.core.domain.usecase.ObserveFileRequestsUseCase? = null,
+    private val refreshFileRequestsUseCase: fr.passerelle.client.core.domain.usecase.RefreshFileRequestsUseCase? = null,
+    private val updateFileRequestUseCase: fr.passerelle.client.core.domain.usecase.UpdateFileRequestUseCase? = null,
+    private val deleteFileRequestUseCase: fr.passerelle.client.core.domain.usecase.DeleteFileRequestUseCase? = null,
+    private val getFileRequestQrSvgUseCase: fr.passerelle.client.core.domain.usecase.GetFileRequestQrSvgUseCase? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SharesUiState())
@@ -58,7 +63,17 @@ class SharesViewModel(
                 }
             }
         }
+        observeFileRequestsUseCase?.let { observe ->
+            viewModelScope.launch {
+                observe().collect { requests ->
+                    _uiState.update { it.copy(fileRequests = requests) }
+                }
+            }
+        }
         loadShares()
+        if (refreshFileRequestsUseCase != null) {
+            loadFileRequests()
+        }
     }
 
     fun loadShares() {
@@ -525,6 +540,141 @@ class SharesViewModel(
                 share.targetName.contains(q, ignoreCase = true) ||
                 share.relativePath.contains(q, ignoreCase = true)
             matchesFilter && matchesQuery
+        }
+    }
+
+    fun onTabSelected(tab: SharesTab) {
+        _uiState.update { it.copy(activeTab = tab) }
+        if (tab == SharesTab.REQUESTS && _uiState.value.fileRequests.isEmpty()) {
+            loadFileRequests()
+        }
+    }
+
+    fun loadFileRequests() {
+        val useCase = refreshFileRequestsUseCase ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(isLoadingRequests = true) }
+            useCase()
+                .onSuccess { _uiState.update { it.copy(isLoadingRequests = false) } }
+                .onError { err ->
+                    _uiState.update { it.copy(isLoadingRequests = false, error = err.toSharesUiError()) }
+                }
+        }
+    }
+
+    fun copyRequestLink(request: fr.passerelle.client.core.domain.model.FileRequest) {
+        platformActions.copyToClipboard(request.publicUrl)
+        viewModelScope.launch {
+            _events.emit(SharesEvent.ShowMessage(SharesEvent.ShowMessage.MessageType.LINK_COPIED))
+        }
+    }
+
+    fun shareRequestLink(request: fr.passerelle.client.core.domain.model.FileRequest) {
+        viewModelScope.launch {
+            platformActions.shareLink(request.publicUrl, request.title)
+                .toSharesMessageOrNull()
+                ?.let { _events.emit(SharesEvent.ShowMessage(it)) }
+        }
+    }
+
+    fun openRequestQrModal(request: fr.passerelle.client.core.domain.model.FileRequest) {
+        val useCase = getFileRequestQrSvgUseCase ?: return
+        viewModelScope.launch {
+            useCase(request.id).onSuccess { svg ->
+                _uiState.update {
+                    it.copy(qrSvgForModal = svg, qrShareTitle = request.title)
+                }
+            }
+        }
+    }
+
+    fun openEditRequestDialog(request: fr.passerelle.client.core.domain.model.FileRequest) {
+        _uiState.update {
+            it.copy(
+                editingRequest = EditFileRequestDialogState(
+                    request = request,
+                    title = request.title,
+                    description = request.description.orEmpty(),
+                    isRevoked = request.isRevoked,
+                    maxFilesText = request.maxFiles?.toString().orEmpty(),
+                    maxFileSizeMbText = request.maxFileSizeBytes?.let { (it / (1024L * 1024L)).coerceAtLeast(1L).toString() }.orEmpty(),
+                    allowedExtensionsText = request.allowedExtensions.joinToString(", "),
+                )
+            )
+        }
+    }
+
+    fun updateEditRequestDialog(updated: EditFileRequestDialogState) {
+        _uiState.update { it.copy(editingRequest = updated) }
+    }
+
+    fun dismissEditRequestDialog() {
+        _uiState.update { it.copy(editingRequest = null) }
+    }
+
+    fun submitEditRequest() {
+        val useCase = updateFileRequestUseCase ?: return
+        val edit = _uiState.value.editingRequest ?: return
+        if (edit.isSubmitting) return
+
+        val maxFiles = edit.maxFilesText.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
+        val maxFileSizeBytes = edit.maxFileSizeMbText.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
+            ?.let { it * 1024L * 1024L }
+        val extensions = edit.allowedExtensionsText
+            .split(',', ';', ' ')
+            .map { it.trim().trimStart('.').lowercase() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+
+        _uiState.update { it.copy(editingRequest = edit.copy(isSubmitting = true, error = null)) }
+        viewModelScope.launch {
+            useCase(
+                fr.passerelle.client.core.domain.model.UpdateFileRequestParams(
+                    id = edit.request.id,
+                    title = edit.title.trim(),
+                    description = edit.description.trim().takeIf { it.isNotEmpty() },
+                    clearDescription = edit.description.isBlank(),
+                    isRevoked = edit.isRevoked,
+                    maxFiles = maxFiles,
+                    clearMaxFiles = edit.maxFilesText.isBlank(),
+                    maxFileSizeBytes = maxFileSizeBytes,
+                    clearMaxFileSizeBytes = edit.maxFileSizeMbText.isBlank(),
+                    allowedExtensions = extensions.takeIf { it.isNotEmpty() },
+                    clearAllowedExtensions = extensions.isEmpty(),
+                    newPassword = edit.newPassword.takeIf { it.isNotEmpty() },
+                    clearPassword = edit.clearPassword,
+                )
+            ).onSuccess {
+                _uiState.update { it.copy(editingRequest = null) }
+                _events.emit(SharesEvent.ShowMessage(SharesEvent.ShowMessage.MessageType.REQUEST_UPDATED))
+            }.onError { err ->
+                _uiState.update {
+                    it.copy(editingRequest = edit.copy(isSubmitting = false, error = err.toSharesUiError()))
+                }
+            }
+        }
+    }
+
+    fun requestDeleteFileRequest(request: fr.passerelle.client.core.domain.model.FileRequest) {
+        _uiState.update { it.copy(deletingRequest = request) }
+    }
+
+    fun dismissDeleteFileRequest() {
+        _uiState.update { it.copy(deletingRequest = null) }
+    }
+
+    fun confirmDeleteFileRequest() {
+        val useCase = deleteFileRequestUseCase ?: return
+        val target = _uiState.value.deletingRequest ?: return
+        viewModelScope.launch {
+            useCase(target.id)
+                .onSuccess {
+                    _uiState.update { it.copy(deletingRequest = null) }
+                    _events.emit(SharesEvent.ShowMessage(SharesEvent.ShowMessage.MessageType.REQUEST_DELETED))
+                }
+                .onError { err ->
+                    _uiState.update { it.copy(deletingRequest = null, error = err.toSharesUiError()) }
+                }
         }
     }
 }

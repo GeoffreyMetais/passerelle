@@ -49,6 +49,8 @@ fn slug_rejects_reserved_words_case_insensitively() {
     }
     assert_eq!(Slug::parse("d"), Err(DomainError::ReservedSlug));
     assert_eq!(Slug::parse("D"), Err(DomainError::ReservedSlug));
+    assert_eq!(Slug::parse("r"), Err(DomainError::ReservedSlug));
+    assert_eq!(Slug::parse("R"), Err(DomainError::ReservedSlug));
 }
 
 #[test]
@@ -191,4 +193,19 @@ fn password_policy_enforces_length_bounds() {
     assert!(validate_password("1234567").is_err());
     assert!(validate_password("").is_err());
     assert!(validate_password(&"x".repeat(129)).is_err());
+}
+
+#[test]
+fn sanitize_deposit_filename_strips_paths_blocks_hidden_and_truncates() {
+    assert_eq!(
+        sanitize_deposit_filename("../../dir\\report.pdf").unwrap(),
+        "report.pdf"
+    );
+    assert!(sanitize_deposit_filename(".htaccess").is_err());
+    assert!(sanitize_deposit_filename("..").is_err());
+    assert!(sanitize_deposit_filename("   ").is_err());
+    let long = format!("{}.txt", "a".repeat(260));
+    let sanitized = sanitize_deposit_filename(&long).unwrap();
+    assert!(sanitized.len() <= MAX_DEPOSIT_FILENAME_LEN);
+    assert!(sanitized.ends_with(".txt"));
 }

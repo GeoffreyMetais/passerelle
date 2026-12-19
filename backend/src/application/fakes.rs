@@ -856,6 +856,71 @@ impl FileMutationPort for FakeFileMutationPort {
         entry.size_bytes = Some(content.len() as u64);
         Ok(entry)
     }
+
+    async fn write_unique_uploaded_file(
+        &self,
+        destination_dir: &RelativeFilePath,
+        preferred_name: &str,
+        stream: &mut (dyn tokio::io::AsyncRead + Unpin + Send),
+        max_size_bytes: u64,
+    ) -> Result<(String, u64), DomainError> {
+        use tokio::io::AsyncReadExt;
+
+        if *self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?
+        {
+            return Err(DomainError::ReadOnly);
+        }
+
+        let mut total = 0u64;
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = stream
+                .read(&mut buf)
+                .await
+                .map_err(|e| DomainError::Internal(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            total = total.saturating_add(n as u64);
+            if total > max_size_bytes {
+                return Err(DomainError::PayloadTooLarge);
+            }
+        }
+
+        let mut map = self
+            .existing
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let (stem, ext) = match preferred_name.rsplit_once('.') {
+            Some((s, e)) if !s.is_empty() && !e.is_empty() => (s, Some(e)),
+            _ => (preferred_name, None),
+        };
+        for idx in 0..10_000u32 {
+            let candidate = if idx == 0 {
+                preferred_name.to_string()
+            } else {
+                match ext {
+                    Some(e) => format!("{stem} ({idx}).{e}"),
+                    None => format!("{stem} ({idx})"),
+                }
+            };
+            let full = if destination_dir.is_root() {
+                candidate.clone()
+            } else {
+                format!("{}/{}", destination_dir.as_str(), candidate)
+            };
+            if let std::collections::hash_map::Entry::Vacant(e) = map.entry(full) {
+                e.insert(false);
+                return Ok((candidate, total));
+            }
+        }
+        Err(DomainError::Conflict(
+            "Unable to allocate unique fake filename.".to_string(),
+        ))
+    }
 }
 
 pub struct FakePasswordHasher;

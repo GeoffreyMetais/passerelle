@@ -2,6 +2,7 @@ pub mod error;
 pub mod handlers_auth;
 pub mod handlers_files;
 pub mod handlers_public;
+pub mod handlers_requests;
 pub mod handlers_roots;
 pub mod handlers_shares;
 pub mod handlers_two_factor;
@@ -203,6 +204,28 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
             patch(handlers_shares::update_share).delete(handlers_shares::delete_share),
         )
         .route("/api/v1/shares/{id}/qr", get(handlers_shares::get_share_qr))
+        .route(
+            "/api/v1/requests",
+            post(handlers_requests::create_request).get(handlers_requests::list_requests),
+        )
+        .route(
+            "/api/v1/requests/{id}",
+            patch(handlers_requests::update_request).delete(handlers_requests::delete_request),
+        )
+        .route(
+            "/api/v1/requests/{id}/qr",
+            get(handlers_requests::get_request_qr),
+        )
+        .route("/r/{slug}", get(handlers_requests::get_public_request))
+        .route(
+            "/r/{slug}/unlock",
+            post(handlers_requests::unlock_public_request),
+        )
+        .route(
+            "/r/{slug}/upload",
+            post(handlers_requests::upload_to_public_request)
+                .layer(axum::extract::DefaultBodyLimit::disable()),
+        )
         .route("/d/{slug}", get(handlers_public::download_public_share))
         .route(
             "/d/{slug}/item",
