@@ -1,14 +1,29 @@
 use crate::domain::entities::{EncryptionMode, ShareKind, ShareLink};
+use crate::domain::value_objects::RelativeFilePath;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub const UNLOCK_COOKIE_TTL_SECONDS: i64 = 3600;
+pub const MAX_COLLECTION_ITEMS: usize = 200;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CreateShareCommand {
     pub relative_path: String,
+    pub custom_slug: Option<String>,
+    pub password: Option<String>,
+    pub expires_in_seconds: Option<i64>,
+    pub max_downloads: Option<i64>,
+    #[serde(default)]
+    pub allow_folder_browse: Option<bool>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateCollectionShareCommand {
+    pub paths: Vec<String>,
+    pub title: Option<String>,
     pub custom_slug: Option<String>,
     pub password: Option<String>,
     pub expires_in_seconds: Option<i64>,
@@ -55,6 +70,7 @@ pub struct UpdateShareCommand {
     pub new_password: Option<String>,
     #[serde(default)]
     pub clear_password: bool,
+    pub allow_folder_browse: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
@@ -68,6 +84,8 @@ pub struct ShareDto {
     pub relative_path: String,
     pub is_directory: bool,
     pub kind: ShareKind,
+    pub allow_folder_browse: bool,
+    pub collection_item_count: usize,
     pub file_size_bytes: Option<u64>,
     pub mime_type: Option<String>,
     pub is_markdown: bool,
@@ -96,4 +114,70 @@ pub enum PublicShareStatus {
         share: ShareLink,
         total_size_bytes: u64,
     },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PublicPreviewKind {
+    Image,
+    Video,
+    Audio,
+    Pdf,
+    None,
+}
+
+impl PublicPreviewKind {
+    pub fn from_mime_and_name(mime: Option<&str>, name: &str) -> Self {
+        let m = mime.unwrap_or("").to_ascii_lowercase();
+        let ext = name
+            .rsplit_once('.')
+            .map(|(_, e)| e.to_ascii_lowercase())
+            .unwrap_or_default();
+        if m.starts_with("image/")
+            || matches!(
+                ext.as_str(),
+                "jpg" | "jpeg" | "png" | "gif" | "webp" | "avif" | "bmp"
+            )
+        {
+            Self::Image
+        } else if m.starts_with("video/") || matches!(ext.as_str(), "mp4" | "webm" | "mov" | "m4v")
+        {
+            Self::Video
+        } else if m.starts_with("audio/")
+            || matches!(ext.as_str(), "mp3" | "wav" | "ogg" | "oga" | "m4a" | "flac")
+        {
+            Self::Audio
+        } else if m == "application/pdf" || ext == "pdf" {
+            Self::Pdf
+        } else {
+            Self::None
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicEntryItem {
+    pub name: String,
+    /// Relative item path used in `?subpath=` / `/d/{slug}/item?path=` / `/d/{slug}/thumb?path=`.
+    pub item_path: String,
+    pub is_directory: bool,
+    pub size_label: String,
+    pub mime_type: String,
+    pub preview_kind: PublicPreviewKind,
+    pub has_thumbnail: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicBreadcrumb {
+    pub label: String,
+    pub subpath: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicResolvedItem {
+    /// Base directory/item registered on the share (used for canonical double-boundary check).
+    pub base_path: RelativeFilePath,
+    /// Exact relative file path to serve.
+    pub target_path: RelativeFilePath,
+    pub filename: String,
+    pub mime_type: Option<String>,
 }

@@ -53,6 +53,7 @@ pub struct SharePatch {
     pub clear_max_downloads: bool,
     pub new_password_hash: Option<String>,
     pub clear_password: bool,
+    pub allow_folder_browse: Option<bool>,
 }
 
 #[derive(Debug, Clone)]

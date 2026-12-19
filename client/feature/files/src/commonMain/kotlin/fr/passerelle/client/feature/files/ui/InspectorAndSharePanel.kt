@@ -83,6 +83,8 @@ import fr.passerelle.client.core.designsystem.resources.files_quota_label
 import fr.passerelle.client.core.designsystem.resources.files_quota_unlimited
 import fr.passerelle.client.core.designsystem.resources.files_share_action_quick
 import fr.passerelle.client.core.designsystem.resources.files_share_created_title
+import fr.passerelle.client.core.designsystem.resources.action_preview
+import fr.passerelle.client.core.designsystem.resources.share_allow_folder_browse
 import fr.passerelle.client.core.designsystem.resources.move_to_title
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.FileItem
@@ -111,6 +113,8 @@ internal fun InspectorAndSharePanel(
     onCustomQuotaChanged: (String) -> Unit,
     onSharePasswordChanged: (String) -> Unit,
     onCustomSlugChanged: (String) -> Unit,
+    onAllowFolderBrowseChanged: (Boolean) -> Unit = {},
+    onPreview: () -> Unit = {},
     onCreateShare: () -> Unit,
     onCopyLink: (String) -> Unit,
     onShareLink: (ShareLink) -> Unit,
@@ -206,6 +210,21 @@ internal fun InspectorAndSharePanel(
                     Spacer(Modifier.width(Spacing.xs))
                     Text(stringResource(Res.string.action_download))
                 }
+            }
+        }
+
+        if (fr.passerelle.client.feature.files.presentation.isPreviewableFile(item)) {
+            OutlinedButton(
+                onClick = onPreview,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerHoverIcon(PointerIcon.Hand),
+            ) {
+                Icon(PasserelleIcons.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Spacing.xs))
+                Text(stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.action_preview))
             }
         }
 
@@ -440,6 +459,23 @@ internal fun InspectorAndSharePanel(
             shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth(),
         )
+
+        if (item.isDirectory) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.share_allow_folder_browse),
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
+                androidx.compose.material3.Switch(
+                    checked = form.allowFolderBrowse,
+                    onCheckedChange = onAllowFolderBrowseChanged,
+                )
+            }
+        }
 
         form.error?.let { uiError ->
             Surface(

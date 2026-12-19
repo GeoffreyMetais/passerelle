@@ -203,6 +203,40 @@ impl PathGuard {
         }
     }
 
+    /// Resolves `target_rel` and ensures it is canonically identical to or strictly inside `base_rel`
+    /// within the same mounted root. Blocks `..`, sibling escapes, and escaping symlinks.
+    pub fn resolve_within_base(
+        &self,
+        base_rel: &RelativeFilePath,
+        target_rel: &RelativeFilePath,
+    ) -> Result<PathBuf, DomainError> {
+        let base_target = self.resolve_target(base_rel)?;
+        let item_target = self.resolve_target(target_rel)?;
+        match (base_target, item_target) {
+            (
+                ResolvedTarget::Path {
+                    canonical_path: base_canonical,
+                    root_canonical: base_root,
+                    ..
+                },
+                ResolvedTarget::Path {
+                    canonical_path: item_canonical,
+                    root_canonical: item_root,
+                    ..
+                },
+            ) => {
+                if base_root != item_root {
+                    return Err(DomainError::ForbiddenPath);
+                }
+                if !item_canonical.starts_with(&base_canonical) {
+                    return Err(DomainError::ForbiddenPath);
+                }
+                Ok(item_canonical)
+            }
+            _ => Err(DomainError::ForbiddenPath),
+        }
+    }
+
     pub fn is_within_specific_root(candidate: &Path, root_canonical: &Path) -> bool {
         std::fs::canonicalize(candidate)
             .map(|c| c.starts_with(root_canonical))

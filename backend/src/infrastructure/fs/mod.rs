@@ -14,7 +14,7 @@ pub use path_guard::PathGuard;
 pub use search_index::SearchIndex;
 pub use thumbnails::WebpThumbnailer;
 pub use upload_storage::LocalUploadStorage;
-pub use zip_stream::{collect_zip_entries, stream_directory_zip};
+pub use zip_stream::{collect_collection_zip_entries, collect_zip_entries, stream_directory_zip};
 
 use std::path::Path;
 

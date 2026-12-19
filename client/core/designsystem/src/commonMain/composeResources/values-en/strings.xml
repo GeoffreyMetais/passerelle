@@ -406,4 +406,14 @@
     <string name="incoming_multi_create_shares">Create share links</string>
     <string name="incoming_multi_select_folder_title">Upload %1$d files to…</string>
     <string name="incoming_multi_upload_here">Upload here</string>
+    <string name="action_share_selection">Share</string>
+    <string name="action_preview">Preview</string>
+    <string name="action_open_in_browser">Open in browser</string>
+    <string name="collection_share_title">Share selection</string>
+    <string name="collection_share_count">%1$d items selected</string>
+    <string name="collection_title_label">Collection title (optional)</string>
+    <string name="collection_badge">Collection (%1$d)</string>
+    <string name="share_allow_folder_browse">Allow browsing inside folder</string>
+    <string name="preview_open_external_hint">This format opens best in your browser.</string>
+    <string name="snackbar_collection_created">Collection share created.</string>
 </resources>

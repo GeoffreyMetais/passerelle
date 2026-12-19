@@ -247,6 +247,9 @@ impl ShareRepository for FakeShareRepository {
         } else if let Some(hash) = patch.new_password_hash {
             share.password_hash = Some(hash);
         }
+        if let Some(allow_browse) = patch.allow_folder_browse {
+            share.allow_folder_browse = allow_browse;
+        }
         Ok(share.clone())
     }
 

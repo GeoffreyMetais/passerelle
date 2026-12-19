@@ -1,6 +1,6 @@
 use crate::application::share_use_cases::{
-    CreateShareCommand, CreateTextShareCommand, CreateUploadedFileShareCommand, ShareDto,
-    UpdateShareCommand,
+    CreateCollectionShareCommand, CreateShareCommand, CreateTextShareCommand,
+    CreateUploadedFileShareCommand, ShareDto, UpdateShareCommand,
 };
 use crate::domain::errors::DomainError;
 use crate::infrastructure::http::error::ApiError;
@@ -32,6 +32,18 @@ pub async fn create_share(
     Json(payload): Json<CreateShareCommand>,
 ) -> Result<(StatusCode, Json<ShareDto>), ApiError> {
     let dto = state.shares.create_share(&actor, payload).await?;
+    Ok((StatusCode::CREATED, Json(dto)))
+}
+
+pub async fn create_collection_share(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Json(payload): Json<CreateCollectionShareCommand>,
+) -> Result<(StatusCode, Json<ShareDto>), ApiError> {
+    let dto = state
+        .shares
+        .create_collection_share(&actor, payload)
+        .await?;
     Ok((StatusCode::CREATED, Json(dto)))
 }
 

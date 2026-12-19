@@ -730,6 +730,22 @@ internal class ShareRepositoryImpl(
         }
     }
 
+    override suspend fun createCollectionShare(
+        params: fr.passerelle.client.core.domain.model.CreateCollectionShareParams,
+    ): Resource<ShareLink> {
+        val baseUrl = serverUrlProvider.getServerUrl().trimEnd('/')
+        return safeApiCall {
+            httpClient.post("$baseUrl/api/v1/shares/collection") {
+                contentType(ContentType.Application.Json)
+                setBody(params.toDto())
+            }.body<ShareDto>().toDomain()
+        }.onSuccess { created ->
+            _shares.update { current ->
+                listOf(created) + current.filterNot { it.id == created.id }
+            }
+        }
+    }
+
     override suspend fun createTextShare(
         content: String,
         title: String?,

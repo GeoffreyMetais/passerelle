@@ -1,5 +1,5 @@
 use super::db::{fmt_dt, parse_dt};
-use crate::domain::entities::{EncryptionMode, ShareKind, ShareLink};
+use crate::domain::entities::{CollectionItem, EncryptionMode, ShareKind, ShareLink};
 use crate::domain::errors::DomainError;
 use crate::domain::ports::{SharePatch, ShareRepository};
 use crate::domain::value_objects::{RelativeFilePath, Slug};
@@ -17,6 +17,7 @@ struct ShareRow {
     target_name: String,
     is_directory: i64,
     kind: String,
+    allow_folder_browse: i64,
     file_size_bytes: Option<i64>,
     mime_type: Option<String>,
     text_content: Option<String>,
@@ -36,8 +37,18 @@ struct ShareRow {
     created_by_username: Option<String>,
 }
 
+#[derive(FromRow)]
+struct CollectionItemRow {
+    share_id: String,
+    relative_path: String,
+    display_name: String,
+    is_directory: i64,
+    sort_order: i64,
+}
+
 const SHARE_SELECT_SQL: &str = r#"
     SELECT s.id, s.slug, s.relative_path, s.target_name, s.is_directory, s.kind,
+           s.allow_folder_browse,
            s.file_size_bytes, s.mime_type, s.text_content, s.is_markdown, s.is_encrypted,
            s.encryption_mode, s.encryption_iv, s.encryption_salt,
            s.password_hash, s.expires_at, s.max_downloads, s.download_count,
@@ -66,6 +77,7 @@ impl TryFrom<ShareRow> for ShareLink {
         let kind = match r.kind.as_str() {
             "uploadedFile" => ShareKind::UploadedFile,
             "text" => ShareKind::Text,
+            "collection" => ShareKind::Collection,
             _ => ShareKind::File,
         };
 
@@ -82,6 +94,8 @@ impl TryFrom<ShareRow> for ShareLink {
             target_name: r.target_name,
             is_directory: r.is_directory != 0,
             kind,
+            allow_folder_browse: r.allow_folder_browse != 0,
+            collection_items: Vec::new(),
             file_size_bytes: r.file_size_bytes.and_then(|v| u64::try_from(v).ok()),
             mime_type: r.mime_type,
             text_content: r.text_content,
@@ -112,6 +126,75 @@ impl SqliteShareRepository {
     pub fn new(pool: SqlitePool) -> Self {
         Self { pool }
     }
+
+    async fn load_collection_items_for(&self, share: &mut ShareLink) -> Result<(), DomainError> {
+        if share.kind != ShareKind::Collection {
+            return Ok(());
+        }
+        let rows = sqlx::query_as::<_, CollectionItemRow>(
+            r#"
+            SELECT share_id, relative_path, display_name, is_directory, sort_order
+            FROM share_collection_items
+            WHERE share_id = ?
+            ORDER BY sort_order ASC
+            "#,
+        )
+        .bind(share.id.to_string())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Internal(format!("DB load collection items error: {e}")))?;
+        share.collection_items = rows
+            .into_iter()
+            .map(|r| CollectionItem {
+                relative_path: RelativeFilePath::from_trusted(r.relative_path),
+                display_name: r.display_name,
+                is_directory: r.is_directory != 0,
+                sort_order: r.sort_order as i32,
+            })
+            .collect();
+        Ok(())
+    }
+
+    async fn attach_collection_items(&self, shares: &mut [ShareLink]) -> Result<(), DomainError> {
+        let collection_ids: HashSet<String> = shares
+            .iter()
+            .filter(|s| s.kind == ShareKind::Collection)
+            .map(|s| s.id.to_string())
+            .collect();
+        if collection_ids.is_empty() {
+            return Ok(());
+        }
+        let rows = sqlx::query_as::<_, CollectionItemRow>(
+            r#"
+            SELECT share_id, relative_path, display_name, is_directory, sort_order
+            FROM share_collection_items
+            ORDER BY sort_order ASC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| DomainError::Internal(format!("DB load all collection items error: {e}")))?;
+
+        let mut grouped: HashMap<String, Vec<CollectionItem>> = HashMap::new();
+        for r in rows {
+            if collection_ids.contains(&r.share_id) {
+                grouped.entry(r.share_id).or_default().push(CollectionItem {
+                    relative_path: RelativeFilePath::from_trusted(r.relative_path),
+                    display_name: r.display_name,
+                    is_directory: r.is_directory != 0,
+                    sort_order: r.sort_order as i32,
+                });
+            }
+        }
+        for share in shares.iter_mut() {
+            if share.kind == ShareKind::Collection {
+                if let Some(items) = grouped.remove(&share.id.to_string()) {
+                    share.collection_items = items;
+                }
+            }
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]
@@ -121,21 +204,29 @@ impl ShareRepository for SqliteShareRepository {
             ShareKind::File => "file",
             ShareKind::UploadedFile => "uploadedFile",
             ShareKind::Text => "text",
+            ShareKind::Collection => "collection",
         };
         let mode_str = share.encryption_mode.map(|m| match m {
             EncryptionMode::FragmentKey => "fragmentKey",
             EncryptionMode::Passphrase => "passphrase",
         });
 
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB begin tx error: {e}")))?;
+
         let res = sqlx::query(
             r#"
             INSERT INTO share_links (
                 id, slug, relative_path, target_name, is_directory, kind,
+                allow_folder_browse,
                 file_size_bytes, mime_type, text_content, is_markdown, is_encrypted,
                 encryption_mode, encryption_iv, encryption_salt,
                 password_hash, expires_at, max_downloads, download_count,
                 is_revoked, created_at, last_accessed_at, created_by_user_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             "#,
         )
         .bind(share.id.to_string())
@@ -144,6 +235,7 @@ impl ShareRepository for SqliteShareRepository {
         .bind(&share.target_name)
         .bind(i64::from(share.is_directory))
         .bind(kind_str)
+        .bind(i64::from(share.allow_folder_browse))
         .bind(share.file_size_bytes.and_then(|v| i64::try_from(v).ok()))
         .bind(share.mime_type.as_deref())
         .bind(share.text_content.as_deref())
@@ -160,16 +252,44 @@ impl ShareRepository for SqliteShareRepository {
         .bind(fmt_dt(share.created_at))
         .bind(share.last_accessed_at.map(fmt_dt))
         .bind(share.created_by_user_id.map(|u| u.to_string()))
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await;
 
         match res {
-            Ok(_) => Ok(()),
+            Ok(_) => {}
             Err(sqlx::Error::Database(db_err)) if db_err.is_unique_violation() => {
-                Err(DomainError::SlugAlreadyExists)
+                return Err(DomainError::SlugAlreadyExists);
             }
-            Err(e) => Err(DomainError::Internal(format!("DB insert share error: {e}"))),
+            Err(e) => return Err(DomainError::Internal(format!("DB insert share error: {e}"))),
         }
+
+        if share.kind == ShareKind::Collection {
+            for item in &share.collection_items {
+                sqlx::query(
+                    r#"
+                    INSERT INTO share_collection_items (
+                        share_id, relative_path, display_name, is_directory, sort_order
+                    ) VALUES (?, ?, ?, ?, ?)
+                    "#,
+                )
+                .bind(share.id.to_string())
+                .bind(item.relative_path.as_str())
+                .bind(&item.display_name)
+                .bind(i64::from(item.is_directory))
+                .bind(i64::from(item.sort_order))
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| {
+                    DomainError::Internal(format!("DB insert collection item error: {e}"))
+                })?;
+            }
+        }
+
+        tx.commit()
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB commit create share tx error: {e}")))?;
+
+        Ok(())
     }
 
     async fn find_by_id(&self, id: Uuid) -> Result<Option<ShareLink>, DomainError> {
@@ -180,7 +300,11 @@ impl ShareRepository for SqliteShareRepository {
             .await
             .map_err(|e| DomainError::Internal(format!("DB find_by_id error: {e}")))?;
 
-        row.map(ShareLink::try_from).transpose()
+        let mut share = row.map(ShareLink::try_from).transpose()?;
+        if let Some(ref mut s) = share {
+            self.load_collection_items_for(s).await?;
+        }
+        Ok(share)
     }
 
     async fn find_by_slug(&self, slug: &Slug) -> Result<Option<ShareLink>, DomainError> {
@@ -191,7 +315,11 @@ impl ShareRepository for SqliteShareRepository {
             .await
             .map_err(|e| DomainError::Internal(format!("DB find_by_slug error: {e}")))?;
 
-        row.map(ShareLink::try_from).transpose()
+        let mut share = row.map(ShareLink::try_from).transpose()?;
+        if let Some(ref mut s) = share {
+            self.load_collection_items_for(s).await?;
+        }
+        Ok(share)
     }
 
     async fn list(
@@ -249,6 +377,7 @@ impl ShareRepository for SqliteShareRepository {
                 shares.push(share);
             }
         }
+        self.attach_collection_items(&mut shares).await?;
         Ok(shares)
     }
 
@@ -339,8 +468,8 @@ impl ShareRepository for SqliteShareRepository {
             .await
             .map_err(|e| DomainError::Internal(format!("DB begin tx error: {e}")))?;
 
-        let rows: Vec<(String, String)> =
-            sqlx::query_as("SELECT id, relative_path FROM share_links WHERE is_revoked = 0")
+        let rows: Vec<(String, String, String)> =
+            sqlx::query_as("SELECT id, relative_path, kind FROM share_links WHERE is_revoked = 0")
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(|e| {
@@ -348,7 +477,46 @@ impl ShareRepository for SqliteShareRepository {
                 })?;
 
         let mut revoked = 0u64;
-        for (id_str, rel_str) in rows {
+        for (id_str, rel_str, kind_str) in rows {
+            if kind_str == "collection" {
+                let items: Vec<(String,)> = sqlx::query_as(
+                    "SELECT relative_path FROM share_collection_items WHERE share_id = ?",
+                )
+                .bind(&id_str)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(|e| {
+                    DomainError::Internal(format!("DB select collection items error: {e}"))
+                })?;
+                let mut remaining = items.len();
+                for (item_rel_str,) in items {
+                    let item_rel = RelativeFilePath::from_trusted(&item_rel_str);
+                    if paths.iter().any(|p| item_rel.is_same_or_descendant_of(p)) {
+                        sqlx::query(
+                            "DELETE FROM share_collection_items WHERE share_id = ? AND relative_path = ?",
+                        )
+                        .bind(&id_str)
+                        .bind(&item_rel_str)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| {
+                            DomainError::Internal(format!("DB delete collection item error: {e}"))
+                        })?;
+                        remaining = remaining.saturating_sub(1);
+                    }
+                }
+                if remaining == 0 {
+                    sqlx::query("UPDATE share_links SET is_revoked = 1 WHERE id = ?")
+                        .bind(&id_str)
+                        .execute(&mut *tx)
+                        .await
+                        .map_err(|e| {
+                            DomainError::Internal(format!("DB revoke collection error: {e}"))
+                        })?;
+                    revoked += 1;
+                }
+                continue;
+            }
             let rel = RelativeFilePath::from_trusted(rel_str);
             if paths.iter().any(|p| rel.is_same_or_descendant_of(p)) {
                 sqlx::query("UPDATE share_links SET is_revoked = 1 WHERE id = ?")
@@ -381,8 +549,8 @@ impl ShareRepository for SqliteShareRepository {
             .await
             .map_err(|e| DomainError::Internal(format!("DB begin tx error: {e}")))?;
 
-        let rows: Vec<(String, String)> =
-            sqlx::query_as("SELECT id, relative_path FROM share_links WHERE is_revoked = 0")
+        let rows: Vec<(String, String, String)> =
+            sqlx::query_as("SELECT id, relative_path, kind FROM share_links WHERE is_revoked = 0")
                 .fetch_all(&mut *tx)
                 .await
                 .map_err(|e| {
@@ -390,7 +558,63 @@ impl ShareRepository for SqliteShareRepository {
                 })?;
 
         let mut updated = 0u64;
-        for (id_str, rel_str) in rows {
+        for (id_str, rel_str, kind_str) in rows {
+            if kind_str == "collection" {
+                let items: Vec<(String,)> = sqlx::query_as(
+                    "SELECT relative_path FROM share_collection_items WHERE share_id = ?",
+                )
+                .bind(&id_str)
+                .fetch_all(&mut *tx)
+                .await
+                .map_err(|e| {
+                    DomainError::Internal(format!("DB select collection items to remap: {e}"))
+                })?;
+                let mut touched = false;
+                for (item_rel_str,) in items {
+                    let item_rel = RelativeFilePath::from_trusted(&item_rel_str);
+                    for (old_prefix, new_prefix) in mappings {
+                        if let Some(new_rel) = item_rel.replace_prefix(old_prefix, new_prefix) {
+                            let new_display = if item_rel == *old_prefix {
+                                new_rel.file_name().map(ToString::to_string)
+                            } else {
+                                None
+                            };
+                            if let Some(dn) = new_display {
+                                sqlx::query(
+                                    "UPDATE share_collection_items SET relative_path = ?, display_name = ? WHERE share_id = ? AND relative_path = ?",
+                                )
+                                .bind(new_rel.as_str())
+                                .bind(dn)
+                                .bind(&id_str)
+                                .bind(&item_rel_str)
+                                .execute(&mut *tx)
+                                .await
+                                .map_err(|e| {
+                                    DomainError::Internal(format!("DB remap collection item: {e}"))
+                                })?;
+                            } else {
+                                sqlx::query(
+                                    "UPDATE share_collection_items SET relative_path = ? WHERE share_id = ? AND relative_path = ?",
+                                )
+                                .bind(new_rel.as_str())
+                                .bind(&id_str)
+                                .bind(&item_rel_str)
+                                .execute(&mut *tx)
+                                .await
+                                .map_err(|e| {
+                                    DomainError::Internal(format!("DB remap collection item: {e}"))
+                                })?;
+                            }
+                            touched = true;
+                            break;
+                        }
+                    }
+                }
+                if touched {
+                    updated += 1;
+                }
+                continue;
+            }
             let mut rel = RelativeFilePath::from_trusted(rel_str);
             let mut matched = false;
             for (old_prefix, new_prefix) in mappings {
@@ -491,11 +715,14 @@ impl ShareRepository for SqliteShareRepository {
         } else if let Some(hash) = patch.new_password_hash {
             share.password_hash = Some(hash);
         }
+        if let Some(allow_browse) = patch.allow_folder_browse {
+            share.allow_folder_browse = allow_browse;
+        }
 
         sqlx::query(
             r#"
             UPDATE share_links
-            SET is_revoked = ?, expires_at = ?, max_downloads = ?, password_hash = ?
+            SET is_revoked = ?, expires_at = ?, max_downloads = ?, password_hash = ?, allow_folder_browse = ?
             WHERE id = ?
             "#,
         )
@@ -503,6 +730,7 @@ impl ShareRepository for SqliteShareRepository {
         .bind(share.expires_at.map(fmt_dt))
         .bind(share.max_downloads.and_then(|v| i64::try_from(v).ok()))
         .bind(&share.password_hash)
+        .bind(i64::from(share.allow_folder_browse))
         .bind(id.to_string())
         .execute(&mut *tx)
         .await
@@ -512,6 +740,7 @@ impl ShareRepository for SqliteShareRepository {
             .await
             .map_err(|e| DomainError::Internal(format!("DB commit update tx error: {e}")))?;
 
+        self.load_collection_items_for(&mut share).await?;
         Ok(share)
     }
 

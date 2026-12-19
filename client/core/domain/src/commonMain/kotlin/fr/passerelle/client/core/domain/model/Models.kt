@@ -218,6 +218,7 @@ enum class ShareKind(val apiValue: String) {
     FILE("file"),
     UPLOADED_FILE("uploadedFile"),
     TEXT("text"),
+    COLLECTION("collection"),
 }
 
 enum class EncryptionMode(val apiValue: String) {
@@ -234,6 +235,8 @@ data class ShareLink(
     val relativePath: String,
     val isDirectory: Boolean,
     val kind: ShareKind = ShareKind.FILE,
+    val allowFolderBrowse: Boolean = true,
+    val collectionItemCount: Int = 0,
     val fileSizeBytes: Long? = null,
     val mimeType: String? = null,
     val isMarkdown: Boolean = false,
@@ -261,6 +264,16 @@ data class CreateShareParams(
     val password: String? = null,
     val expiresInSeconds: Long? = null,
     val maxDownloads: Int? = null,
+    val allowFolderBrowse: Boolean = true,
+)
+
+data class CreateCollectionShareParams(
+    val paths: List<String>,
+    val title: String? = null,
+    val customSlug: String? = null,
+    val password: String? = null,
+    val expiresInSeconds: Long? = null,
+    val maxDownloads: Int? = null,
 )
 
 data class UpdateShareParams(
@@ -272,6 +285,7 @@ data class UpdateShareParams(
     val clearMaxDownloads: Boolean = false,
     val newPassword: String? = null,
     val clearPassword: Boolean = false,
+    val allowFolderBrowse: Boolean? = null,
 )
 
 data class RootFolder(

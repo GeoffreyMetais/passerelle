@@ -1213,5 +1213,56 @@ class CoreDataRepositoriesTest {
         assertEquals("Notes/todo.md", saved.path)
         assertTrue(seenRequests.contains("PUT /api/v1/files/content"))
     }
+
+    @Test
+    fun `share repository creates collection share and maps allowFolderBrowse`() = runTest {
+        val mockEngine = MockEngine { request ->
+            if (request.url.encodedPath == "/api/v1/shares/collection" && request.method == HttpMethod.Post) {
+                respond(
+                    content = """
+                        {
+                          "id": "col-1",
+                          "slug": "my-col",
+                          "publicUrl": "https://s.domaine.fr/my-col",
+                          "directDownloadUrl": "https://s.domaine.fr/d/my-col",
+                          "targetName": "Selection",
+                          "relativePath": "",
+                          "isDirectory": true,
+                          "kind": "collection",
+                          "allowFolderBrowse": true,
+                          "collectionItemCount": 2,
+                          "hasPassword": false,
+                          "downloadCount": 0,
+                          "isRevoked": false,
+                          "isActive": true,
+                          "createdAt": "2026-11-27T09:30:00Z"
+                        }
+                    """.trimIndent(),
+                    status = HttpStatusCode.Created,
+                    headers = headersOf(HttpHeaders.ContentType, "application/json"),
+                )
+            } else {
+                respond(content = "{}", status = HttpStatusCode.NotFound)
+            }
+        }
+        val urlProvider = FixedServerUrlProvider("https://s.domaine.fr")
+        val client = createPasserelleHttpClient(
+            engine = mockEngine,
+            serverUrlProvider = urlProvider,
+            sessionStore = InMemorySessionStore(),
+        )
+        val shareRepo = ShareRepositoryImpl(client, urlProvider)
+        val result = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.ShareLink>>(
+            shareRepo.createCollectionShare(
+                fr.passerelle.client.core.domain.model.CreateCollectionShareParams(
+                    paths = listOf("a.jpg", "b.pdf"),
+                    title = "Selection",
+                )
+            )
+        ).data
+        assertEquals(fr.passerelle.client.core.domain.model.ShareKind.COLLECTION, result.kind)
+        assertEquals(2, result.collectionItemCount)
+        assertTrue(result.allowFolderBrowse)
+    }
 }
 

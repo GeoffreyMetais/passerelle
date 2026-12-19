@@ -48,6 +48,7 @@ import fr.passerelle.client.core.designsystem.resources.shares_protected_passwor
 import fr.passerelle.client.core.designsystem.resources.shares_status_active
 import fr.passerelle.client.core.designsystem.resources.shares_status_expired
 import fr.passerelle.client.core.designsystem.resources.shares_status_revoked
+import fr.passerelle.client.core.designsystem.resources.collection_badge
 import fr.passerelle.client.core.designsystem.resources.shares_zip_archive
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.ShareKind
@@ -81,16 +82,19 @@ internal fun ShareCard(
                     icon = when (share.kind) {
                         ShareKind.TEXT -> PasserelleIcons.InsertDriveFile
                         ShareKind.UPLOADED_FILE -> PasserelleIcons.Cloud
+                        ShareKind.COLLECTION -> PasserelleIcons.FolderZip
                         ShareKind.FILE -> if (share.isDirectory) PasserelleIcons.FolderZip else PasserelleIcons.InsertDriveFile
                     },
                     containerColor = when (share.kind) {
                         ShareKind.TEXT -> MaterialTheme.colorScheme.tertiaryContainer
                         ShareKind.UPLOADED_FILE -> MaterialTheme.colorScheme.secondaryContainer
+                        ShareKind.COLLECTION -> MaterialTheme.colorScheme.secondaryContainer
                         ShareKind.FILE -> MaterialTheme.colorScheme.primaryContainer
                     },
                     contentColor = when (share.kind) {
                         ShareKind.TEXT -> MaterialTheme.colorScheme.tertiary
                         ShareKind.UPLOADED_FILE -> MaterialTheme.colorScheme.secondary
+                        ShareKind.COLLECTION -> MaterialTheme.colorScheme.secondary
                         ShareKind.FILE -> MaterialTheme.colorScheme.primary
                     },
                     size = 40.dp,
@@ -111,6 +115,7 @@ internal fun ShareCard(
                         text = when (share.kind) {
                             ShareKind.TEXT -> "Texte partagé • ${share.slug}$ownerSuffix"
                             ShareKind.UPLOADED_FILE -> "Fichier uploadé • ${share.relativePath}$ownerSuffix"
+                            ShareKind.COLLECTION -> "${stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.collection_badge, share.collectionItemCount)} • ${share.slug}$ownerSuffix"
                             ShareKind.FILE -> if (share.isDirectory) {
                                 "${share.relativePath} • ${stringResource(Res.string.shares_zip_archive)}$ownerSuffix"
                             } else {

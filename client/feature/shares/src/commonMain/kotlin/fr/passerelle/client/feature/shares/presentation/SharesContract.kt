@@ -28,6 +28,7 @@ data class EditShareDialogState(
     val clearExpiration: Boolean,
     val newPassword: String = "",
     val clearPassword: Boolean = false,
+    val allowFolderBrowse: Boolean = true,
     val isSubmitting: Boolean = false,
     val error: UiError? = null,
 )

@@ -731,6 +731,8 @@ Response (`200 OK`):
   "relativePath": "Photos/Holidays",
   "isDirectory": true,
   "kind": "file",
+  "allowFolderBrowse": true,
+  "collectionItemCount": 0,
   "fileSizeBytes": null,
   "mimeType": null,
   "isMarkdown": false,
@@ -749,7 +751,7 @@ Response (`200 OK`):
   "createdByUsername": "admin"
 }
 ```
-*(Where `isActive` is `true` iff `!isRevoked && !expired && (maxDownloads == null || downloadCount < maxDownloads)`. `kind` can be `"file"`, `"uploadedFile"`, or `"text"` (default `"file"` for existing file/folder shares). `fileSizeBytes` is `number | null` for uploaded files or files. `mimeType` is `string | null`. `isMarkdown` is boolean (`false` for non-text). `isEncrypted` is boolean (`false` for non-text or plaintext). `encryptionMode` can be `"fragmentKey"`, `"passphrase"`, or `null`. `encryptionIv` is `string | null` (base64url). `encryptionSalt` is `string | null` (base64url, set when `encryptionMode == "passphrase"`). Standard users only see and manage their own shares; administrators see and manage all shares.)*
+*(Where `isActive` is `true` iff `!isRevoked && !expired && (maxDownloads == null || downloadCount < maxDownloads)`. `kind` can be `"file"`, `"uploadedFile"`, `"text"`, or `"collection"` (default `"file"` for existing file/folder shares). `allowFolderBrowse` controls whether recipients can browse a directory share on `/{slug}` (always `true` for collections, default `true` for directories). `collectionItemCount` is the number of selected items for `"collection"` shares (`0` otherwise). `fileSizeBytes` is `number | null` for uploaded files or files. `mimeType` is `string | null`. `isMarkdown` is boolean (`false` for non-text). `isEncrypted` is boolean (`false` for non-text or plaintext). `encryptionMode` can be `"fragmentKey"`, `"passphrase"`, or `null`. `encryptionIv` is `string | null` (base64url). `encryptionSalt` is `string | null` (base64url, set when `encryptionMode == "passphrase"`). Standard users only see and manage their own shares; administrators see and manage all shares.)*
 
 ### `POST /api/v1/shares` (File or Folder Share)
 Request:
@@ -759,15 +761,34 @@ Request:
   "customSlug": "summer-holidays",
   "password": null,
   "expiresInSeconds": 604800,
-  "maxDownloads": 10
+  "maxDownloads": 10,
+  "allowFolderBrowse": true
 }
 ```
 - `customSlug`: `null` or a string `[a-zA-Z0-9_-]{3,64}` excluding reserved words (`api`, `d`, `health`, `assets`, `robots.txt`, `favicon.ico`). If `null`, generates a short random slug of 8 alphanumeric characters.
 - `expiresInSeconds`: `null` (permanent) or a positive integer (`> 0`).
 - `maxDownloads`: `null` (unlimited) or a positive integer (`> 0`).
 - `password`: `null` or a non-empty string (Argon2id-hashed).
+- `allowFolderBrowse`: optional boolean (default `true`). When `false` on a directory share, `/{slug}` displays only the ZIP download card and `/d/{slug}/item` & `/d/{slug}/thumb` return `403`.
 
 `201 Created` response: `ShareDto`.
+
+### `POST /api/v1/shares/collection` (Multi-File Collection Share)
+Request:
+```json
+{
+  "paths": ["Photos/a.jpg", "Docs/guide.pdf", "Trips/2026"],
+  "title": "Selection",
+  "customSlug": "selection-2026",
+  "password": null,
+  "expiresInSeconds": 604800,
+  "maxDownloads": 10
+}
+```
+- `paths`: non-empty list (max 200) of relative paths under accessible roots; root paths are rejected. Duplicates are removed.
+- Every path is validated against the caller's read permissions (`access_scope.check_read`) and existence.
+- Total recursive size must not exceed `MAX_ZIP_SIZE_BYTES` (`413 PAYLOAD_TOO_LARGE`).
+- `201 Created` response: `ShareDto` with `kind: "collection"`, `isDirectory: true`, `allowFolderBrowse: true`, and `collectionItemCount`.
 
 ### `POST /api/v1/shares/text` (Text or Secret Share)
 Request:
@@ -818,7 +839,8 @@ Request (optional fields for partial update):
   "maxDownloads": 25,
   "clearMaxDownloads": false,
   "newPassword": null,
-  "clearPassword": false
+  "clearPassword": false,
+  "allowFolderBrowse": false
 }
 ```
 `200 OK` response: `ShareDto`.
@@ -897,14 +919,16 @@ Removes a dynamically added root folder by its UUID.
 
 ## 7. Public Recipient Routes (`https://s.domaine.fr`)
 
-1. **`GET /{slug}`**:
-   - Renders lightweight Material 3 HTML/CSS (`< 20 KB`, automatic light/dark theme via `@media (prefers-color-scheme: dark)`), OpenGraph tags (`og:title`, `og:description`, `og:type`).
+1. **`GET /{slug}`** (optional query param `?subpath=<rel>`):
+   - Renders lightweight Material 3 HTML/CSS (`< 35 KB`, automatic light/dark theme via `@media (prefers-color-scheme: dark)`), OpenGraph tags (`og:title`, `og:description`, `og:type`).
    - If the link is expired, revoked, or its quota is reached: displays a clear status page (`410 Gone`).
    - If the link is password-protected and not unlocked: displays the password form (`POST /{slug}/unlock`).
-   - **For `uploadedFile`**: renders the download page (like a single file).
+   - **For `uploadedFile`**: renders the download page with inline preview when applicable (image, audio, video, PDF).
    - **For `text`**: renders the text viewer page **WITHOUT** incrementing `downloadCount` on page load (so OpenGraph bots don't burn 1-time secrets!). If `maxDownloads != null` (or burn-after-reading) or password-protected, shows a "Reveal" button or unlocks first; otherwise can fetch content via `POST /{slug}/reveal` (or `GET /d/{slug}`).
    - **For `isEncrypted == true`**: includes lightweight Web Crypto JS (`crypto.subtle`) to decrypt AES-256-GCM from `window.location.hash` (`#key=...`) or user-entered passphrase (PBKDF2-SHA256) and render plaintext/Markdown safely (XSS-safe).
-   - **For file/folder**: displays the file/folder name (with a `.zip` suffix for a folder), size, expiration date, and **Download** button pointing to `/d/{slug}`.
+   - **For single file**: displays file name, size, expiration date, optional inline preview (image / `<audio>` / `<video preload="metadata">` / PDF `<iframe>`), and **Download** button pointing to `/d/{slug}`.
+   - **For folder (`allowFolderBrowse == true`) or `collection`**: displays relative breadcrumbs, visible entries (hidden files excluded), WebP thumbnails, vanilla JS lightbox gallery (`←`/`→`/`Esc`), inline media/PDF preview, per-file download links (`/d/{slug}/item`), and **Download all (.zip)** button pointing to `/d/{slug}`. Does **NOT** increment `downloadCount`.
+   - **For folder (`allowFolderBrowse == false`)**: displays only the `.zip` archive download card.
 2. **`POST /{slug}/unlock`** (`application/x-www-form-urlencoded` `password=...`, Rate-limited):
    - Verifies the Argon2id hash; if valid, sets a signed `HttpOnly; SameSite=Lax` cookie valid for 1 hour for this `slug` and redirects (`303 See Other`) to `/{slug}`.
 3. **`POST /{slug}/reveal`** (Public, cookie/Basic auth if password-protected):
@@ -926,4 +950,13 @@ Removes a dynamically added root folder by its UUID.
    - Increments `download_count` and updates `last_accessed_at` atomically in SQLite (`UPDATE share_links SET download_count = download_count + 1 ... WHERE id = ? AND is_revoked = 0 AND (max_downloads IS NULL OR download_count < max_downloads)`).
    - **If file or uploadedFile**: serves the file with `Range` support (`206 Partial Content`; note: do not re-increment the quota on continuation `Range` requests `bytes=N-` with `N > 0`, so as not to penalize a download manager or media player!).
    - **If text**: returns `text/plain; charset=utf-8` (or raw ciphertext) and increments quota.
-   - **If folder**: generates a continuous stream (`Content-Type: application/zip`, `Content-Disposition: attachment; filename="<name>.zip"`) of a **ZIP64** archive in `Stored` mode (constant memory) containing the folder's relative tree (skipping hidden NAS files).
+   - **If folder or collection**: generates a continuous stream (`Content-Type: application/zip`, `Content-Disposition: attachment; filename="<name>.zip"`) of a **ZIP64** archive in `Stored` mode (constant memory) containing the folder's relative tree or collection items (deduplicating colliding names and skipping hidden NAS files).
+5. **`GET /d/{slug}/item?path=<relpath>&inline=true|false`**:
+   - Downloads or serves inline a single file from a browsable directory share (`allowFolderBrowse == true`) or a `collection` share, or serves a single-file share inline (`inline=true`).
+   - Enforces the exact same unlock cookie / BasicAuth check and strict double-boundary `PathGuard` confinement (blocks `..`, sibling escapes, and escaping symlinks).
+   - Supports `Range` / `206 Partial Content`.
+   - Quota rule: increments `download_count` ONLY when `inline == false` AND request is NOT a continuation `Range` (`bytes=N-` with `N > 0`). Inline previews never consume the recipient's download quota.
+6. **`GET /d/{slug}/thumb?path=<relpath>`**:
+   - Serves a cached WebP thumbnail for an image scoped strictly to the share (single file, browsable directory subtree, or collection item/descendant).
+   - Requires the same unlock cookie / BasicAuth if password-protected.
+   - NEVER increments `download_count`.

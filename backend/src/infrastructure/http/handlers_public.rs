@@ -1,7 +1,11 @@
-use crate::application::share_use_cases::PublicShareStatus;
+use crate::application::share_use_cases::{
+    PublicBreadcrumb, PublicEntryItem, PublicPreviewKind, PublicShareStatus,
+};
 use crate::domain::entities::{EncryptionMode, ShareKind};
 use crate::domain::errors::DomainError;
-use crate::infrastructure::fs::{collect_zip_entries, stream_directory_zip};
+use crate::infrastructure::fs::{
+    collect_collection_zip_entries, collect_zip_entries, stream_directory_zip,
+};
 use crate::infrastructure::http::error::ApiError;
 use crate::infrastructure::http::handlers_files::sanitize_filename;
 use crate::infrastructure::http::state::{AppState, extract_client_ip};
@@ -31,6 +35,20 @@ struct SharePageTemplate {
     state: PublicViewState,
 }
 
+struct BrowseEntryView {
+    name: String,
+    encoded_path: String,
+    is_directory: bool,
+    size_label: String,
+    preview_kind: String,
+    has_thumbnail: bool,
+}
+
+struct BreadcrumbView {
+    label: String,
+    encoded_subpath: String,
+}
+
 enum PublicViewState {
     Gone {
         heading: String,
@@ -50,6 +68,18 @@ enum PublicViewState {
         is_directory: bool,
         size_label: String,
         expires_label: Option<String>,
+        preview_kind: String,
+        inline_url: String,
+    },
+    ReadyBrowse {
+        slug: String,
+        target_name: String,
+        is_collection: bool,
+        size_label: String,
+        expires_label: Option<String>,
+        breadcrumbs: Vec<BreadcrumbView>,
+        entries: Vec<BrowseEntryView>,
+        item_count: usize,
     },
     ReadyText {
         slug: String,
@@ -63,9 +93,34 @@ enum PublicViewState {
     },
 }
 
+fn preview_kind_str(kind: PublicPreviewKind) -> String {
+    match kind {
+        PublicPreviewKind::Image => "image",
+        PublicPreviewKind::Video => "video",
+        PublicPreviewKind::Audio => "audio",
+        PublicPreviewKind::Pdf => "pdf",
+        PublicPreviewKind::None => "none",
+    }
+    .to_string()
+}
+
 #[derive(Debug, Deserialize)]
 pub struct PublicPageQuery {
     pub error: Option<String>,
+    pub subpath: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PublicItemQuery {
+    #[serde(default)]
+    pub path: String,
+    #[serde(default)]
+    pub inline: bool,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct PublicThumbQuery {
+    pub path: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -152,6 +207,108 @@ pub async fn get_public_share(
                     },
                 };
                 render_html(StatusCode::OK, tpl)
+            } else if share.kind == ShareKind::Collection
+                || (share.kind == ShareKind::File
+                    && share.is_directory
+                    && share.allow_folder_browse)
+            {
+                if let Some(raw_sub) = query
+                    .subpath
+                    .as_deref()
+                    .map(str::trim)
+                    .map(|s| s.trim_matches('/'))
+                    .filter(|s| !s.is_empty())
+                {
+                    let Ok(parsed_sub) =
+                        crate::domain::value_objects::RelativeFilePath::parse(raw_sub)
+                    else {
+                        return ApiError(DomainError::ForbiddenPath).into_response();
+                    };
+                    let check_res = if share.kind == ShareKind::Collection {
+                        share
+                            .collection_items
+                            .iter()
+                            .find(|item| {
+                                item.is_directory
+                                    && parsed_sub.is_same_or_descendant_of(&item.relative_path)
+                            })
+                            .ok_or(DomainError::ForbiddenPath)
+                            .and_then(|owner| {
+                                state
+                                    .path_guard
+                                    .resolve_within_base(&owner.relative_path, &parsed_sub)
+                            })
+                    } else {
+                        crate::domain::value_objects::RelativeFilePath::parse(&format!(
+                            "{}/{}",
+                            share.relative_path.as_str(),
+                            parsed_sub.as_str()
+                        ))
+                        .and_then(|target| {
+                            state
+                                .path_guard
+                                .resolve_within_base(&share.relative_path, &target)
+                        })
+                    };
+                    if check_res.is_err() {
+                        return ApiError(DomainError::ForbiddenPath).into_response();
+                    }
+                }
+
+                let (breadcrumbs, entries) = match state
+                    .shares
+                    .list_public_entries(&share, query.subpath.as_deref())
+                    .await
+                {
+                    Ok((bc, items, _)) => (bc, items),
+                    Err(DomainError::ForbiddenPath | DomainError::Forbidden) => {
+                        return ApiError(DomainError::ForbiddenPath).into_response();
+                    }
+                    Err(err) => return ApiError(err).into_response(),
+                };
+                let is_collection = share.kind == ShareKind::Collection;
+                let item_count = entries.len();
+                let kind_label = if is_collection {
+                    "Collection"
+                } else {
+                    "Dossier"
+                };
+                let bc_views = breadcrumbs
+                    .into_iter()
+                    .map(|b: PublicBreadcrumb| BreadcrumbView {
+                        label: b.label,
+                        encoded_subpath: urlencoding::encode(&b.subpath).into_owned(),
+                    })
+                    .collect();
+                let entry_views = entries
+                    .into_iter()
+                    .map(|e: PublicEntryItem| BrowseEntryView {
+                        name: e.name,
+                        encoded_path: urlencoding::encode(&e.item_path).into_owned(),
+                        is_directory: e.is_directory,
+                        size_label: e.size_label,
+                        preview_kind: preview_kind_str(e.preview_kind),
+                        has_thumbnail: e.has_thumbnail,
+                    })
+                    .collect();
+                let tpl = SharePageTemplate {
+                    title: format!("{} — Passerelle", share.target_name),
+                    og_title: share.target_name.clone(),
+                    og_description: format!("{kind_label} · {size_label}"),
+                    og_url,
+                    public_path_prefix: prefix,
+                    state: PublicViewState::ReadyBrowse {
+                        slug: share.slug.as_str().to_string(),
+                        target_name: share.target_name,
+                        is_collection,
+                        size_label,
+                        expires_label,
+                        breadcrumbs: bc_views,
+                        entries: entry_views,
+                        item_count,
+                    },
+                };
+                render_html(StatusCode::OK, tpl)
             } else {
                 let kind = match share.kind {
                     ShareKind::File => {
@@ -163,7 +320,17 @@ pub async fn get_public_share(
                     }
                     ShareKind::UploadedFile => "Fichier téléversé",
                     ShareKind::Text => "Note textuelle",
+                    ShareKind::Collection => "Collection",
                 };
+                let preview_kind = if share.is_directory {
+                    "none".to_string()
+                } else {
+                    preview_kind_str(PublicPreviewKind::from_mime_and_name(
+                        share.mime_type.as_deref(),
+                        &share.target_name,
+                    ))
+                };
+                let inline_url = format!("{prefix}/d/{}/item?inline=true", share.slug.as_str());
                 let tpl = SharePageTemplate {
                     title: format!("{} — Passerelle", share.target_name),
                     og_title: share.target_name.clone(),
@@ -176,6 +343,8 @@ pub async fn get_public_share(
                         is_directory: share.is_directory,
                         size_label,
                         expires_label,
+                        preview_kind,
+                        inline_url,
                     },
                 };
                 render_html(StatusCode::OK, tpl)
@@ -412,7 +581,152 @@ pub async fn download_public_share(
                 .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
             Ok(resp)
         }
+        ShareKind::Collection => {
+            let items = share
+                .collection_items
+                .into_iter()
+                .map(|c| (c.relative_path, c.display_name, c.is_directory))
+                .collect();
+            let zip_entries = collect_collection_zip_entries(&state.path_guard, items).await?;
+            let stream = stream_directory_zip(zip_entries);
+            let zip_name = format!("{}.zip", share.target_name);
+            let disp = format!(
+                "attachment; filename=\"{}\"; filename*=UTF-8''{}",
+                sanitize_filename(&zip_name),
+                urlencoding::encode(&zip_name)
+            );
+            let mut resp = Response::new(Body::from_stream(stream));
+            *resp.status_mut() = StatusCode::OK;
+            resp.headers_mut().insert(
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/zip"),
+            );
+            if let Ok(val) = HeaderValue::from_str(&disp) {
+                resp.headers_mut().insert(header::CONTENT_DISPOSITION, val);
+            }
+            resp.headers_mut()
+                .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+            Ok(resp)
+        }
     }
+}
+
+pub async fn download_public_share_item(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Query(query): Query<PublicItemQuery>,
+    req: Request,
+) -> Result<Response, ApiError> {
+    let cookie_val = extract_unlock_cookie(req.headers(), &slug);
+    let provided_password = extract_basic_auth_password(req.headers());
+    let is_range_continuation = is_nonzero_range_header(req.headers());
+
+    let (share, resolved) = state
+        .shares
+        .resolve_public_item_checked(
+            &slug,
+            cookie_val.as_deref(),
+            provided_password.as_deref(),
+            &query.path,
+        )
+        .await?;
+
+    let abs_path = if share.kind == ShareKind::UploadedFile {
+        state
+            .upload_storage
+            .resolve_path(share.id, &share.target_name)
+            .await?
+    } else {
+        // Double-boundary canonical verification: root + share base directory/item.
+        state
+            .path_guard
+            .resolve_within_base(&resolved.base_path, &resolved.target_path)?
+    };
+
+    if !query.inline && !is_range_continuation {
+        state.shares.commit_public_download(share.id).await?;
+    }
+
+    let mut response = ServeFile::new(abs_path)
+        .oneshot(req)
+        .await
+        .map_err(|e| ApiError(DomainError::Internal(format!("ServeFile error: {e}"))))?;
+
+    let disp_kind = if query.inline { "inline" } else { "attachment" };
+    let disp = format!(
+        "{disp_kind}; filename=\"{}\"; filename*=UTF-8''{}",
+        sanitize_filename(&resolved.filename),
+        urlencoding::encode(&resolved.filename)
+    );
+    if let Ok(val) = HeaderValue::from_str(&disp) {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_DISPOSITION, val);
+    }
+    if let Some(mime) = resolved.mime_type.as_deref()
+        && let Ok(val) = HeaderValue::from_str(mime)
+    {
+        response.headers_mut().insert(header::CONTENT_TYPE, val);
+    }
+    Ok(response.map(Body::new))
+}
+
+pub async fn get_public_share_thumbnail(
+    State(state): State<AppState>,
+    Path(slug): Path<String>,
+    Query(query): Query<PublicThumbQuery>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    let cookie_val = extract_unlock_cookie(&headers, &slug);
+    let provided_password = extract_basic_auth_password(&headers);
+
+    let resolved = state
+        .shares
+        .resolve_public_thumbnail(
+            &slug,
+            cookie_val.as_deref(),
+            provided_password.as_deref(),
+            &query.path,
+        )
+        .await?;
+
+    // Double-boundary canonical verification before thumbnail generation.
+    state
+        .path_guard
+        .resolve_within_base(&resolved.base_path, &resolved.target_path)?;
+
+    let payload = state
+        .thumbnailer
+        .get_or_generate_webp(&resolved.target_path)
+        .await?;
+
+    if let Some(if_none_match) = headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        && if_none_match.trim() == payload.etag
+    {
+        return Ok((
+            StatusCode::NOT_MODIFIED,
+            [
+                (header::CACHE_CONTROL, "private, max-age=3600"),
+                (header::ETAG, payload.etag.as_str()),
+            ],
+        )
+            .into_response());
+    }
+
+    let mut resp = Response::new(Body::from(payload.bytes));
+    *resp.status_mut() = StatusCode::OK;
+    resp.headers_mut()
+        .insert(header::CONTENT_TYPE, HeaderValue::from_static("image/webp"));
+    resp.headers_mut().insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=3600"),
+    );
+    if let Ok(etag_val) = HeaderValue::from_str(&payload.etag) {
+        resp.headers_mut().insert(header::ETAG, etag_val);
+    }
+    Ok(resp)
 }
 
 fn render_gone(

@@ -289,6 +289,10 @@ interface ShareRepository {
 
     suspend fun createShare(params: CreateShareParams): Resource<ShareLink>
 
+    suspend fun createCollectionShare(
+        params: fr.passerelle.client.core.domain.model.CreateCollectionShareParams,
+    ): Resource<ShareLink> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+
     suspend fun createTextShare(
         content: String,
         title: String?,

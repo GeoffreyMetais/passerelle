@@ -72,6 +72,7 @@ import fr.passerelle.client.core.designsystem.resources.shares_qr_title
 import fr.passerelle.client.core.designsystem.resources.snackbar_file_renamed
 import fr.passerelle.client.core.designsystem.resources.snackbar_file_renamed_shares_updated
 import fr.passerelle.client.core.designsystem.resources.snackbar_file_saved
+import fr.passerelle.client.core.designsystem.resources.snackbar_collection_created
 import fr.passerelle.client.core.designsystem.resources.snackbar_files_copied_plural
 import fr.passerelle.client.core.designsystem.resources.snackbar_files_copied_single
 import fr.passerelle.client.core.designsystem.resources.snackbar_files_deleted_plural
@@ -170,6 +171,8 @@ fun FilesRoute(
                             }
                         FilesEvent.ShowMessage.MessageType.FILE_SAVED ->
                             getString(Res.string.snackbar_file_saved)
+                        FilesEvent.ShowMessage.MessageType.COLLECTION_CREATED ->
+                            getString(fr.passerelle.client.core.designsystem.resources.Res.string.snackbar_collection_created)
                     }
                     snackbarHostState.showSnackbar(msg)
                 }
@@ -270,6 +273,18 @@ fun FilesRoute(
         onRequestCloseEditor = viewModel::requestCloseTextEditor,
         onDismissEditorDiscard = viewModel::dismissDiscardTextEditorConfirm,
         onConfirmEditorDiscard = viewModel::forceCloseTextEditor,
+        onAllowFolderBrowseChanged = viewModel::onAllowFolderBrowseChanged,
+        onOpenCollectionShare = viewModel::openCollectionShareDialog,
+        onDismissCollectionShare = viewModel::dismissCollectionShareDialog,
+        onCollectionTitleChanged = viewModel::onCollectionTitleChanged,
+        onCollectionExpiryChanged = viewModel::onCollectionExpiryChanged,
+        onCollectionPasswordChanged = viewModel::onCollectionPasswordChanged,
+        onCollectionSlugChanged = viewModel::onCollectionSlugChanged,
+        onConfirmCollectionShare = viewModel::confirmCollectionShare,
+        onDismissCreatedCollection = viewModel::dismissCreatedCollectionUrl,
+        onOpenPreview = viewModel::openFilePreview,
+        onDismissPreview = viewModel::dismissFilePreview,
+        onOpenInlineInBrowser = viewModel::openItemInlineInBrowser,
         modifier = modifier,
     )
 }
@@ -340,6 +355,18 @@ fun FilesScreenContent(
     onRequestCloseEditor: () -> Unit = {},
     onDismissEditorDiscard: () -> Unit = {},
     onConfirmEditorDiscard: () -> Unit = {},
+    onAllowFolderBrowseChanged: (Boolean) -> Unit = {},
+    onOpenCollectionShare: () -> Unit = {},
+    onDismissCollectionShare: () -> Unit = {},
+    onCollectionTitleChanged: (String) -> Unit = {},
+    onCollectionExpiryChanged: (ExpiryPreset) -> Unit = {},
+    onCollectionPasswordChanged: (String) -> Unit = {},
+    onCollectionSlugChanged: (String) -> Unit = {},
+    onConfirmCollectionShare: () -> Unit = {},
+    onDismissCreatedCollection: () -> Unit = {},
+    onOpenPreview: (FileItem) -> Unit = {},
+    onDismissPreview: () -> Unit = {},
+    onOpenInlineInBrowser: (FileItem) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val searchFocusRequester = remember { FocusRequester() }
@@ -479,6 +506,7 @@ fun FilesScreenContent(
                         onCopySelected = { onOpenCopy(uiState.selectedEntries) },
                         onMoveSelected = { onOpenMove(uiState.selectedEntries) },
                         onDeleteSelected = { onOpenDelete(uiState.selectedEntries) },
+                        onShareSelected = onOpenCollectionShare,
                     )
 
                     uiState.uploadProgress?.let { progress ->
@@ -673,6 +701,8 @@ fun FilesScreenContent(
                                 onCustomQuotaChanged = onCustomQuotaChanged,
                                 onSharePasswordChanged = onSharePasswordChanged,
                                 onCustomSlugChanged = onCustomSlugChanged,
+                                onAllowFolderBrowseChanged = onAllowFolderBrowseChanged,
+                                onPreview = { onOpenPreview(selected) },
                                 onCreateShare = onCreateShare,
                                 onCopyLink = onCopyLink,
                                 onShareLink = onShareLink,
@@ -725,6 +755,8 @@ fun FilesScreenContent(
                         onCustomQuotaChanged = onCustomQuotaChanged,
                         onSharePasswordChanged = onSharePasswordChanged,
                         onCustomSlugChanged = onCustomSlugChanged,
+                        onAllowFolderBrowseChanged = onAllowFolderBrowseChanged,
+                        onPreview = { onOpenPreview(selected) },
                         onCreateShare = onCreateShare,
                         onCopyLink = onCopyLink,
                         onShareLink = onShareLink,
@@ -852,6 +884,35 @@ fun FilesScreenContent(
             onRequestClose = onRequestCloseEditor,
             onDismissDiscardConfirm = onDismissEditorDiscard,
             onConfirmDiscard = onConfirmEditorDiscard,
+        )
+    }
+
+    uiState.collectionShareDialog?.let { colState ->
+        CollectionShareDialog(
+            state = colState,
+            onDismiss = onDismissCollectionShare,
+            onTitleChanged = onCollectionTitleChanged,
+            onExpiryChanged = onCollectionExpiryChanged,
+            onPasswordChanged = onCollectionPasswordChanged,
+            onSlugChanged = onCollectionSlugChanged,
+            onConfirm = onConfirmCollectionShare,
+        )
+    }
+
+    uiState.createdCollectionUrl?.let { url ->
+        CreatedCollectionDialog(
+            url = url,
+            onCopy = { onCopyLink(url) },
+            onDismiss = onDismissCreatedCollection,
+        )
+    }
+
+    uiState.filePreviewDialog?.let { previewState ->
+        FilePreviewDialog(
+            state = previewState,
+            onOpenInBrowser = { onOpenInlineInBrowser(previewState.item) },
+            onDownload = { onDownloadDirect(previewState.item) },
+            onDismiss = onDismissPreview,
         )
     }
 }

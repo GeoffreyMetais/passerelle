@@ -15,6 +15,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -50,6 +51,7 @@ import fr.passerelle.client.core.designsystem.resources.action_refresh
 import fr.passerelle.client.core.designsystem.resources.action_upload_files
 import fr.passerelle.client.core.designsystem.resources.action_select
 import fr.passerelle.client.core.designsystem.resources.action_select_all
+import fr.passerelle.client.core.designsystem.resources.action_share_selection
 import fr.passerelle.client.core.designsystem.resources.files_clear_search
 import fr.passerelle.client.core.designsystem.resources.files_item_count
 import fr.passerelle.client.core.designsystem.resources.files_item_count_single
@@ -111,6 +113,7 @@ internal fun FilesHeaderToolbar(
     onCopySelected: () -> Unit = {},
     onMoveSelected: () -> Unit = {},
     onDeleteSelected: () -> Unit = {},
+    onShareSelected: () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -124,6 +127,7 @@ internal fun FilesHeaderToolbar(
                 canMove = uiState.canMoveSelected,
                 canDelete = uiState.canDeleteSelected,
                 onSelectAll = onSelectAll,
+                onShare = onShareSelected,
                 onCopy = onCopySelected,
                 onMove = onMoveSelected,
                 onDelete = onDeleteSelected,
@@ -330,6 +334,7 @@ private fun ContextualSelectionBar(
     canMove: Boolean,
     canDelete: Boolean,
     onSelectAll: () -> Unit,
+    onShare: () -> Unit,
     onCopy: () -> Unit,
     onMove: () -> Unit,
     onDelete: () -> Unit,
@@ -389,6 +394,21 @@ private fun ContextualSelectionBar(
                     )
                     Spacer(Modifier.width(Spacing.xs))
                     Text(stringResource(Res.string.action_select_all))
+                }
+                TextButton(
+                    onClick = onShare,
+                    enabled = selectedCount > 0,
+                    modifier = Modifier.pointerHoverIcon(
+                        if (selectedCount > 0) PointerIcon.Hand else PointerIcon.Default
+                    ),
+                ) {
+                    Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Default.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(Modifier.width(Spacing.xs))
+                    Text(stringResource(fr.passerelle.client.core.designsystem.resources.Res.string.action_share_selection))
                 }
                 TextButton(
                     onClick = onCopy,

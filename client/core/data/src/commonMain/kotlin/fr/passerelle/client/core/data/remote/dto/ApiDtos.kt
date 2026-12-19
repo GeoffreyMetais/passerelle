@@ -296,6 +296,8 @@ internal data class ShareDto(
     val relativePath: String,
     val isDirectory: Boolean,
     val kind: String = "file",
+    val allowFolderBrowse: Boolean = true,
+    val collectionItemCount: Int = 0,
     val fileSizeBytes: Long? = null,
     val mimeType: String? = null,
     val isMarkdown: Boolean = false,
@@ -326,6 +328,17 @@ internal data class CreateShareRequestDto(
     val password: String? = null,
     val expiresInSeconds: Long? = null,
     val maxDownloads: Int? = null,
+    val allowFolderBrowse: Boolean = true,
+)
+
+@Serializable
+internal data class CreateCollectionShareRequestDto(
+    val paths: List<String>,
+    val title: String? = null,
+    val customSlug: String? = null,
+    val password: String? = null,
+    val expiresInSeconds: Long? = null,
+    val maxDownloads: Int? = null,
 )
 
 @Serializable
@@ -352,6 +365,7 @@ internal data class UpdateShareRequestDto(
     val clearMaxDownloads: Boolean = false,
     val newPassword: String? = null,
     val clearPassword: Boolean = false,
+    val allowFolderBrowse: Boolean? = null,
 )
 
 @Serializable

@@ -29,6 +29,7 @@ val filesModule = module {
             uploadFilesToFolderUseCase = get(),
             readTextFileUseCase = get(),
             saveTextFileUseCase = get(),
+            createCollectionShareUseCase = get(),
         )
     }
 }

@@ -118,6 +118,7 @@ val coreDataModule = module {
     factory { fr.passerelle.client.core.domain.usecase.ReadTextFileUseCase(get()) }
     factory { fr.passerelle.client.core.domain.usecase.SaveTextFileUseCase(get()) }
     factory { CreateShareUseCase(get()) }
+    factory { fr.passerelle.client.core.domain.usecase.CreateCollectionShareUseCase(get()) }
     factory { CreateTextShareUseCase(get()) }
     factory { UploadAndShareFileUseCase(get()) }
     factory { GetSharesUseCase(get()) }

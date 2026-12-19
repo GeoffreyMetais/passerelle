@@ -12,6 +12,16 @@ pub enum ShareKind {
     #[serde(rename = "uploadedFile")]
     UploadedFile,
     Text,
+    Collection,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CollectionItem {
+    pub relative_path: RelativeFilePath,
+    pub display_name: String,
+    pub is_directory: bool,
+    pub sort_order: i32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -30,6 +40,8 @@ pub struct ShareLink {
     pub target_name: String,
     pub is_directory: bool,
     pub kind: ShareKind,
+    pub allow_folder_browse: bool,
+    pub collection_items: Vec<CollectionItem>,
     pub file_size_bytes: Option<u64>,
     pub mime_type: Option<String>,
     pub text_content: Option<String>,
@@ -58,6 +70,8 @@ impl Default for ShareLink {
             target_name: "test.txt".to_string(),
             is_directory: false,
             kind: ShareKind::File,
+            allow_folder_browse: true,
+            collection_items: Vec::new(),
             file_size_bytes: Some(100),
             mime_type: None,
             text_content: None,

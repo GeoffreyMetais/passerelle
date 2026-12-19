@@ -117,5 +117,36 @@ class ShareUseCasesTest {
         )
         assertEquals(AppError.PayloadTooLarge, assertIs<Resource.Error>(result).error)
     }
+
+    @Test
+    fun `create collection share deduplicates paths and validates empty or reserved slug`() = runTest {
+        val useCase = CreateCollectionShareUseCase(shareRepository)
+
+        val emptyErr = useCase(
+            fr.passerelle.client.core.domain.model.CreateCollectionShareParams(paths = listOf("  ", "/"))
+        )
+        assertIs<AppError.ValidationError>(assertIs<Resource.Error>(emptyErr).error)
+
+        val reservedErr = useCase(
+            fr.passerelle.client.core.domain.model.CreateCollectionShareParams(
+                paths = listOf("a.jpg"),
+                customSlug = "API",
+            )
+        )
+        assertEquals(AppError.ReservedSlug, assertIs<Resource.Error>(reservedErr).error)
+
+        val ok = useCase(
+            fr.passerelle.client.core.domain.model.CreateCollectionShareParams(
+                paths = listOf("Photos/a.jpg", "/Photos/a.jpg/", "Docs/b.pdf"),
+                title = "  Trip  ",
+                customSlug = "trip-2026",
+            )
+        )
+        val link = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.ShareLink>>(ok).data
+        assertEquals(fr.passerelle.client.core.domain.model.ShareKind.COLLECTION, link.kind)
+        assertEquals(2, link.collectionItemCount)
+        assertEquals("Trip", link.targetName)
+        assertEquals(listOf("Photos/a.jpg", "Docs/b.pdf"), shareRepository.lastCollectionParams?.paths)
+    }
 }
 

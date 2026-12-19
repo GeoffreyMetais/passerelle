@@ -187,6 +187,49 @@ class CreateShareUseCase(
     }
 }
 
+class CreateCollectionShareUseCase(
+    private val shareRepository: ShareRepository,
+) {
+    suspend operator fun invoke(
+        params: fr.passerelle.client.core.domain.model.CreateCollectionShareParams,
+    ): Resource<ShareLink> {
+        val normalizedPaths = params.paths
+            .map { it.trim().trim('/') }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        if (normalizedPaths.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("paths", "Select at least one item"))
+        }
+        val normalizedSlug = params.customSlug?.trim()?.takeIf { it.isNotEmpty() }
+        if (normalizedSlug != null) {
+            if (normalizedSlug.lowercase() in CreateShareUseCase.RESERVED_SLUGS) {
+                return Resource.Error(AppError.ReservedSlug)
+            }
+            if (!SLUG_REGEX.matches(normalizedSlug)) {
+                return Resource.Error(AppError.InvalidSlugFormat)
+            }
+        }
+        if (params.expiresInSeconds != null && params.expiresInSeconds <= 0L) {
+            return Resource.Error(AppError.ValidationError("expiresInSeconds", "Must be positive"))
+        }
+        if (params.maxDownloads != null && params.maxDownloads <= 0) {
+            return Resource.Error(AppError.ValidationError("maxDownloads", "Must be positive"))
+        }
+        return shareRepository.createCollectionShare(
+            params.copy(
+                paths = normalizedPaths,
+                title = params.title?.trim()?.takeIf { it.isNotEmpty() },
+                customSlug = normalizedSlug,
+                password = params.password?.takeIf { it.isNotEmpty() },
+            )
+        )
+    }
+
+    companion object {
+        private val SLUG_REGEX = Regex("^[a-zA-Z0-9_-]{3,64}$")
+    }
+}
+
 class CreateTextShareUseCase(
     private val shareRepository: ShareRepository,
 ) {

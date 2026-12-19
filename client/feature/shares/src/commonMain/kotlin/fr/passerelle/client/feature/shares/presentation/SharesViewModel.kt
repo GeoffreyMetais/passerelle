@@ -406,6 +406,7 @@ class SharesViewModel(
                     maxDownloadsText = share.maxDownloads?.toString().orEmpty(),
                     clearMaxDownloads = false,
                     clearExpiration = false,
+                    allowFolderBrowse = share.allowFolderBrowse,
                 )
             )
         }
@@ -440,12 +441,25 @@ class SharesViewModel(
         _uiState.update { it.copy(editingShare = it.editingShare?.copy(clearPassword = clear, error = null)) }
     }
 
+    fun onEditAllowFolderBrowseChanged(allow: Boolean) {
+        _uiState.update { it.copy(editingShare = it.editingShare?.copy(allowFolderBrowse = allow, error = null)) }
+    }
+
     fun submitEdit() {
         val edit = _uiState.value.editingShare ?: return
         if (edit.isSubmitting) return
 
         val parsedQuota = if (!edit.clearMaxDownloads && edit.maxDownloadsText.isNotEmpty()) {
             edit.maxDownloadsText.toIntOrNull()
+        } else {
+            null
+        }
+
+        val allowBrowsePatch = if (
+            edit.share.kind == fr.passerelle.client.core.domain.model.ShareKind.FILE &&
+            edit.share.isDirectory
+        ) {
+            edit.allowFolderBrowse
         } else {
             null
         }
@@ -461,6 +475,7 @@ class SharesViewModel(
                     clearMaxDownloads = edit.clearMaxDownloads,
                     newPassword = if (!edit.clearPassword) edit.newPassword.takeIf { it.isNotEmpty() } else null,
                     clearPassword = edit.clearPassword,
+                    allowFolderBrowse = allowBrowsePatch,
                 )
             ).onSuccess {
                 _uiState.update { it.copy(editingShare = null) }

@@ -69,6 +69,8 @@ impl ShareUseCases {
             relative_path: share.relative_path.as_str().to_string(),
             is_directory: share.is_directory,
             kind: share.kind,
+            allow_folder_browse: share.allow_folder_browse,
+            collection_item_count: share.collection_items.len(),
             file_size_bytes: share.file_size_bytes,
             mime_type: share.mime_type.clone(),
             is_markdown: share.is_markdown,

@@ -68,6 +68,7 @@ class FilesViewModel(
     private val uploadFilesToFolderUseCase: fr.passerelle.client.core.domain.usecase.UploadFilesToFolderUseCase? = null,
     private val readTextFileUseCase: fr.passerelle.client.core.domain.usecase.ReadTextFileUseCase? = null,
     private val saveTextFileUseCase: fr.passerelle.client.core.domain.usecase.SaveTextFileUseCase? = null,
+    private val createCollectionShareUseCase: fr.passerelle.client.core.domain.usecase.CreateCollectionShareUseCase? = null,
     initialPath: String = "",
 ) : ViewModel() {
 
@@ -293,6 +294,14 @@ class FilesViewModel(
         }
         if (state.createFolderDialog != null) {
             dismissCreateFolderDialog()
+            return true
+        }
+        if (state.filePreviewDialog != null) {
+            dismissFilePreview()
+            return true
+        }
+        if (state.collectionShareDialog != null) {
+            dismissCollectionShareDialog()
             return true
         }
         if (state.textEditor != null) {
@@ -1200,6 +1209,12 @@ class FilesViewModel(
         }
     }
 
+    fun onAllowFolderBrowseChanged(allow: Boolean) {
+        _uiState.update {
+            it.copy(createShareForm = it.createShareForm.copy(allowFolderBrowse = allow, error = null))
+        }
+    }
+
     fun createShare() {
         val selected = _uiState.value.selectedItem ?: return
         val form = _uiState.value.createShareForm
@@ -1227,6 +1242,7 @@ class FilesViewModel(
                     password = form.password.takeIf { it.isNotEmpty() },
                     expiresInSeconds = form.expiryPreset.seconds,
                     maxDownloads = resolvedMaxDownloads,
+                    allowFolderBrowse = form.allowFolderBrowse,
                 )
             ).onSuccess { created ->
                 _uiState.update { state ->
@@ -1634,6 +1650,134 @@ class FilesViewModel(
                         )
                     )
                 }
+            }
+        }
+    }
+
+    fun openCollectionShareDialog() {
+        val paths = _uiState.value.selectedPaths.toList()
+        if (paths.isEmpty()) return
+        _uiState.update {
+            it.copy(
+                collectionShareDialog = CollectionShareDialogState(paths = paths),
+            )
+        }
+    }
+
+    fun dismissCollectionShareDialog() {
+        _uiState.update { it.copy(collectionShareDialog = null) }
+    }
+
+    fun onCollectionTitleChanged(title: String) {
+        _uiState.update { it.copy(collectionShareDialog = it.collectionShareDialog?.copy(title = title, error = null)) }
+    }
+
+    fun onCollectionExpiryChanged(expiry: ExpiryPreset) {
+        _uiState.update { it.copy(collectionShareDialog = it.collectionShareDialog?.copy(expiryPreset = expiry, error = null)) }
+    }
+
+    fun onCollectionPasswordChanged(password: String) {
+        _uiState.update { it.copy(collectionShareDialog = it.collectionShareDialog?.copy(password = password, error = null)) }
+    }
+
+    fun onCollectionSlugChanged(slug: String) {
+        _uiState.update { it.copy(collectionShareDialog = it.collectionShareDialog?.copy(customSlug = slug, error = null)) }
+    }
+
+    fun confirmCollectionShare() {
+        val useCase = createCollectionShareUseCase ?: return
+        val dialog = _uiState.value.collectionShareDialog ?: return
+        if (dialog.isSubmitting) return
+        _uiState.update { it.copy(collectionShareDialog = dialog.copy(isSubmitting = true, error = null)) }
+        viewModelScope.launch {
+            useCase(
+                fr.passerelle.client.core.domain.model.CreateCollectionShareParams(
+                    paths = dialog.paths,
+                    title = dialog.title.takeIf { it.isNotBlank() },
+                    customSlug = dialog.customSlug.takeIf { it.isNotBlank() },
+                    password = dialog.password.takeIf { it.isNotEmpty() },
+                    expiresInSeconds = dialog.expiryPreset.seconds,
+                )
+            ).onSuccess { created ->
+                _uiState.update {
+                    it.copy(
+                        collectionShareDialog = null,
+                        isSelectionMode = false,
+                        selectedPaths = emptySet(),
+                        lastCreatedShare = created,
+                        createdCollectionUrl = created.publicUrl,
+                    )
+                }
+                _events.emit(FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.COLLECTION_CREATED))
+            }.onError { err ->
+                _uiState.update {
+                    it.copy(collectionShareDialog = dialog.copy(isSubmitting = false, error = err.toFilesUiError()))
+                }
+            }
+        }
+    }
+
+    fun dismissCreatedCollectionUrl() {
+        _uiState.update { it.copy(createdCollectionUrl = null) }
+    }
+
+    fun openFilePreview(item: FileItem) {
+        val cached = thumbnailCache[item.path]
+        val isImage = item.mimeType?.lowercase()?.startsWith("image/") == true ||
+            item.name.substringAfterLast('.', "").lowercase() in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp")
+        _uiState.update {
+            it.copy(
+                filePreviewDialog = FilePreviewDialogState(
+                    item = item,
+                    imageBytes = cached,
+                    isLoading = isImage && cached == null,
+                )
+            )
+        }
+        if (isImage && cached == null) {
+            viewModelScope.launch {
+                fileRepository.getThumbnail(item.path).onSuccess { bytes ->
+                    thumbnailCache[item.path] = bytes
+                    _uiState.update { state ->
+                        if (state.filePreviewDialog?.item?.path == item.path) {
+                            state.copy(
+                                filePreviewDialog = state.filePreviewDialog.copy(
+                                    imageBytes = bytes,
+                                    isLoading = false,
+                                )
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }.onError { err ->
+                    _uiState.update { state ->
+                        if (state.filePreviewDialog?.item?.path == item.path) {
+                            state.copy(
+                                filePreviewDialog = state.filePreviewDialog.copy(
+                                    isLoading = false,
+                                    error = err.toFilesUiError(),
+                                )
+                            )
+                        } else {
+                            state
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun dismissFilePreview() {
+        _uiState.update { it.copy(filePreviewDialog = null) }
+    }
+
+    fun openItemInlineInBrowser(item: FileItem) {
+        viewModelScope.launch {
+            fileRepository.getDirectDownloadUrl(item.path, inline = true).onSuccess { url ->
+                _events.emit(FilesEvent.OpenUrl(url))
+            }.onError { err ->
+                _uiState.update { it.copy(error = err.toFilesUiError()) }
             }
         }
     }

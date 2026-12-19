@@ -362,6 +362,34 @@ private class FakeShareRepositoryForFilesVm : ShareRepository {
         expiresInSeconds: Long?,
         maxDownloads: Long?,
     ): Resource<ShareLink> = Resource.Error(AppError.UnexpectedError("Not used"))
+
+    override suspend fun createCollectionShare(
+        params: fr.passerelle.client.core.domain.model.CreateCollectionShareParams,
+    ): Resource<ShareLink> {
+        val created = ShareLink(
+            id = "col-${shares.size + 1}",
+            slug = params.customSlug ?: "col12345",
+            publicUrl = "https://s.domaine.fr/${params.customSlug ?: "col12345"}",
+            directDownloadUrl = "https://s.domaine.fr/d/${params.customSlug ?: "col12345"}",
+            targetName = params.title ?: "Collection (${params.paths.size})",
+            relativePath = "",
+            isDirectory = true,
+            kind = fr.passerelle.client.core.domain.model.ShareKind.COLLECTION,
+            allowFolderBrowse = true,
+            collectionItemCount = params.paths.size,
+            hasPassword = !params.password.isNullOrEmpty(),
+            expiresAt = null,
+            maxDownloads = params.maxDownloads,
+            downloadCount = 0,
+            isRevoked = false,
+            isActive = true,
+            createdAt = SAMPLE_DATE,
+            lastAccessedAt = null,
+        )
+        shares.add(0, created)
+        sharesFlow.value = shares.toList()
+        return Resource.Success(created)
+    }
 }
 
 private class FakePlatformActionsForFilesVm : PlatformActions {
@@ -1415,6 +1443,41 @@ class FilesViewModelTest {
                 awaitItem(),
             )
         }
+    }
+
+    @Test
+    fun `confirmCollectionShare creates collection from multi-selection and clears selection`() = runTest {
+        val shareRepo = FakeShareRepositoryForFilesVm()
+        val fileRepo = FakeFileRepositoryForVm()
+        val vm = FilesViewModel(
+            browseDirectoryUseCase = BrowseDirectoryUseCase(fileRepo),
+            searchFilesUseCase = SearchFilesUseCase(fileRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = fileRepo,
+            platformActions = FakePlatformActionsForFilesVm(),
+            createCollectionShareUseCase = fr.passerelle.client.core.domain.usecase.CreateCollectionShareUseCase(shareRepo),
+        )
+        vm.enterSelectionMode(fileRepo.file)
+        vm.openCollectionShareDialog()
+        vm.onCollectionTitleChanged("My Bundle")
+        vm.events.test {
+            vm.confirmCollectionShare()
+            assertEquals(
+                FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.COLLECTION_CREATED),
+                awaitItem(),
+            )
+        }
+        assertFalse(vm.uiState.value.isSelectionMode)
+        assertEquals(1, shareRepo.shares.size)
+        assertEquals("My Bundle", shareRepo.shares.first().targetName)
+        assertEquals(
+            fr.passerelle.client.core.domain.model.ShareKind.COLLECTION,
+            shareRepo.shares.first().kind,
+        )
+        assertNotNull(vm.uiState.value.createdCollectionUrl)
     }
 }
 

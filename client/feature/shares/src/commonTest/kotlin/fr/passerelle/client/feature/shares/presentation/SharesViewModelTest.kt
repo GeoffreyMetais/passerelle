@@ -197,7 +197,10 @@ private class FakeShareRepositoryForSharesVm : ShareRepository {
         return Resource.Success(list)
     }
 
+    var lastUpdateParams: UpdateShareParams? = null
+
     override suspend fun updateShare(params: UpdateShareParams): Resource<ShareLink> {
+        lastUpdateParams = params
         val index = items.indexOfFirst { it.id == params.id }
         if (index < 0) return Resource.Error(AppError.NotFound)
         val old = items[index]
@@ -205,6 +208,7 @@ private class FakeShareRepositoryForSharesVm : ShareRepository {
             isRevoked = params.isRevoked ?: old.isRevoked,
             isActive = !(params.isRevoked ?: old.isRevoked),
             maxDownloads = if (params.clearMaxDownloads) null else params.maxDownloads ?: old.maxDownloads,
+            allowFolderBrowse = params.allowFolderBrowse ?: old.allowFolderBrowse,
         )
         items[index] = updated
         itemsFlow.value = items.toList()
@@ -347,5 +351,35 @@ class SharesViewModelTest {
         viewModel.onIncomingShare(IncomingSharePayload.File(file))
         assertTrue(viewModel.uiState.value.showUploadFileDialog)
         assertEquals(file, viewModel.uiState.value.uploadFile)
+    }
+
+    @Test
+    fun `editing directory share updates allowFolderBrowse flag`() = runTest {
+        val dirShare = ShareLink(
+            id = "dir-1",
+            slug = "album",
+            publicUrl = "https://s.domaine.fr/album",
+            directDownloadUrl = "https://s.domaine.fr/d/album",
+            targetName = "Album",
+            relativePath = "Photos/Album",
+            isDirectory = true,
+            kind = ShareKind.FILE,
+            allowFolderBrowse = true,
+            hasPassword = false,
+            expiresAt = null,
+            maxDownloads = null,
+            downloadCount = 0,
+            isRevoked = false,
+            isActive = true,
+            createdAt = kotlin.time.Instant.parse("2026-11-27T09:30:00Z"),
+            lastAccessedAt = null,
+        )
+        shareRepo.items.add(dirShare)
+        viewModel.openEditDialog(dirShare)
+        viewModel.onEditAllowFolderBrowseChanged(false)
+        viewModel.submitEdit()
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(false, shareRepo.lastUpdateParams?.allowFolderBrowse)
     }
 }

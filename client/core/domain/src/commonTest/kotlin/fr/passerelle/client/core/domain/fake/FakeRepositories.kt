@@ -442,6 +442,8 @@ class FakeShareRepository : ShareRepository {
 
     override fun observeShares(): Flow<List<ShareLink>> = sharesFlow
 
+    var lastCollectionParams: fr.passerelle.client.core.domain.model.CreateCollectionShareParams? = null
+
     override suspend fun createShare(params: CreateShareParams): Resource<ShareLink> {
         lastCreateParams = params
         nextCreateError?.let { return Resource.Error(it) }
@@ -454,6 +456,38 @@ class FakeShareRepository : ShareRepository {
             targetName = params.relativePath.substringAfterLast('/').ifEmpty { "Racine" },
             relativePath = params.relativePath,
             isDirectory = false,
+            allowFolderBrowse = params.allowFolderBrowse,
+            hasPassword = !params.password.isNullOrEmpty(),
+            expiresAt = null,
+            maxDownloads = params.maxDownloads,
+            downloadCount = 0,
+            isRevoked = false,
+            isActive = true,
+            createdAt = Instant.parse("2026-11-27T09:30:00Z"),
+            lastAccessedAt = null,
+        )
+        shares.add(0, created)
+        sharesFlow.value = shares.toList()
+        return Resource.Success(created)
+    }
+
+    override suspend fun createCollectionShare(
+        params: fr.passerelle.client.core.domain.model.CreateCollectionShareParams,
+    ): Resource<ShareLink> {
+        lastCollectionParams = params
+        nextCreateError?.let { return Resource.Error(it) }
+        val slug = params.customSlug ?: "col12345"
+        val created = ShareLink(
+            id = "share-${shares.size + 1}",
+            slug = slug,
+            publicUrl = "https://s.domaine.fr/$slug",
+            directDownloadUrl = "https://s.domaine.fr/d/$slug",
+            targetName = params.title ?: "Collection (${params.paths.size})",
+            relativePath = "",
+            isDirectory = true,
+            kind = ShareKind.COLLECTION,
+            allowFolderBrowse = true,
+            collectionItemCount = params.paths.size,
             hasPassword = !params.password.isNullOrEmpty(),
             expiresAt = null,
             maxDownloads = params.maxDownloads,

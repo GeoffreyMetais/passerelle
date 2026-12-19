@@ -186,6 +186,10 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
             post(handlers_shares::create_share).get(handlers_shares::list_shares),
         )
         .route(
+            "/api/v1/shares/collection",
+            post(handlers_shares::create_collection_share),
+        )
+        .route(
             "/api/v1/shares/text",
             post(handlers_shares::create_text_share),
         )
@@ -200,6 +204,14 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
         )
         .route("/api/v1/shares/{id}/qr", get(handlers_shares::get_share_qr))
         .route("/d/{slug}", get(handlers_public::download_public_share))
+        .route(
+            "/d/{slug}/item",
+            get(handlers_public::download_public_share_item),
+        )
+        .route(
+            "/d/{slug}/thumb",
+            get(handlers_public::get_public_share_thumbnail),
+        )
         .route("/{slug}", get(handlers_public::get_public_share))
         .route("/{slug}/unlock", post(handlers_public::unlock_public_share))
         .route("/{slug}/reveal", post(handlers_public::reveal_public_share))

@@ -146,6 +146,7 @@ fun SharesRoute(
         onEditClearExpirationChanged = viewModel::onEditClearExpirationChanged,
         onEditNewPasswordChanged = viewModel::onEditNewPasswordChanged,
         onEditClearPasswordChanged = viewModel::onEditClearPasswordChanged,
+        onEditAllowFolderBrowseChanged = viewModel::onEditAllowFolderBrowseChanged,
         onSubmitEdit = viewModel::submitEdit,
         onRequestDelete = viewModel::requestDelete,
         onDismissDelete = viewModel::dismissDelete,
@@ -196,6 +197,7 @@ fun SharesScreenContent(
     onEditClearExpirationChanged: (Boolean) -> Unit,
     onEditNewPasswordChanged: (String) -> Unit,
     onEditClearPasswordChanged: (Boolean) -> Unit,
+    onEditAllowFolderBrowseChanged: (Boolean) -> Unit = {},
     onSubmitEdit: () -> Unit,
     onRequestDelete: (ShareLink) -> Unit,
     onDismissDelete: () -> Unit,
@@ -512,6 +514,7 @@ fun SharesScreenContent(
             onClearExpirationChanged = onEditClearExpirationChanged,
             onNewPasswordChanged = onEditNewPasswordChanged,
             onClearPasswordChanged = onEditClearPasswordChanged,
+            onAllowFolderBrowseChanged = onEditAllowFolderBrowseChanged,
             onSubmit = onSubmitEdit,
         )
     }

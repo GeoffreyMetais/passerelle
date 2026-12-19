@@ -43,6 +43,7 @@ data class CreateShareFormState(
     val customQuotaText: String = "",
     val password: String = "",
     val customSlug: String = "",
+    val allowFolderBrowse: Boolean = true,
     val isSubmitting: Boolean = false,
     val error: UiError? = null,
 )
@@ -124,6 +125,23 @@ data class OverwriteConfirmState(
     val error: UiError? = null,
 )
 
+data class CollectionShareDialogState(
+    val paths: List<String>,
+    val title: String = "",
+    val expiryPreset: ExpiryPreset = ExpiryPreset.SEVEN_DAYS,
+    val password: String = "",
+    val customSlug: String = "",
+    val isSubmitting: Boolean = false,
+    val error: UiError? = null,
+)
+
+data class FilePreviewDialogState(
+    val item: FileItem,
+    val imageBytes: ByteArray? = null,
+    val isLoading: Boolean = false,
+    val error: UiError? = null,
+)
+
 data class FilesUiState(
     val currentPath: String = "",
     val parentPath: String? = null,
@@ -162,6 +180,9 @@ data class FilesUiState(
     val createFolderDialog: CreateFolderDialogState? = null,
     val uploadProgress: UploadProgressState? = null,
     val textEditor: TextEditorState? = null,
+    val collectionShareDialog: CollectionShareDialogState? = null,
+    val filePreviewDialog: FilePreviewDialogState? = null,
+    val createdCollectionUrl: String? = null,
     val isDragOver: Boolean = false,
 ) {
     val hasWritableRoot: Boolean
@@ -216,7 +237,9 @@ data class FilesUiState(
             (if (destinationPicker != null) 1 else 0) +
             (if (overwriteConfirm != null) 1 else 0) +
             (if (createFolderDialog != null) 1 else 0) +
-            (if (textEditor != null) 1 else 0)
+            (if (textEditor != null) 1 else 0) +
+            (if (collectionShareDialog != null) 1 else 0) +
+            (if (filePreviewDialog != null) 1 else 0)
 
     val hasLocalBackHandler: Boolean
         get() = localBackDepth > 0
@@ -267,6 +290,17 @@ fun resolveParentPath(
     return normalizedCurrent.substringBeforeLast('/', missingDelimiterValue = "")
 }
 
+fun isPreviewableFile(item: FileItem): Boolean {
+    if (item.isDirectory) return false
+    val mime = item.mimeType?.lowercase()?.substringBefore(';')?.trim().orEmpty()
+    val ext = item.name.substringAfterLast('.', missingDelimiterValue = "").lowercase()
+    return mime.startsWith("image/") ||
+        mime.startsWith("video/") ||
+        mime.startsWith("audio/") ||
+        mime == "application/pdf" ||
+        ext in setOf("jpg", "jpeg", "png", "gif", "webp", "avif", "bmp", "mp4", "webm", "mov", "mp3", "wav", "ogg", "m4a", "flac", "pdf")
+}
+
 sealed interface FilesEvent {
     data class ShowMessage(
         val type: MessageType,
@@ -276,6 +310,7 @@ sealed interface FilesEvent {
         enum class MessageType {
             LINK_COPIED,
             SHARE_CREATED,
+            COLLECTION_CREATED,
             FILE_RENAMED,
             FILES_DELETED,
             FILES_COPIED,

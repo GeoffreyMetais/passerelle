@@ -1,16 +1,17 @@
 use super::ShareUseCases;
 use super::commands::{
-    CreateShareCommand, CreateTextShareCommand, CreateUploadedFileShareCommand, ShareDto,
-    UpdateShareCommand,
+    CreateCollectionShareCommand, CreateShareCommand, CreateTextShareCommand,
+    CreateUploadedFileShareCommand, MAX_COLLECTION_ITEMS, ShareDto, UpdateShareCommand,
 };
 use crate::application::auth_use_cases::AuthenticatedActor;
-use crate::domain::entities::{ShareKind, ShareLink};
+use crate::domain::entities::{CollectionItem, ShareKind, ShareLink};
 use crate::domain::errors::DomainError;
 use crate::domain::ports::SharePatch;
 use crate::domain::value_objects::{RelativeFilePath, Slug};
 use chrono::{Duration, Utc};
 use qrcode::QrCode;
 use qrcode::render::svg;
+use std::collections::HashSet;
 use uuid::Uuid;
 
 impl ShareUseCases {
@@ -74,6 +75,8 @@ impl ShareUseCases {
             None => self.generate_unique_slug().await?,
         };
 
+        let allow_folder_browse = cmd.allow_folder_browse.unwrap_or(true);
+
         let share = ShareLink {
             id: Uuid::now_v7(),
             slug,
@@ -81,8 +84,141 @@ impl ShareUseCases {
             target_name: meta.name,
             is_directory: meta.is_directory,
             kind: ShareKind::File,
+            allow_folder_browse,
+            collection_items: Vec::new(),
             file_size_bytes: Some(meta.total_size_bytes),
             mime_type: meta.mime_type,
+            text_content: None,
+            is_markdown: false,
+            is_encrypted: false,
+            encryption_mode: None,
+            encryption_iv: None,
+            encryption_salt: None,
+            password_hash,
+            expires_at,
+            max_downloads,
+            download_count: 0,
+            is_revoked: false,
+            created_at: now,
+            last_accessed_at: None,
+            created_by_user_id: Some(actor.user_id),
+            created_by_username: Some(actor.username.clone()),
+        };
+
+        self.shares.create(&share).await?;
+        Ok(self.to_dto(&share, now))
+    }
+
+    pub async fn create_collection_share(
+        &self,
+        actor: &AuthenticatedActor,
+        cmd: CreateCollectionShareCommand,
+    ) -> Result<ShareDto, DomainError> {
+        if cmd.paths.is_empty() {
+            return Err(DomainError::ValidationError(
+                "Collection must contain at least one path.".to_string(),
+            ));
+        }
+        if cmd.paths.len() > MAX_COLLECTION_ITEMS {
+            return Err(DomainError::ValidationError(format!(
+                "Collection cannot exceed {MAX_COLLECTION_ITEMS} items."
+            )));
+        }
+
+        let all_roots = self.roots.list_all_roots();
+        let mut seen = HashSet::new();
+        let mut items = Vec::new();
+        let mut total_bytes = 0u64;
+
+        for raw in &cmd.paths {
+            let rel = RelativeFilePath::parse(raw)?;
+            if rel.is_root() {
+                return Err(DomainError::ForbiddenPath);
+            }
+            if !seen.insert(rel.as_str().to_string()) {
+                continue;
+            }
+            actor.access_scope.check_read(&rel, &all_roots)?;
+            let meta = self.fs.get_metadata(&rel).await?;
+            total_bytes = total_bytes.saturating_add(meta.total_size_bytes);
+            if total_bytes > self.max_zip_size_bytes {
+                return Err(DomainError::PayloadTooLarge);
+            }
+            items.push(CollectionItem {
+                relative_path: rel,
+                display_name: meta.name,
+                is_directory: meta.is_directory,
+                sort_order: items.len() as i32,
+            });
+        }
+
+        if items.is_empty() {
+            return Err(DomainError::ValidationError(
+                "Collection must contain at least one valid path.".to_string(),
+            ));
+        }
+
+        let now = Utc::now();
+        let expires_at = match cmd.expires_in_seconds {
+            Some(secs) if secs <= 0 => {
+                return Err(DomainError::ValidationError(
+                    "expiresInSeconds must be strictly positive.".to_string(),
+                ));
+            }
+            Some(secs) => Some(now + Duration::seconds(secs)),
+            None => None,
+        };
+
+        let max_downloads = match cmd.max_downloads {
+            Some(max) if max <= 0 => {
+                return Err(DomainError::ValidationError(
+                    "maxDownloads must be strictly positive.".to_string(),
+                ));
+            }
+            Some(max) => Some(max as u64),
+            None => None,
+        };
+
+        let password_hash = match cmd.password {
+            Some(ref p) if p.is_empty() => {
+                return Err(DomainError::ValidationError(
+                    "The password cannot be empty.".to_string(),
+                ));
+            }
+            Some(ref p) => Some(self.hasher.hash_password(p)?),
+            None => None,
+        };
+
+        let slug = match cmd.custom_slug {
+            Some(ref raw) => {
+                let s = Slug::parse(raw)?;
+                if self.shares.find_by_slug(&s).await?.is_some() {
+                    return Err(DomainError::SlugAlreadyExists);
+                }
+                s
+            }
+            None => self.generate_unique_slug().await?,
+        };
+
+        let target_name = cmd
+            .title
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(ToString::to_string)
+            .unwrap_or_else(|| format!("Collection ({} elements)", items.len()));
+
+        let share = ShareLink {
+            id: Uuid::now_v7(),
+            slug,
+            relative_path: RelativeFilePath::root(),
+            target_name,
+            is_directory: true,
+            kind: ShareKind::Collection,
+            allow_folder_browse: true,
+            collection_items: items,
+            file_size_bytes: Some(total_bytes),
+            mime_type: Some("application/zip".to_string()),
             text_content: None,
             is_markdown: false,
             is_encrypted: false,
@@ -163,6 +299,8 @@ impl ShareUseCases {
             target_name,
             is_directory: false,
             kind: ShareKind::Text,
+            allow_folder_browse: false,
+            collection_items: Vec::new(),
             file_size_bytes: Some(cmd.content.len() as u64),
             mime_type: Some("text/plain; charset=utf-8".to_string()),
             text_content: Some(cmd.content),
@@ -270,6 +408,8 @@ impl ShareUseCases {
             target_name: filename.to_string(),
             is_directory: false,
             kind: ShareKind::UploadedFile,
+            allow_folder_browse: false,
+            collection_items: Vec::new(),
             file_size_bytes: Some(size_bytes),
             mime_type: resolved_mime,
             text_content: None,
@@ -384,6 +524,7 @@ impl ShareUseCases {
             clear_max_downloads: cmd.clear_max_downloads,
             new_password_hash,
             clear_password: cmd.clear_password,
+            allow_folder_browse: cmd.allow_folder_browse,
         };
 
         let updated = self.shares.update(id, patch).await?;
