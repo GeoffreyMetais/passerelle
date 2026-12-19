@@ -266,6 +266,7 @@ internal fun mapApiError(status: HttpStatusCode, dto: ApiErrorDto?): AppError {
             "READ_ONLY" -> return AppError.ReadOnly(dto.message)
             "NOT_FOUND" -> return AppError.NotFound
             "ALREADY_EXISTS" -> return AppError.AlreadyExists(dto.message)
+            "CONFLICT" -> return AppError.Conflict(dto.message)
             "INVALID_OPERATION" -> return AppError.InvalidOperation(dto.message)
             "SLUG_ALREADY_EXISTS" -> return AppError.SlugAlreadyExists
             "RESERVED_SLUG" -> return AppError.ReservedSlug

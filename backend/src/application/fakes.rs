@@ -394,6 +394,7 @@ pub type FakeFsEntry = (String, FileMetadata, Option<Vec<FileEntry>>);
 #[derive(Default)]
 pub struct FakeFileSystem {
     pub entries: Mutex<Vec<FakeFsEntry>>,
+    pub text_contents: Mutex<HashMap<String, String>>,
     pub read_only: Mutex<bool>,
 }
 
@@ -466,6 +467,49 @@ impl FileSystemPort for FakeFileSystem {
             .find(|(p, _, _)| p == path.as_str())
             .map(|(_, m, _)| m.clone())
             .ok_or(DomainError::NotFound)
+    }
+
+    async fn read_text_file(
+        &self,
+        path: &RelativeFilePath,
+        max_bytes: u64,
+    ) -> Result<crate::domain::ports::FileTextContent, DomainError> {
+        let is_writable = !*self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let entries = self
+            .entries
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let Some((_, meta, _)) = entries.iter().find(|(p, _, _)| p == path.as_str()) else {
+            return Err(DomainError::NotFound);
+        };
+        if meta.is_directory {
+            return Err(DomainError::InvalidOperation(
+                "Cannot read content of a directory.".to_string(),
+            ));
+        }
+        let text_contents = self
+            .text_contents
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let content = text_contents
+            .get(path.as_str())
+            .cloned()
+            .unwrap_or_default();
+        let size_bytes = content.len() as u64;
+        if size_bytes > max_bytes {
+            return Err(DomainError::PayloadTooLarge);
+        }
+        Ok(crate::domain::ports::FileTextContent {
+            path: path.clone(),
+            name: meta.name.clone(),
+            content,
+            size_bytes,
+            modified_at: meta.modified_at,
+            is_writable,
+        })
     }
 }
 
@@ -672,6 +716,142 @@ impl FileMutationPort for FakeFileMutationPort {
             out.push((src.clone(), self.make_entry(&target, is_dir)));
         }
         Ok(out)
+    }
+
+    async fn create_directory(
+        &self,
+        parent_dir: &RelativeFilePath,
+        name: &EntryName,
+    ) -> Result<FileEntry, DomainError> {
+        if *self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?
+        {
+            return Err(DomainError::ReadOnly);
+        }
+        let mut map = self
+            .existing
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        if !parent_dir.is_root() && !map.get(parent_dir.as_str()).copied().unwrap_or(false) {
+            return Err(DomainError::InvalidOperation(
+                "Parent path must be an existing directory.".to_string(),
+            ));
+        }
+        let target = parent_dir.join_segment(name);
+        if map.contains_key(target.as_str()) {
+            return Err(DomainError::AlreadyExists(target.as_str().to_string()));
+        }
+        map.insert(target.as_str().to_string(), true);
+        Ok(self.make_entry(&target, true))
+    }
+
+    async fn write_uploaded_file(
+        &self,
+        destination_dir: &RelativeFilePath,
+        name: &EntryName,
+        stream: &mut (dyn tokio::io::AsyncRead + Unpin + Send),
+        max_size_bytes: u64,
+        overwrite: bool,
+    ) -> Result<FileEntry, DomainError> {
+        use tokio::io::AsyncReadExt;
+
+        if *self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?
+        {
+            return Err(DomainError::ReadOnly);
+        }
+        let target = destination_dir.join_segment(name);
+        {
+            let map = self
+                .existing
+                .lock()
+                .map_err(|e| DomainError::Internal(e.to_string()))?;
+            if !destination_dir.is_root()
+                && !map.get(destination_dir.as_str()).copied().unwrap_or(false)
+            {
+                return Err(DomainError::InvalidOperation(
+                    "Destination must be an existing directory.".to_string(),
+                ));
+            }
+            if let Some(&is_dir) = map.get(target.as_str()) {
+                if is_dir {
+                    return Err(DomainError::InvalidOperation(
+                        "Cannot overwrite a directory.".to_string(),
+                    ));
+                }
+                if !overwrite {
+                    return Err(DomainError::AlreadyExists(target.as_str().to_string()));
+                }
+            }
+        }
+
+        let mut total = 0u64;
+        let mut buf = [0u8; 4096];
+        loop {
+            let n = stream
+                .read(&mut buf)
+                .await
+                .map_err(|e| DomainError::Internal(e.to_string()))?;
+            if n == 0 {
+                break;
+            }
+            total = total.saturating_add(n as u64);
+            if total > max_size_bytes {
+                return Err(DomainError::PayloadTooLarge);
+            }
+        }
+
+        let mut map = self
+            .existing
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        map.insert(target.as_str().to_string(), false);
+        let mut entry = self.make_entry(&target, false);
+        entry.size_bytes = Some(total);
+        Ok(entry)
+    }
+
+    async fn write_text_file(
+        &self,
+        path: &RelativeFilePath,
+        content: &str,
+        expected_modified_at: Option<DateTime<Utc>>,
+    ) -> Result<FileEntry, DomainError> {
+        if *self
+            .read_only
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?
+        {
+            return Err(DomainError::ReadOnly);
+        }
+        let map = self
+            .existing
+            .lock()
+            .map_err(|e| DomainError::Internal(e.to_string()))?;
+        let Some(&is_dir) = map.get(path.as_str()) else {
+            return Err(DomainError::NotFound);
+        };
+        if is_dir {
+            return Err(DomainError::InvalidOperation(
+                "Cannot edit a directory.".to_string(),
+            ));
+        }
+        if let Some(expected) = expected_modified_at {
+            // Tests store a fixed timestamp in FakeFileSystem; reject if expected is far from now.
+            let diff_secs = (Utc::now() - expected).num_seconds().abs();
+            if diff_secs > 60 {
+                return Err(DomainError::Conflict(
+                    "File was modified concurrently.".to_string(),
+                ));
+            }
+        }
+        let mut entry = self.make_entry(path, false);
+        entry.size_bytes = Some(content.len() as u64);
+        Ok(entry)
     }
 }
 

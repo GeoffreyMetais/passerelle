@@ -20,6 +20,7 @@ class PasserelleIconsTest {
         Triple("ChevronRight", { PasserelleIcons.ChevronRight }, false),
         Triple("Cloud", { PasserelleIcons.Cloud }, false),
         Triple("ContentCopy", { PasserelleIcons.ContentCopy }, false),
+        Triple("CreateNewFolder", { PasserelleIcons.CreateNewFolder }, false),
         Triple("DarkMode", { PasserelleIcons.DarkMode }, false),
         Triple("Delete", { PasserelleIcons.Delete }, false),
         Triple("Download", { PasserelleIcons.Download }, false),
@@ -43,6 +44,7 @@ class PasserelleIconsTest {
         Triple("SelectAll", { PasserelleIcons.SelectAll }, false),
         Triple("Settings", { PasserelleIcons.Settings }, false),
         Triple("SwapHoriz", { PasserelleIcons.SwapHoriz }, false),
+        Triple("Upload", { PasserelleIcons.Upload }, false),
         Triple("VideoFile", { PasserelleIcons.VideoFile }, false),
         Triple("ViewList", { PasserelleIcons.ViewList }, true),
         Triple("Visibility", { PasserelleIcons.Visibility }, false),
@@ -51,8 +53,8 @@ class PasserelleIconsTest {
     )
 
     @Test
-    fun `all 37 PasserelleIcons have valid 24dp dimensions, viewport, paths, and autoMirror flags`() {
-        assertEquals(37, expectedIcons.size)
+    fun `all 39 PasserelleIcons have valid 24dp dimensions, viewport, paths, and autoMirror flags`() {
+        assertEquals(39, expectedIcons.size)
 
         expectedIcons.forEach { (name, provider, expectedAutoMirror) ->
             val icon = provider()

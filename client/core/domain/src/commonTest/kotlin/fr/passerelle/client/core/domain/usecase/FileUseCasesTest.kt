@@ -152,4 +152,78 @@ class FileUseCasesTest {
         assertEquals(false, fileRepository.lastMoveCall?.overwrite)
         assertEquals(1, (moveResult.data as fr.passerelle.client.core.domain.model.FileMoveResult).entries.size)
     }
+
+    @Test
+    fun `createFolder validates entry name and delegates normalized parentPath`() = runTest {
+        val useCase = CreateFolderUseCase(fileRepository)
+
+        for (badName in listOf("", "   ", ".", "..", "a/b", "a\\b", "bad\u0000name")) {
+            val bad = useCase(parentPath = "Photos", name = badName)
+            assertIs<AppError.ValidationError>(assertIs<Resource.Error>(bad).error)
+        }
+        assertNull(fileRepository.lastCreateDirCall)
+
+        val result = assertIs<Resource.Success<*>>(
+            useCase(parentPath = "/Photos/Trips/", name = " 2026 ")
+        )
+        assertEquals("Photos/Trips", fileRepository.lastCreateDirCall?.parentPath)
+        assertEquals("2026", fileRepository.lastCreateDirCall?.name)
+        assertEquals("Photos/Trips/2026", (result.data as fr.passerelle.client.core.domain.model.FileItem).path)
+    }
+
+    @Test
+    fun `uploadFiles rejects empty list and delegates normalized destinationDir`() = runTest {
+        val useCase = UploadFilesToFolderUseCase(fileRepository)
+
+        val empty = useCase(destinationDir = "Photos", files = emptyList())
+        assertIs<AppError.ValidationError>(assertIs<Resource.Error>(empty).error)
+        assertNull(fileRepository.lastUploadCall)
+
+        val progressValues = mutableListOf<Float>()
+        val result = assertIs<Resource.Success<*>>(
+            useCase(
+                destinationDir = "/Photos/",
+                files = listOf(
+                    fr.passerelle.client.core.domain.model.UploadFilePayload(
+                        name = "note.txt",
+                        mimeType = "text/plain",
+                        bytes = "hello".encodeToByteArray(),
+                    )
+                ),
+                overwrite = true,
+                onProgress = { p -> progressValues += p.fraction },
+            )
+        )
+        assertEquals("Photos", fileRepository.lastUploadCall?.destinationDir)
+        assertTrue(fileRepository.lastUploadCall?.overwrite == true)
+        assertEquals(1, (result.data as List<*>).size)
+    }
+
+    @Test
+    fun `readTextFile and saveTextFile validate path and delegate cleanly`() = runTest {
+        val readUseCase = ReadTextFileUseCase(fileRepository)
+        val saveUseCase = SaveTextFileUseCase(fileRepository)
+
+        assertIs<AppError.ValidationError>(assertIs<Resource.Error>(readUseCase(" / ")).error)
+        assertIs<AppError.ValidationError>(assertIs<Resource.Error>(saveUseCase(" / ", "x")).error)
+
+        val content = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.FileTextContent>>(
+            readUseCase("/Notes/todo.md/")
+        ).data
+        assertEquals("Notes/todo.md", fileRepository.lastReadTextPath)
+        assertEquals("Notes/todo.md", content.path)
+
+        val saved = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.FileItem>>(
+            saveUseCase(
+                path = "/Notes/todo.md/",
+                content = "# Updated",
+                expectedModifiedAt = content.modifiedAt,
+            )
+        ).data
+        assertEquals("Notes/todo.md", fileRepository.lastWriteTextCall?.path)
+        assertEquals("# Updated", fileRepository.lastWriteTextCall?.content)
+        assertEquals(content.modifiedAt, fileRepository.lastWriteTextCall?.expectedModifiedAt)
+        assertEquals("Notes/todo.md", saved.path)
+    }
 }
+

@@ -150,6 +150,31 @@ class FakeFileRepository : FileRepository {
     var lastDeletePaths: List<String>? = null
     var lastCopyCall: TransferCall? = null
     var lastMoveCall: TransferCall? = null
+    var lastCreateDirCall: CreateDirCall? = null
+    var lastUploadCall: UploadCall? = null
+    var lastReadTextPath: String? = null
+    var lastWriteTextCall: WriteTextCall? = null
+    var nextCreateDirError: AppError? = null
+    var nextUploadError: AppError? = null
+    var nextReadTextResult: Resource<fr.passerelle.client.core.domain.model.FileTextContent>? = null
+    var nextWriteTextResult: Resource<FileItem>? = null
+
+    data class CreateDirCall(
+        val parentPath: String,
+        val name: String,
+    )
+
+    data class UploadCall(
+        val destinationDir: String,
+        val files: List<fr.passerelle.client.core.domain.model.UploadFilePayload>,
+        val overwrite: Boolean,
+    )
+
+    data class WriteTextCall(
+        val path: String,
+        val content: String,
+        val expectedModifiedAt: Instant?,
+    )
 
     data class BrowseQuery(
         val path: String,
@@ -303,6 +328,104 @@ class FakeFileRepository : FileRepository {
             fr.passerelle.client.core.domain.model.FileMoveResult(
                 entries = moved,
                 updatedShareCount = 0L,
+            )
+        )
+    }
+
+    override suspend fun createDirectory(
+        parentPath: String,
+        name: String,
+    ): Resource<FileItem> {
+        lastCreateDirCall = CreateDirCall(parentPath, name)
+        nextCreateDirError?.let { return Resource.Error(it) }
+        val newPath = if (parentPath.isEmpty()) name else "$parentPath/$name"
+        return Resource.Success(
+            FileItem(
+                name = name,
+                path = newPath,
+                isDirectory = true,
+                sizeBytes = null,
+                modifiedAt = Instant.parse("2026-11-27T09:30:00Z"),
+                mimeType = null,
+                hasThumbnail = false,
+                activeShareCount = 0,
+                isWritable = true,
+            )
+        )
+    }
+
+    override suspend fun uploadFiles(
+        destinationDir: String,
+        files: List<fr.passerelle.client.core.domain.model.UploadFilePayload>,
+        overwrite: Boolean,
+        onProgress: (fr.passerelle.client.core.domain.model.UploadProgress) -> Unit,
+    ): Resource<List<FileItem>> {
+        lastUploadCall = UploadCall(destinationDir, files, overwrite)
+        nextUploadError?.let { return Resource.Error(it) }
+        val totalBytes = files.sumOf { it.bytes.size.toLong() }
+        var sentBytes = 0L
+        val entries = files.mapIndexed { index, file ->
+            sentBytes += file.bytes.size.toLong()
+            onProgress(
+                fr.passerelle.client.core.domain.model.UploadProgress(
+                    completedFiles = index + 1,
+                    totalFiles = files.size,
+                    currentFileName = file.name,
+                    bytesSent = sentBytes,
+                    totalBytes = totalBytes,
+                )
+            )
+            val destPath = if (destinationDir.isEmpty()) file.name else "$destinationDir/${file.name}"
+            FileItem(
+                name = file.name,
+                path = destPath,
+                isDirectory = false,
+                sizeBytes = file.bytes.size.toLong(),
+                modifiedAt = Instant.parse("2026-11-27T09:30:00Z"),
+                mimeType = file.mimeType,
+                hasThumbnail = false,
+                activeShareCount = 0,
+                isWritable = true,
+            )
+        }
+        return Resource.Success(entries)
+    }
+
+    override suspend fun readTextFile(
+        path: String,
+    ): Resource<fr.passerelle.client.core.domain.model.FileTextContent> {
+        lastReadTextPath = path
+        nextReadTextResult?.let { return it }
+        return Resource.Success(
+            fr.passerelle.client.core.domain.model.FileTextContent(
+                path = path,
+                name = path.substringAfterLast('/'),
+                content = "initial",
+                sizeBytes = 7L,
+                modifiedAt = Instant.parse("2026-11-27T09:30:00Z"),
+                isWritable = true,
+            )
+        )
+    }
+
+    override suspend fun writeTextFile(
+        path: String,
+        content: String,
+        expectedModifiedAt: Instant?,
+    ): Resource<FileItem> {
+        lastWriteTextCall = WriteTextCall(path, content, expectedModifiedAt)
+        nextWriteTextResult?.let { return it }
+        return Resource.Success(
+            FileItem(
+                name = path.substringAfterLast('/'),
+                path = path,
+                isDirectory = false,
+                sizeBytes = content.encodeToByteArray().size.toLong(),
+                modifiedAt = Instant.parse("2026-11-27T09:35:00Z"),
+                mimeType = "text/plain",
+                hasThumbnail = false,
+                activeShareCount = 0,
+                isWritable = true,
             )
         )
     }

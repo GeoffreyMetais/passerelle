@@ -136,6 +136,8 @@ pub async fn build_app_with_limits(
         share_repo.clone(),
         thumbnailer,
         root_registry.clone(),
+        config.max_upload_size_bytes,
+        config.max_text_size_bytes,
     );
     let upload_storage = Arc::new(LocalUploadStorage::new(config.state_dir.clone()));
     let shares = ShareUseCases::new(

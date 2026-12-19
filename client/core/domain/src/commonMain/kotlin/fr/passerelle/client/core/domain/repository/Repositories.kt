@@ -259,6 +259,29 @@ interface FileRepository {
         destinationDir: String,
         overwrite: Boolean = false,
     ): Resource<FileMoveResult> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun createDirectory(
+        parentPath: String,
+        name: String,
+    ): Resource<FileItem> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun uploadFiles(
+        destinationDir: String,
+        files: List<fr.passerelle.client.core.domain.model.UploadFilePayload>,
+        overwrite: Boolean = false,
+        onProgress: (fr.passerelle.client.core.domain.model.UploadProgress) -> Unit = {},
+    ): Resource<List<FileItem>> = Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun readTextFile(
+        path: String,
+    ): Resource<fr.passerelle.client.core.domain.model.FileTextContent> =
+        Resource.Error(AppError.UnexpectedError("Not implemented"))
+
+    suspend fun writeTextFile(
+        path: String,
+        content: String,
+        expectedModifiedAt: kotlin.time.Instant? = null,
+    ): Resource<FileItem> = Resource.Error(AppError.UnexpectedError("Not implemented"))
 }
 
 interface ShareRepository {

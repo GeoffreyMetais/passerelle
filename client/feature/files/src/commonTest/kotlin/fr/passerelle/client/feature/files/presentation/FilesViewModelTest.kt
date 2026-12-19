@@ -196,6 +196,79 @@ private class FakeFileRepositoryForVm : FileRepository {
             )
         )
     }
+
+    var createDirCalls = mutableListOf<Pair<String, String>>()
+    var nextCreateDirResult: ((String, String) -> Resource<FileItem>)? = null
+
+    override suspend fun createDirectory(
+        parentPath: String,
+        name: String,
+    ): Resource<FileItem> {
+        createDirCalls.add(parentPath to name)
+        nextCreateDirResult?.let { return it(parentPath, name) }
+        val path = if (parentPath.isEmpty()) name else "$parentPath/$name"
+        return Resource.Success(file.copy(name = name, path = path, isDirectory = true, sizeBytes = null, mimeType = null))
+    }
+
+    var uploadCalls = mutableListOf<Triple<String, List<fr.passerelle.client.core.domain.model.UploadFilePayload>, Boolean>>()
+    var nextUploadResult: ((String, List<fr.passerelle.client.core.domain.model.UploadFilePayload>, Boolean) -> Resource<List<FileItem>>)? = null
+
+    override suspend fun uploadFiles(
+        destinationDir: String,
+        files: List<fr.passerelle.client.core.domain.model.UploadFilePayload>,
+        overwrite: Boolean,
+        onProgress: (fr.passerelle.client.core.domain.model.UploadProgress) -> Unit,
+    ): Resource<List<FileItem>> {
+        uploadCalls.add(Triple(destinationDir, files, overwrite))
+        nextUploadResult?.let { return it(destinationDir, files, overwrite) }
+        return Resource.Success(
+            files.map { f ->
+                val p = if (destinationDir.isEmpty()) f.name else "$destinationDir/${f.name}"
+                file.copy(name = f.name, path = p, sizeBytes = f.bytes.size.toLong(), mimeType = f.mimeType)
+            }
+        )
+    }
+
+    var readTextCalls = mutableListOf<String>()
+    var nextReadTextResult: ((String) -> Resource<fr.passerelle.client.core.domain.model.FileTextContent>)? = null
+
+    override suspend fun readTextFile(
+        path: String,
+    ): Resource<fr.passerelle.client.core.domain.model.FileTextContent> {
+        readTextCalls.add(path)
+        nextReadTextResult?.let { return it(path) }
+        return Resource.Success(
+            fr.passerelle.client.core.domain.model.FileTextContent(
+                path = path,
+                name = path.substringAfterLast('/'),
+                content = "# Hello",
+                sizeBytes = 7L,
+                modifiedAt = SAMPLE_DATE,
+                isWritable = true,
+            )
+        )
+    }
+
+    var writeTextCalls = mutableListOf<Triple<String, String, kotlin.time.Instant?>>()
+    var nextWriteTextResult: ((String, String, kotlin.time.Instant?) -> Resource<FileItem>)? = null
+
+    override suspend fun writeTextFile(
+        path: String,
+        content: String,
+        expectedModifiedAt: kotlin.time.Instant?,
+    ): Resource<FileItem> {
+        writeTextCalls.add(Triple(path, content, expectedModifiedAt))
+        nextWriteTextResult?.let { return it(path, content, expectedModifiedAt) }
+        return Resource.Success(
+            file.copy(
+                name = path.substringAfterLast('/'),
+                path = path,
+                sizeBytes = content.encodeToByteArray().size.toLong(),
+                modifiedAt = SAMPLE_DATE,
+                mimeType = "text/markdown",
+            )
+        )
+    }
 }
 
 private class FakeRootFolderRepositoryForVm(
@@ -333,6 +406,10 @@ class FilesViewModelTest {
             deleteFilesUseCase = fr.passerelle.client.core.domain.usecase.DeleteFilesUseCase(fileRepo),
             copyFilesUseCase = fr.passerelle.client.core.domain.usecase.CopyFilesUseCase(fileRepo),
             moveFilesUseCase = fr.passerelle.client.core.domain.usecase.MoveFilesUseCase(fileRepo),
+            createFolderUseCase = fr.passerelle.client.core.domain.usecase.CreateFolderUseCase(fileRepo),
+            uploadFilesToFolderUseCase = fr.passerelle.client.core.domain.usecase.UploadFilesToFolderUseCase(fileRepo),
+            readTextFileUseCase = fr.passerelle.client.core.domain.usecase.ReadTextFileUseCase(fileRepo),
+            saveTextFileUseCase = fr.passerelle.client.core.domain.usecase.SaveTextFileUseCase(fileRepo),
         )
     }
 
@@ -1241,6 +1318,103 @@ class FilesViewModelTest {
         assertFalse(state.canDeleteItem(rootOne))
         assertTrue(state.canCopyItem(rootOne))
         assertTrue(state.canCopyItem(rootTwo))
+    }
+
+    @Test
+    fun `createFolder dialog validates name, creates folder in current dir, and emits snackbar`() = runTest {
+        viewModel.openCreateFolderDialog()
+        assertNotNull(viewModel.uiState.value.createFolderDialog)
+
+        viewModel.onCreateFolderNameChanged("bad/name")
+        viewModel.confirmCreateFolder()
+        assertTrue(viewModel.uiState.value.createFolderDialog?.validationError == true)
+        assertTrue(fileRepo.createDirCalls.isEmpty())
+
+        viewModel.onCreateFolderNameChanged("2026")
+        viewModel.events.test {
+            viewModel.confirmCreateFolder()
+            assertEquals(listOf("" to "2026"), fileRepo.createDirCalls)
+            assertNull(viewModel.uiState.value.createFolderDialog)
+            assertEquals(
+                FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.FOLDER_CREATED),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `uploadFiles handles overwrite confirmation on AlreadyExists and emits snackbar`() = runTest {
+        val picked = listOf(
+            fr.passerelle.client.core.platform.PickedFile("note.txt", "text/plain", "hello".encodeToByteArray())
+        )
+        fileRepo.nextUploadResult = { _, files, overwrite ->
+            if (!overwrite) {
+                Resource.Error(AppError.AlreadyExists())
+            } else {
+                Resource.Success(files.map { fileRepo.file.copy(name = it.name, path = it.name) })
+            }
+        }
+
+        viewModel.uploadFiles(picked)
+        val confirm = viewModel.uiState.value.overwriteConfirm
+        assertNotNull(confirm)
+        assertTrue(confirm.action is PendingOverwriteAction.Upload)
+
+        viewModel.events.test {
+            viewModel.confirmOverwrite()
+            assertEquals(2, fileRepo.uploadCalls.size)
+            assertFalse(fileRepo.uploadCalls[0].third)
+            assertTrue(fileRepo.uploadCalls[1].third)
+            assertNull(viewModel.uiState.value.overwriteConfirm)
+            assertNull(viewModel.uiState.value.uploadProgress)
+            assertEquals(
+                FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.FILES_UPLOADED, count = 1),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun `text editor tracks dirty state, detects conflict, and supports reload or force overwrite`() = runTest {
+        val mdItem = FileItem("todo.md", "todo.md", false, 7L, SAMPLE_DATE, "text/markdown", false, 0, isWritable = true)
+        assertTrue(isEditableTextFile(mdItem))
+        assertFalse(isEditableTextFile(fileRepo.file))
+
+        viewModel.openTextEditor(mdItem)
+        val opened = viewModel.uiState.value.textEditor
+        assertNotNull(opened)
+        assertEquals("# Hello", opened.content)
+        assertFalse(opened.isDirty)
+
+        viewModel.onTextEditorContentChanged("# Updated")
+        assertTrue(viewModel.uiState.value.textEditor!!.isDirty)
+
+        // Closing while dirty prompts discard confirmation
+        viewModel.requestCloseTextEditor()
+        assertTrue(viewModel.uiState.value.textEditor!!.showDiscardConfirm)
+        viewModel.dismissDiscardTextEditorConfirm()
+        assertFalse(viewModel.uiState.value.textEditor!!.showDiscardConfirm)
+
+        // Save conflict surfaces conflict banner
+        fileRepo.nextWriteTextResult = { _, _, expected ->
+            if (expected != null) Resource.Error(AppError.Conflict()) else Resource.Success(mdItem)
+        }
+        viewModel.saveTextEditor()
+        assertTrue(viewModel.uiState.value.textEditor!!.hasConflict)
+
+        // Force overwrite passes expectedModifiedAt = null and clears conflict
+        viewModel.events.test {
+            viewModel.saveTextEditor(forceOverwrite = true)
+            assertEquals(2, fileRepo.writeTextCalls.size)
+            assertEquals(SAMPLE_DATE, fileRepo.writeTextCalls[0].third)
+            assertNull(fileRepo.writeTextCalls[1].third)
+            assertFalse(viewModel.uiState.value.textEditor!!.hasConflict)
+            assertFalse(viewModel.uiState.value.textEditor!!.isDirty)
+            assertEquals(
+                FilesEvent.ShowMessage(FilesEvent.ShowMessage.MessageType.FILE_SAVED),
+                awaitItem(),
+            )
+        }
     }
 }
 

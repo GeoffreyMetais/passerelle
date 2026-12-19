@@ -160,6 +160,53 @@ data class FileMoveResult(
     val updatedShareCount: Long,
 )
 
+data class FileTextContent(
+    val path: String,
+    val name: String,
+    val content: String,
+    val sizeBytes: Long,
+    val modifiedAt: Instant,
+    val isWritable: Boolean,
+)
+
+data class UploadFilePayload(
+    val name: String,
+    val mimeType: String?,
+    val bytes: ByteArray,
+) {
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is UploadFilePayload) return false
+        return name == other.name &&
+            mimeType == other.mimeType &&
+            bytes.contentEquals(other.bytes)
+    }
+
+    override fun hashCode(): Int {
+        var result = name.hashCode()
+        result = 31 * result + (mimeType?.hashCode() ?: 0)
+        result = 31 * result + bytes.contentHashCode()
+        return result
+    }
+}
+
+data class UploadProgress(
+    val completedFiles: Int,
+    val totalFiles: Int,
+    val currentFileName: String,
+    val bytesSent: Long = 0L,
+    val totalBytes: Long = 0L,
+) {
+    val fraction: Float
+        get() = if (totalBytes > 0L) {
+            (bytesSent.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+        } else if (totalFiles > 0) {
+            (completedFiles.toFloat() / totalFiles.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        }
+}
+
 data class SearchResult(
     val query: String,
     val entries: List<FileItem>,

@@ -11,6 +11,7 @@ sealed class AppError {
     data class ReadOnly(override val message: String? = null) : AppError()
     data object NotFound : AppError()
     data class AlreadyExists(override val message: String? = null) : AppError()
+    data class Conflict(override val message: String? = null) : AppError()
     data class InvalidOperation(override val message: String? = null) : AppError()
     data object SlugAlreadyExists : AppError()
     data object ReservedSlug : AppError()

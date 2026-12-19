@@ -1116,4 +1116,102 @@ class CoreDataRepositoriesTest {
         assertEquals(0L, moveRes.updatedShareCount)
         assertEquals(2, shareFetchCount)
     }
+
+    @Test
+    fun `file repository handles mkdir, upload, content get and put, and maps CONFLICT`() = runTest {
+        val sampleEntryJson = """
+            {
+              "name": "todo.md",
+              "path": "Notes/todo.md",
+              "isDirectory": false,
+              "sizeBytes": 12,
+              "modifiedAt": "2026-11-27T09:30:00Z",
+              "mimeType": "text/markdown",
+              "hasThumbnail": false,
+              "activeShareCount": 0,
+              "isWritable": true
+            }
+        """.trimIndent()
+        val seenRequests = mutableListOf<String>()
+        var failPutWithConflict = true
+        val engine = MockEngine { request ->
+            seenRequests += "${request.method.value} ${request.url.encodedPath}"
+            when {
+                request.method == HttpMethod.Post && request.url.encodedPath == "/api/v1/files/mkdir" ->
+                    respond(
+                        content = """{"entry":{"name":"2026","path":"Notes/2026","isDirectory":true,"sizeBytes":null,"modifiedAt":"2026-11-27T09:30:00Z","mimeType":null,"hasThumbnail":false,"activeShareCount":0,"isWritable":true}}""",
+                        status = HttpStatusCode.Created,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                request.method == HttpMethod.Post && request.url.encodedPath == "/api/v1/files/upload" ->
+                    respond(
+                        content = """{"entries":[$sampleEntryJson]}""",
+                        status = HttpStatusCode.Created,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                request.method == HttpMethod.Get && request.url.encodedPath == "/api/v1/files/content" ->
+                    respond(
+                        content = """{"path":"Notes/todo.md","name":"todo.md","content":"# Hello","sizeBytes":7,"modifiedAt":"2026-11-27T09:30:00Z","isWritable":true}""",
+                        status = HttpStatusCode.OK,
+                        headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                    )
+                request.method == HttpMethod.Put && request.url.encodedPath == "/api/v1/files/content" ->
+                    if (failPutWithConflict) {
+                        respond(
+                            content = """{"code":"CONFLICT","message":"Modified"}""",
+                            status = HttpStatusCode.Conflict,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    } else {
+                        respond(
+                            content = """{"entry":$sampleEntryJson}""",
+                            status = HttpStatusCode.OK,
+                            headers = headersOf(HttpHeaders.ContentType, ContentType.Application.Json.toString()),
+                        )
+                    }
+                else -> respond("not found", HttpStatusCode.NotFound)
+            }
+        }
+        val sessionStore = InMemorySessionStore(StoredSession("tok", "ref", "https://s.domaine.fr"))
+        val urlProvider = FixedServerUrlProvider()
+        val client = createPasserelleHttpClient(engine, urlProvider, sessionStore)
+        val fileRepo = FileRepositoryImpl(client, urlProvider, sessionStore = sessionStore)
+
+        val dir = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.FileItem>>(
+            fileRepo.createDirectory("Notes", "2026")
+        ).data
+        assertEquals("Notes/2026", dir.path)
+
+        val uploaded = assertIs<Resource.Success<List<fr.passerelle.client.core.domain.model.FileItem>>>(
+            fileRepo.uploadFiles(
+                destinationDir = "Notes",
+                files = listOf(
+                    fr.passerelle.client.core.domain.model.UploadFilePayload(
+                        name = "todo.md",
+                        mimeType = "text/markdown",
+                        bytes = "# Hello".encodeToByteArray(),
+                    )
+                ),
+            )
+        ).data
+        assertEquals(1, uploaded.size)
+
+        val text = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.FileTextContent>>(
+            fileRepo.readTextFile("Notes/todo.md")
+        ).data
+        assertEquals("# Hello", text.content)
+
+        val conflict = assertIs<Resource.Error>(
+            fileRepo.writeTextFile("Notes/todo.md", "# Stale", text.modifiedAt)
+        )
+        assertIs<AppError.Conflict>(conflict.error)
+
+        failPutWithConflict = false
+        val saved = assertIs<Resource.Success<fr.passerelle.client.core.domain.model.FileItem>>(
+            fileRepo.writeTextFile("Notes/todo.md", "# Updated", text.modifiedAt)
+        ).data
+        assertEquals("Notes/todo.md", saved.path)
+        assertTrue(seenRequests.contains("PUT /api/v1/files/content"))
+    }
 }
+

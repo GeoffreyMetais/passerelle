@@ -373,4 +373,37 @@
     <string name="settings_user_reset_2fa_confirm_title">Reset 2FA for %1$s?</string>
     <string name="settings_user_reset_2fa_confirm_body">This will clear the user’s TOTP, security keys, recovery codes, and active sessions.</string>
     <string name="settings_user_2fa_reset_snackbar">2FA reset and sessions revoked.</string>
+
+    <!-- Phase 1: RW Explorer & Multi-file Import -->
+    <string name="action_new_folder">New folder</string>
+    <string name="action_upload_files">Upload</string>
+    <string name="action_open_editor">Open / Edit</string>
+    <string name="action_view_file">View</string>
+    <string name="action_reload">Reload</string>
+    <string name="action_force_overwrite">Overwrite</string>
+    <string name="action_discard">Discard</string>
+    <string name="create_folder_title">New folder</string>
+    <string name="create_folder_label">Folder name</string>
+    <string name="create_folder_confirm">Create</string>
+    <string name="upload_progress_label">Uploading %1$d/%2$d: %3$s</string>
+    <string name="upload_drop_hint">Drop files here to upload</string>
+    <string name="editor_loading">Loading file…</string>
+    <string name="editor_unsaved_badge">Unsaved</string>
+    <string name="editor_readonly_badge">Read-only</string>
+    <string name="editor_conflict_banner">This file was modified on the server since you opened it.</string>
+    <string name="editor_discard_title">Close without saving?</string>
+    <string name="editor_discard_message">Your unsaved changes will be lost.</string>
+    <string name="editor_character_count">%1$d characters</string>
+    <string name="snackbar_folder_created">Folder created.</string>
+    <string name="snackbar_files_uploaded_single">1 file uploaded.</string>
+    <string name="snackbar_files_uploaded_plural">%1$d files uploaded.</string>
+    <string name="snackbar_file_saved">File saved.</string>
+    <string name="error_conflict">This file was modified since you opened it.</string>
+    <string name="error_payload_too_large">File size exceeds the allowed limit.</string>
+    <string name="incoming_multi_title">%1$d files received</string>
+    <string name="incoming_multi_subtitle">Choose how to handle these files:</string>
+    <string name="incoming_multi_upload_folder">Upload to folder</string>
+    <string name="incoming_multi_create_shares">Create share links</string>
+    <string name="incoming_multi_select_folder_title">Upload %1$d files to…</string>
+    <string name="incoming_multi_upload_here">Upload here</string>
 </resources>

@@ -284,6 +284,17 @@ internal fun FileMoveResultDto.toDomain(): FileMoveResult = FileMoveResult(
     updatedShareCount = updatedShareCount,
 )
 
+internal fun fr.passerelle.client.core.data.remote.dto.FileTextContentDto.toDomain():
+    fr.passerelle.client.core.domain.model.FileTextContent =
+    fr.passerelle.client.core.domain.model.FileTextContent(
+        path = path,
+        name = name,
+        content = content,
+        sizeBytes = sizeBytes,
+        modifiedAt = Instant.parse(modifiedAt),
+        isWritable = isWritable,
+    )
+
 internal fun fr.passerelle.client.core.data.remote.dto.SearchResponseDto.toDomain():
     fr.passerelle.client.core.domain.model.SearchResult =
     fr.passerelle.client.core.domain.model.SearchResult(

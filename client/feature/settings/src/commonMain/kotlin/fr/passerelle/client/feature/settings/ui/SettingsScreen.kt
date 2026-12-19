@@ -55,6 +55,8 @@ import fr.passerelle.client.core.designsystem.resources.action_delete
 import fr.passerelle.client.core.designsystem.resources.action_refresh
 import fr.passerelle.client.core.designsystem.resources.error_account_disabled
 import fr.passerelle.client.core.designsystem.resources.error_already_exists
+import fr.passerelle.client.core.designsystem.resources.error_conflict
+import fr.passerelle.client.core.designsystem.resources.error_payload_too_large
 import fr.passerelle.client.core.designsystem.resources.error_forbidden
 import fr.passerelle.client.core.designsystem.resources.error_forbidden_path
 import fr.passerelle.client.core.designsystem.resources.error_generic
@@ -1014,6 +1016,8 @@ private suspend fun UiError.getResolvedMessage(): String = when (key) {
     ErrorMessageKey.READ_ONLY -> getString(Res.string.error_read_only)
     ErrorMessageKey.NOT_FOUND -> getString(Res.string.error_not_found)
     ErrorMessageKey.ALREADY_EXISTS -> getString(Res.string.error_already_exists)
+    ErrorMessageKey.CONFLICT -> getString(Res.string.error_conflict)
+    ErrorMessageKey.PAYLOAD_TOO_LARGE -> getString(Res.string.error_payload_too_large)
     ErrorMessageKey.INVALID_OPERATION -> getString(Res.string.error_invalid_operation)
     ErrorMessageKey.SLUG_ALREADY_EXISTS -> getString(Res.string.error_slug_exists)
     ErrorMessageKey.RESERVED_SLUG -> getString(Res.string.error_reserved_slug)

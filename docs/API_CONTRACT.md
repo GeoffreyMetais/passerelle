@@ -27,7 +27,7 @@ Any API error (`4xx` / `5xx`) returns:
   "message": "Identifiants administrateur invalides."
 }
 ```
-Standard codes: `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `TOKEN_EXPIRED`, `FORBIDDEN`, `FORBIDDEN_PATH`, `READ_ONLY`, `NOT_FOUND`, `ALREADY_EXISTS`, `INVALID_OPERATION`, `SLUG_ALREADY_EXISTS`, `RESERVED_SLUG`, `ROOT_ALREADY_EXISTS`, `USER_ALREADY_EXISTS`, `SETUP_ALREADY_COMPLETED`, `INVALID_INVITE`, `INVITE_EXPIRED`, `INVITE_ALREADY_USED`, `ACCOUNT_DISABLED`, `LAST_ADMIN_PROTECTED`, `PAYLOAD_TOO_LARGE`, `SHARE_EXPIRED`, `SHARE_REVOKED`, `QUOTA_EXCEEDED`, `INVALID_PASSWORD`, `INVALID_TWO_FACTOR_CODE`, `TWO_FACTOR_REQUIRED`, `TWO_FACTOR_CHALLENGE_EXPIRED`, `SECURITY_KEY_NOT_FOUND`, `VALIDATION_ERROR`, `RATE_LIMITED`, `INTERNAL_ERROR`.
+Standard codes: `INVALID_CREDENTIALS`, `UNAUTHORIZED`, `TOKEN_EXPIRED`, `FORBIDDEN`, `FORBIDDEN_PATH`, `READ_ONLY`, `NOT_FOUND`, `ALREADY_EXISTS`, `CONFLICT`, `INVALID_OPERATION`, `SLUG_ALREADY_EXISTS`, `RESERVED_SLUG`, `ROOT_ALREADY_EXISTS`, `USER_ALREADY_EXISTS`, `SETUP_ALREADY_COMPLETED`, `INVALID_INVITE`, `INVITE_EXPIRED`, `INVITE_ALREADY_USED`, `ACCOUNT_DISABLED`, `LAST_ADMIN_PROTECTED`, `PAYLOAD_TOO_LARGE`, `SHARE_EXPIRED`, `SHARE_REVOKED`, `QUOTA_EXCEEDED`, `INVALID_PASSWORD`, `INVALID_TWO_FACTOR_CODE`, `TWO_FACTOR_REQUIRED`, `TWO_FACTOR_CHALLENGE_EXPIRED`, `SECURITY_KEY_NOT_FOUND`, `VALIDATION_ERROR`, `RATE_LIMITED`, `INTERNAL_ERROR`.
 
 > Note: `message` is the literal human-readable string returned by the server (currently in French); only `code` is part of the machine-readable contract.
 
@@ -632,6 +632,87 @@ Response (`200 OK`):
 {
   "entries": [ /* FileEntry[] */ ],
   "updatedShareCount": 1
+}
+```
+
+### `POST /api/v1/files/mkdir`
+Creates a new subdirectory inside `parentPath` on a writable root folder.
+
+Request:
+```json
+{
+  "parentPath": "Photos",
+  "name": "2026"
+}
+```
+- `name`: single path segment (no `/`, `\`, `\0`, not empty, `.` or `..`).
+- Returns `403 Forbidden` (`READ_ONLY`) if `parentPath` is read-only or refers to the virtual multi-root top level.
+- Returns `409 Conflict` (`ALREADY_EXISTS`) if an entry with `name` already exists in `parentPath`.
+- Returns `400 Bad Request` (`VALIDATION_ERROR`) if `name` is invalid, or `INVALID_OPERATION` if `parentPath` is not an existing directory.
+
+Response (`201 Created`):
+```json
+{
+  "entry": { /* FileEntry */ }
+}
+```
+
+### `POST /api/v1/files/upload`
+Streams one or more files directly into `destinationDir` via `multipart/form-data` using atomic temp-file writes (temp file renamed into place on completion, cleaned up on error or cancellation).
+
+- Optional query parameters: `?destinationDir=Photos/2026&overwrite=false`
+- Optional leading multipart form fields (parsed before `file` parts if query parameters are omitted): `destinationDir`, `overwrite` (`"true"` | `"false"`, default `false`).
+- One or more `file` parts containing the uploaded binary payload and filename.
+- Validates each file size `<= MAX_UPLOAD_SIZE_BYTES` (`413 Payload Too Large` `PAYLOAD_TOO_LARGE`).
+- Returns `403 Forbidden` (`READ_ONLY`) if `destinationDir` is read-only or refers to the virtual multi-root top level.
+- Returns `409 Conflict` (`ALREADY_EXISTS`) if a target file already exists and `overwrite` is `false`.
+- Returns `400 Bad Request` (`INVALID_OPERATION`) if a target is a directory or symlink, or `VALIDATION_ERROR` if filename is invalid or no `file` part is provided.
+
+Response (`201 Created`):
+```json
+{
+  "entries": [ /* FileEntry[] */ ]
+}
+```
+
+### `GET /api/v1/files/content?path=...`
+Reads the UTF-8 text content of a file for in-app viewing or editing.
+
+- Enforces size `<= MAX_TEXT_SIZE_BYTES` (`413 Payload Too Large` `PAYLOAD_TOO_LARGE`).
+- Rejects directories and non-UTF-8 / binary files with `400 Bad Request` (`INVALID_OPERATION`).
+
+Response (`200 OK`):
+```json
+{
+  "path": "Notes/todo.md",
+  "name": "todo.md",
+  "content": "# Todo\n- Item 1\n",
+  "sizeBytes": 16,
+  "modifiedAt": "2026-10-14T08:15:30Z",
+  "isWritable": true
+}
+```
+
+### `PUT /api/v1/files/content`
+Replaces the UTF-8 content of an existing file atomically via temp-file write + rename.
+
+Request:
+```json
+{
+  "path": "Notes/todo.md",
+  "content": "# Todo\n- Updated\n",
+  "expectedModifiedAt": "2026-10-14T08:15:30Z"
+}
+```
+- `expectedModifiedAt` (optional ISO-8601 UTC): when provided, checks millisecond equality against the current file's modification timestamp; returns `409 Conflict` (`CONFLICT`) if the file was modified concurrently.
+- Enforces size `<= MAX_TEXT_SIZE_BYTES` (`413 Payload Too Large` `PAYLOAD_TOO_LARGE`).
+- Returns `403 Forbidden` (`READ_ONLY`) if the owning root is read-only or the user lacks write permission.
+- Rejects directories and symlinks with `400 Bad Request` (`INVALID_OPERATION`).
+
+Response (`200 OK`):
+```json
+{
+  "entry": { /* FileEntry */ }
 }
 ```
 

@@ -502,3 +502,84 @@ class MoveFilesUseCase(
     }
 }
 
+class CreateFolderUseCase(
+    private val fileRepository: FileRepository,
+) {
+    suspend operator fun invoke(
+        parentPath: String,
+        name: String,
+    ): Resource<FileItem> {
+        val normalizedName = name.trim()
+        if (
+            normalizedName.isEmpty() ||
+            normalizedName == "." ||
+            normalizedName == ".." ||
+            normalizedName.contains('/') ||
+            normalizedName.contains('\\') ||
+            normalizedName.contains('\u0000')
+        ) {
+            return Resource.Error(AppError.ValidationError("name", "Invalid folder name"))
+        }
+        return fileRepository.createDirectory(
+            parentPath = parentPath.trim().trim('/'),
+            name = normalizedName,
+        )
+    }
+}
+
+class UploadFilesToFolderUseCase(
+    private val fileRepository: FileRepository,
+) {
+    suspend operator fun invoke(
+        destinationDir: String,
+        files: List<fr.passerelle.client.core.domain.model.UploadFilePayload>,
+        overwrite: Boolean = false,
+        onProgress: (fr.passerelle.client.core.domain.model.UploadProgress) -> Unit = {},
+    ): Resource<List<FileItem>> {
+        if (files.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("files", "At least one file is required"))
+        }
+        return fileRepository.uploadFiles(
+            destinationDir = destinationDir.trim().trim('/'),
+            files = files,
+            overwrite = overwrite,
+            onProgress = onProgress,
+        )
+    }
+}
+
+class ReadTextFileUseCase(
+    private val fileRepository: FileRepository,
+) {
+    suspend operator fun invoke(
+        path: String,
+    ): Resource<fr.passerelle.client.core.domain.model.FileTextContent> {
+        val normalizedPath = path.trim().trim('/')
+        if (normalizedPath.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("path", "Path is required"))
+        }
+        return fileRepository.readTextFile(normalizedPath)
+    }
+}
+
+class SaveTextFileUseCase(
+    private val fileRepository: FileRepository,
+) {
+    suspend operator fun invoke(
+        path: String,
+        content: String,
+        expectedModifiedAt: kotlin.time.Instant? = null,
+    ): Resource<FileItem> {
+        val normalizedPath = path.trim().trim('/')
+        if (normalizedPath.isEmpty()) {
+            return Resource.Error(AppError.ValidationError("path", "Path is required"))
+        }
+        return fileRepository.writeTextFile(
+            path = normalizedPath,
+            content = content,
+            expectedModifiedAt = expectedModifiedAt,
+        )
+    }
+}
+
+

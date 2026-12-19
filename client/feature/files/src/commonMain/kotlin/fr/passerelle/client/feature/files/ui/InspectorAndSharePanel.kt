@@ -57,9 +57,11 @@ import fr.passerelle.client.core.designsystem.resources.action_close
 import fr.passerelle.client.core.designsystem.resources.action_copy_link
 import fr.passerelle.client.core.designsystem.resources.action_delete
 import fr.passerelle.client.core.designsystem.resources.action_download
+import fr.passerelle.client.core.designsystem.resources.action_open_editor
 import fr.passerelle.client.core.designsystem.resources.action_qr_code
 import fr.passerelle.client.core.designsystem.resources.action_rename
 import fr.passerelle.client.core.designsystem.resources.action_share
+import fr.passerelle.client.core.designsystem.resources.action_view_file
 import fr.passerelle.client.core.designsystem.resources.copy_to_title
 import fr.passerelle.client.core.designsystem.resources.files_create_share_button
 import fr.passerelle.client.core.designsystem.resources.files_create_share_title
@@ -118,6 +120,8 @@ internal fun InspectorAndSharePanel(
     canCopy: Boolean = false,
     canMove: Boolean = false,
     canDelete: Boolean = false,
+    canEditText: Boolean = false,
+    onOpenEditor: () -> Unit = {},
     onRename: () -> Unit = {},
     onCopy: () -> Unit = {},
     onMove: () -> Unit = {},
@@ -202,6 +206,29 @@ internal fun InspectorAndSharePanel(
                     Spacer(Modifier.width(Spacing.xs))
                     Text(stringResource(Res.string.action_download))
                 }
+            }
+        }
+
+        if (canEditText) {
+            OutlinedButton(
+                onClick = onOpenEditor,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerHoverIcon(PointerIcon.Hand),
+            ) {
+                Icon(PasserelleIcons.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(Spacing.xs))
+                Text(
+                    text = stringResource(
+                        if (item.isWritable) {
+                            Res.string.action_open_editor
+                        } else {
+                            Res.string.action_view_file
+                        }
+                    )
+                )
             }
         }
 

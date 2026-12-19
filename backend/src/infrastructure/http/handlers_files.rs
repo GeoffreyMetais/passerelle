@@ -4,10 +4,13 @@ use crate::infrastructure::http::error::ApiError;
 use crate::infrastructure::http::state::{AppState, AuthUser};
 use axum::Json;
 use axum::body::Body;
-use axum::extract::{Query, Request, State};
+use axum::extract::{Multipart, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use chrono::{DateTime, Utc};
+use futures::TryStreamExt;
 use serde::{Deserialize, Serialize};
+use tokio_util::io::StreamReader;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
@@ -315,6 +318,130 @@ pub async fn move_files(
     let res = state
         .files
         .move_files(&actor, &body.paths, &body.destination_dir, body.overwrite)
+        .await?;
+    Ok(Json(res))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateDirectoryRequest {
+    #[serde(default)]
+    pub parent_path: String,
+    pub name: String,
+}
+
+pub async fn create_directory(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Json(body): Json<CreateDirectoryRequest>,
+) -> Result<
+    (
+        StatusCode,
+        Json<crate::application::file_use_cases::CreateDirectoryResult>,
+    ),
+    ApiError,
+> {
+    let res = state
+        .files
+        .create_directory(&actor, &body.parent_path, &body.name)
+        .await?;
+    Ok((StatusCode::CREATED, Json(res)))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UploadFilesQuery {
+    pub destination_dir: Option<String>,
+    pub overwrite: Option<bool>,
+}
+
+pub async fn upload_files(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Query(query): Query<UploadFilesQuery>,
+    mut multipart: Multipart,
+) -> Result<
+    (
+        StatusCode,
+        Json<crate::application::file_use_cases::UploadFilesResult>,
+    ),
+    ApiError,
+> {
+    let mut destination_dir = query.destination_dir.unwrap_or_default();
+    let mut overwrite = query.overwrite.unwrap_or(false);
+    let mut uploaded = Vec::new();
+
+    while let Some(field) = multipart
+        .next_field()
+        .await
+        .map_err(|e| ApiError(DomainError::ValidationError(e.to_string())))?
+    {
+        let field_name = field.name().unwrap_or("").to_string();
+        if field_name == "file" {
+            let Some(filename) = field.file_name().map(str::to_string) else {
+                return Err(ApiError(DomainError::ValidationError(
+                    "Uploaded file part is missing a filename.".to_string(),
+                )));
+            };
+            let byte_stream = field.map_err(|e| std::io::Error::other(e.to_string()));
+            let mut reader = StreamReader::new(byte_stream);
+            let entry = state
+                .files
+                .upload_file(&actor, &destination_dir, &filename, &mut reader, overwrite)
+                .await?;
+            uploaded.push(entry);
+        } else {
+            let text = field
+                .text()
+                .await
+                .map_err(|e| ApiError(DomainError::ValidationError(e.to_string())))?;
+            match field_name.as_str() {
+                "destinationDir" => destination_dir = text,
+                "overwrite" => {
+                    overwrite = text.eq_ignore_ascii_case("true") || text == "1";
+                }
+                _ => {}
+            }
+        }
+    }
+
+    if uploaded.is_empty() {
+        return Err(ApiError(DomainError::ValidationError(
+            "At least one 'file' part is required.".to_string(),
+        )));
+    }
+
+    Ok((
+        StatusCode::CREATED,
+        Json(crate::application::file_use_cases::UploadFilesResult { entries: uploaded }),
+    ))
+}
+
+pub async fn get_file_content(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Query(query): Query<PathQuery>,
+) -> Result<Json<crate::application::file_use_cases::FileTextContentDto>, ApiError> {
+    let content = state.files.read_text_file(&actor, &query.path).await?;
+    Ok(Json(content))
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WriteTextFileRequest {
+    pub path: String,
+    pub content: String,
+    pub expected_modified_at: Option<DateTime<Utc>>,
+}
+
+pub async fn put_file_content(
+    State(state): State<AppState>,
+    AuthUser(actor): AuthUser,
+    Json(body): Json<WriteTextFileRequest>,
+) -> Result<Json<crate::application::file_use_cases::WriteTextFileResult>, ApiError> {
+    let res = state
+        .files
+        .write_text_file(&actor, &body.path, &body.content, body.expected_modified_at)
         .await?;
     Ok(Json(res))
 }

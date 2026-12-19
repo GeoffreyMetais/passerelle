@@ -235,6 +235,39 @@ internal data class FileMoveResultDto(
 )
 
 @Serializable
+internal data class CreateDirectoryRequestDto(
+    val parentPath: String,
+    val name: String,
+)
+
+@Serializable
+internal data class SingleEntryResponseDto(
+    val entry: FileItemDto,
+)
+
+@Serializable
+internal data class UploadFilesResponseDto(
+    val entries: List<FileItemDto>,
+)
+
+@Serializable
+internal data class FileTextContentDto(
+    val path: String,
+    val name: String,
+    val content: String,
+    val sizeBytes: Long,
+    val modifiedAt: String,
+    val isWritable: Boolean = true,
+)
+
+@Serializable
+internal data class WriteTextFileRequestDto(
+    val path: String,
+    val content: String,
+    val expectedModifiedAt: String? = null,
+)
+
+@Serializable
 internal data class SearchResponseDto(
     val query: String,
     val results: List<FileItemDto>,

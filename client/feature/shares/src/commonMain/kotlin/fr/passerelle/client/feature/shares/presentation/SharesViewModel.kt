@@ -146,6 +146,7 @@ class SharesViewModel(
                     )
                 }
             }
+            is IncomingSharePayload.MultipleFiles -> Unit
         }
     }
 

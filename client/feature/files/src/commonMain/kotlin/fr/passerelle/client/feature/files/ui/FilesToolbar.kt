@@ -45,7 +45,9 @@ import fr.passerelle.client.core.designsystem.resources.action_cancel_selection
 import fr.passerelle.client.core.designsystem.resources.action_copy
 import fr.passerelle.client.core.designsystem.resources.action_delete
 import fr.passerelle.client.core.designsystem.resources.action_move
+import fr.passerelle.client.core.designsystem.resources.action_new_folder
 import fr.passerelle.client.core.designsystem.resources.action_refresh
+import fr.passerelle.client.core.designsystem.resources.action_upload_files
 import fr.passerelle.client.core.designsystem.resources.action_select
 import fr.passerelle.client.core.designsystem.resources.action_select_all
 import fr.passerelle.client.core.designsystem.resources.files_clear_search
@@ -101,6 +103,8 @@ internal fun FilesHeaderToolbar(
     onToggleViewMode: () -> Unit,
     onToggleShowHidden: () -> Unit,
     onRefresh: () -> Unit,
+    onCreateFolder: () -> Unit = {},
+    onUploadFiles: () -> Unit = {},
     onEnterSelectionMode: () -> Unit = {},
     onSelectAll: () -> Unit = {},
     onClearSelection: () -> Unit = {},
@@ -154,6 +158,19 @@ internal fun FilesHeaderToolbar(
                                 .weight(1f)
                                 .focusRequester(searchFocusRequester),
                         )
+
+                        if (uiState.isCurrentDirectoryWritable && !uiState.isSearchActive) {
+                            PasserelleToolbarButton(
+                                tooltipText = stringResource(Res.string.action_new_folder),
+                                icon = PasserelleIcons.CreateNewFolder,
+                                onClick = onCreateFolder,
+                            )
+                            PasserelleToolbarButton(
+                                tooltipText = stringResource(Res.string.action_upload_files),
+                                icon = PasserelleIcons.Upload,
+                                onClick = onUploadFiles,
+                            )
+                        }
 
                         PasserelleToolbarButton(
                             tooltipText = stringResource(Res.string.action_select),

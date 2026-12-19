@@ -27,6 +27,9 @@ pub enum DomainError {
     #[error("Target already exists: {0}")]
     AlreadyExists(String),
 
+    #[error("Conflict: {0}")]
+    Conflict(String),
+
     #[error("Invalid operation: {0}")]
     InvalidOperation(String),
 

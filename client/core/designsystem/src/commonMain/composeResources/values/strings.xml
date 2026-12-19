@@ -373,4 +373,37 @@
     <string name="settings_user_reset_2fa_confirm_title">Réinitialiser la 2FA de %1$s ?</string>
     <string name="settings_user_reset_2fa_confirm_body">TOTP, clés de sécurité, codes de récupération et sessions actives de cet utilisateur seront réinitialisés.</string>
     <string name="settings_user_2fa_reset_snackbar">2FA réinitialisée et sessions révoquées.</string>
+
+    <!-- Phase 1: RW Explorer & Multi-file Import -->
+    <string name="action_new_folder">Nouveau dossier</string>
+    <string name="action_upload_files">Importer</string>
+    <string name="action_open_editor">Ouvrir / Modifier</string>
+    <string name="action_view_file">Afficher</string>
+    <string name="action_reload">Recharger</string>
+    <string name="action_force_overwrite">Écraser</string>
+    <string name="action_discard">Abandonner</string>
+    <string name="create_folder_title">Nouveau dossier</string>
+    <string name="create_folder_label">Nom du dossier</string>
+    <string name="create_folder_confirm">Créer</string>
+    <string name="upload_progress_label">Import de %1$d/%2$d : %3$s</string>
+    <string name="upload_drop_hint">Déposez vos fichiers ici pour les importer</string>
+    <string name="editor_loading">Chargement du fichier…</string>
+    <string name="editor_unsaved_badge">Non enregistré</string>
+    <string name="editor_readonly_badge">Lecture seule</string>
+    <string name="editor_conflict_banner">Ce fichier a été modifié sur le serveur depuis son ouverture.</string>
+    <string name="editor_discard_title">Fermer sans enregistrer ?</string>
+    <string name="editor_discard_message">Vos modifications non enregistrées seront perdues.</string>
+    <string name="editor_character_count">%1$d caractères</string>
+    <string name="snackbar_folder_created">Dossier créé.</string>
+    <string name="snackbar_files_uploaded_single">1 fichier importé.</string>
+    <string name="snackbar_files_uploaded_plural">%1$d fichiers importés.</string>
+    <string name="snackbar_file_saved">Fichier enregistré.</string>
+    <string name="error_conflict">Ce fichier a été modifié depuis son ouverture.</string>
+    <string name="error_payload_too_large">La taille du fichier dépasse la limite autorisée.</string>
+    <string name="incoming_multi_title">%1$d fichiers reçus</string>
+    <string name="incoming_multi_subtitle">Choisissez comment traiter ces fichiers :</string>
+    <string name="incoming_multi_upload_folder">Importer dans un dossier</string>
+    <string name="incoming_multi_create_shares">Créer des liens de partage</string>
+    <string name="incoming_multi_select_folder_title">Importer %1$d fichiers vers…</string>
+    <string name="incoming_multi_upload_here">Importer ici</string>
 </resources>

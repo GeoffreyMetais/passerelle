@@ -308,6 +308,336 @@ impl FileMutationPort for LocalFileSystem {
         .await
         .map_err(|e| DomainError::Internal(format!("spawn_blocking move error: {e}")))?
     }
+
+    async fn create_directory(
+        &self,
+        parent_dir: &RelativeFilePath,
+        name: &EntryName,
+    ) -> Result<FileEntry, DomainError> {
+        let guard = self.guard().clone();
+        let search_index = self.search_index().clone();
+        let parent_dir = parent_dir.clone();
+        let name = name.clone();
+
+        tokio::task::spawn_blocking(move || {
+            let parent_abs = match guard.resolve_target(&parent_dir)? {
+                ResolvedTarget::VirtualRoot(_) => return Err(DomainError::ReadOnly),
+                ResolvedTarget::Path {
+                    is_writable: false, ..
+                } => return Err(DomainError::ReadOnly),
+                ResolvedTarget::Path {
+                    canonical_path,
+                    is_writable: true,
+                    ..
+                } => canonical_path,
+            };
+
+            let parent_meta = std::fs::metadata(&parent_abs).map_err(|_| DomainError::NotFound)?;
+            if !parent_meta.is_dir() {
+                return Err(DomainError::InvalidOperation(
+                    "Parent path must be an existing directory.".to_string(),
+                ));
+            }
+
+            let target_abs = parent_abs.join(name.as_str());
+            let target_rel = parent_dir.join_segment(&name);
+
+            if std::fs::symlink_metadata(&target_abs).is_ok() {
+                return Err(DomainError::AlreadyExists(target_rel.as_str().to_string()));
+            }
+
+            std::fs::create_dir(&target_abs).map_err(|e| {
+                if e.kind() == ErrorKind::AlreadyExists {
+                    DomainError::AlreadyExists(target_rel.as_str().to_string())
+                } else {
+                    map_io_mutation_error("Failed to create directory", e)
+                }
+            })?;
+
+            search_index.invalidate();
+
+            let meta = std::fs::metadata(&target_abs)
+                .map_err(|e| map_io_mutation_error("Failed to read created directory", e))?;
+            Ok(build_file_entry(
+                name.as_str().to_string(),
+                target_rel.as_str().to_string(),
+                &meta,
+                true,
+            ))
+        })
+        .await
+        .map_err(|e| DomainError::Internal(format!("spawn_blocking mkdir error: {e}")))?
+    }
+
+    async fn write_uploaded_file(
+        &self,
+        destination_dir: &RelativeFilePath,
+        name: &EntryName,
+        stream: &mut (dyn tokio::io::AsyncRead + Unpin + Send),
+        max_size_bytes: u64,
+        overwrite: bool,
+    ) -> Result<FileEntry, DomainError> {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+        let guard = self.guard().clone();
+        let search_index = self.search_index().clone();
+        let destination_dir = destination_dir.clone();
+        let name = name.clone();
+
+        let (dest_abs, target_abs, target_rel) = {
+            let guard = guard.clone();
+            let destination_dir = destination_dir.clone();
+            let name = name.clone();
+            tokio::task::spawn_blocking(move || {
+                let dest_abs = match guard.resolve_target(&destination_dir)? {
+                    ResolvedTarget::VirtualRoot(_) => return Err(DomainError::ReadOnly),
+                    ResolvedTarget::Path {
+                        is_writable: false, ..
+                    } => return Err(DomainError::ReadOnly),
+                    ResolvedTarget::Path {
+                        canonical_path,
+                        is_writable: true,
+                        ..
+                    } => canonical_path,
+                };
+
+                let dest_meta = std::fs::metadata(&dest_abs).map_err(|_| DomainError::NotFound)?;
+                if !dest_meta.is_dir() {
+                    return Err(DomainError::InvalidOperation(
+                        "Destination must be an existing directory.".to_string(),
+                    ));
+                }
+
+                let target_abs = dest_abs.join(name.as_str());
+                let target_rel = destination_dir.join_segment(&name);
+
+                match std::fs::symlink_metadata(&target_abs) {
+                    Ok(meta) => {
+                        if meta.file_type().is_symlink() {
+                            return Err(DomainError::InvalidOperation(
+                                "Cannot overwrite a symbolic link.".to_string(),
+                            ));
+                        }
+                        if meta.is_dir() {
+                            return Err(DomainError::InvalidOperation(
+                                "Cannot overwrite a directory with an uploaded file.".to_string(),
+                            ));
+                        }
+                        if !overwrite {
+                            return Err(DomainError::AlreadyExists(
+                                target_rel.as_str().to_string(),
+                            ));
+                        }
+                    }
+                    Err(e) if e.kind() == ErrorKind::NotFound => {}
+                    Err(e) => {
+                        return Err(map_io_mutation_error(
+                            "Failed to inspect upload destination",
+                            e,
+                        ));
+                    }
+                }
+
+                Ok((dest_abs, target_abs, target_rel))
+            })
+            .await
+            .map_err(|e| {
+                DomainError::Internal(format!("spawn_blocking upload preflight error: {e}"))
+            })??
+        };
+
+        let tmp_name = format!(".passerelle-upload-{}.tmp", uuid::Uuid::now_v7());
+        let tmp_path = dest_abs.join(tmp_name);
+        let mut temp_guard = AsyncTempFileGuard::new(tmp_path.clone());
+
+        let mut tmp_file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp_path)
+            .await
+            .map_err(|e| map_io_mutation_error("Failed to create temporary upload file", e))?;
+
+        let mut total_bytes = 0u64;
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            let n = stream
+                .read(&mut buf)
+                .await
+                .map_err(|e| DomainError::Internal(format!("Failed to read upload stream: {e}")))?;
+            if n == 0 {
+                break;
+            }
+            total_bytes = total_bytes.saturating_add(n as u64);
+            if total_bytes > max_size_bytes {
+                drop(tmp_file);
+                let _ = tokio::fs::remove_file(&tmp_path).await;
+                temp_guard.disarm();
+                return Err(DomainError::PayloadTooLarge);
+            }
+            tmp_file
+                .write_all(&buf[..n])
+                .await
+                .map_err(|e| map_io_mutation_error("Failed to write upload file", e))?;
+        }
+
+        tmp_file
+            .flush()
+            .await
+            .map_err(|e| map_io_mutation_error("Failed to flush upload file", e))?;
+        drop(tmp_file);
+
+        // Re-check target right before atomic rename when overwrite is disabled.
+        let entry = tokio::task::spawn_blocking(move || {
+            if !overwrite && std::fs::symlink_metadata(&target_abs).is_ok() {
+                return Err(DomainError::AlreadyExists(target_rel.as_str().to_string()));
+            }
+            std::fs::rename(&tmp_path, &target_abs)
+                .map_err(|e| map_io_mutation_error("Failed to finalize uploaded file", e))?;
+
+            search_index.invalidate();
+
+            let meta = std::fs::metadata(&target_abs)
+                .map_err(|e| map_io_mutation_error("Failed to read uploaded file metadata", e))?;
+            Ok(build_file_entry(
+                name.as_str().to_string(),
+                target_rel.as_str().to_string(),
+                &meta,
+                true,
+            ))
+        })
+        .await
+        .map_err(|e| DomainError::Internal(format!("spawn_blocking upload finalize error: {e}")))?;
+
+        if entry.is_ok() {
+            temp_guard.disarm();
+        }
+        entry
+    }
+
+    async fn write_text_file(
+        &self,
+        path: &RelativeFilePath,
+        content: &str,
+        expected_modified_at: Option<chrono::DateTime<chrono::Utc>>,
+    ) -> Result<FileEntry, DomainError> {
+        let guard = self.guard().clone();
+        let search_index = self.search_index().clone();
+        let rel = path.clone();
+        let content = content.to_string();
+
+        tokio::task::spawn_blocking(move || {
+            let Some(file_name) = rel.file_name() else {
+                return Err(DomainError::InvalidOperation(
+                    "Cannot edit a root folder.".to_string(),
+                ));
+            };
+            let parent_rel = rel.parent().unwrap_or_else(RelativeFilePath::root);
+            let parent_abs = match guard.resolve_target(&parent_rel)? {
+                ResolvedTarget::VirtualRoot(_) => {
+                    return Err(DomainError::InvalidOperation(
+                        "Cannot edit a root folder.".to_string(),
+                    ));
+                }
+                ResolvedTarget::Path {
+                    is_writable: false, ..
+                } => return Err(DomainError::ReadOnly),
+                ResolvedTarget::Path {
+                    canonical_path,
+                    is_writable: true,
+                    ..
+                } => canonical_path,
+            };
+
+            let target_abs = parent_abs.join(file_name);
+            let link_meta =
+                std::fs::symlink_metadata(&target_abs).map_err(|_| DomainError::NotFound)?;
+            if link_meta.file_type().is_symlink() {
+                return Err(DomainError::InvalidOperation(
+                    "Cannot edit a symbolic link.".to_string(),
+                ));
+            }
+            if link_meta.is_dir() {
+                return Err(DomainError::InvalidOperation(
+                    "Cannot edit a directory.".to_string(),
+                ));
+            }
+            // Confirm canonical path stays within the configured root.
+            let _ = guard.resolve_target(&rel)?;
+
+            if let Some(expected) = expected_modified_at {
+                let current_modified = link_meta
+                    .modified()
+                    .map(chrono::DateTime::<chrono::Utc>::from)
+                    .map_err(|e| {
+                        DomainError::Internal(format!("Failed to read modification time: {e}"))
+                    })?;
+                if current_modified.timestamp_millis() != expected.timestamp_millis() {
+                    return Err(DomainError::Conflict(
+                        "File was modified since it was opened.".to_string(),
+                    ));
+                }
+            }
+
+            let tmp_path =
+                parent_abs.join(format!(".passerelle-edit-{}.tmp", uuid::Uuid::now_v7()));
+            let mut temp_guard = AsyncTempFileGuard::new(tmp_path.clone());
+
+            {
+                use std::io::Write;
+                let mut file = std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(&tmp_path)
+                    .map_err(|e| {
+                        map_io_mutation_error("Failed to create temporary edit file", e)
+                    })?;
+                file.write_all(content.as_bytes())
+                    .map_err(|e| map_io_mutation_error("Failed to write temporary edit file", e))?;
+                file.flush()
+                    .map_err(|e| map_io_mutation_error("Failed to flush temporary edit file", e))?;
+            }
+
+            std::fs::rename(&tmp_path, &target_abs)
+                .map_err(|e| map_io_mutation_error("Failed to replace edited file", e))?;
+            temp_guard.disarm();
+
+            search_index.invalidate();
+
+            let meta = std::fs::metadata(&target_abs)
+                .map_err(|e| map_io_mutation_error("Failed to read edited file metadata", e))?;
+            let name = rel.file_name().unwrap_or("").to_string();
+            Ok(build_file_entry(
+                name,
+                rel.as_str().to_string(),
+                &meta,
+                true,
+            ))
+        })
+        .await
+        .map_err(|e| DomainError::Internal(format!("spawn_blocking write_text_file error: {e}")))?
+    }
+}
+
+struct AsyncTempFileGuard {
+    path: Option<PathBuf>,
+}
+
+impl AsyncTempFileGuard {
+    fn new(path: PathBuf) -> Self {
+        Self { path: Some(path) }
+    }
+
+    fn disarm(&mut self) {
+        self.path = None;
+    }
+}
+
+impl Drop for AsyncTempFileGuard {
+    fn drop(&mut self) {
+        if let Some(path) = self.path.take() {
+            let _ = std::fs::remove_file(path);
+        }
+    }
 }
 
 fn plan_transfers(

@@ -335,6 +335,85 @@ object PasserelleIcons {
             return icon
         }
 
+    private var _createNewFolder: ImageVector? = null
+
+    val CreateNewFolder: ImageVector
+        get() {
+            _createNewFolder?.let { return it }
+            val icon = ImageVector.Builder(
+                name = "CreateNewFolder",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            ).apply {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(20.0f, 6.0f)
+                    horizontalLineToRelative(-8.0f)
+                    lineToRelative(-2.0f, -2.0f)
+                    horizontalLineTo(4.0f)
+                    curveToRelative(-1.11f, 0.0f, -1.99f, 0.89f, -1.99f, 2.0f)
+                    lineTo(2.0f, 18.0f)
+                    curveToRelative(0.0f, 1.11f, 0.89f, 2.0f, 2.0f, 2.0f)
+                    horizontalLineToRelative(16.0f)
+                    curveToRelative(1.11f, 0.0f, 2.0f, -0.89f, 2.0f, -2.0f)
+                    verticalLineTo(8.0f)
+                    curveToRelative(0.0f, -1.11f, -0.89f, -2.0f, -2.0f, -2.0f)
+                    close()
+                    moveTo(19.0f, 14.0f)
+                    horizontalLineToRelative(-3.0f)
+                    verticalLineToRelative(3.0f)
+                    horizontalLineToRelative(-2.0f)
+                    verticalLineToRelative(-3.0f)
+                    horizontalLineToRelative(-3.0f)
+                    verticalLineToRelative(-2.0f)
+                    horizontalLineToRelative(3.0f)
+                    verticalLineTo(9.0f)
+                    horizontalLineToRelative(2.0f)
+                    verticalLineToRelative(3.0f)
+                    horizontalLineToRelative(3.0f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                }
+            }.build()
+            _createNewFolder = icon
+            return icon
+        }
+
+    private var _upload: ImageVector? = null
+
+    val Upload: ImageVector
+        get() {
+            _upload?.let { return it }
+            val icon = ImageVector.Builder(
+                name = "Upload",
+                defaultWidth = 24.dp,
+                defaultHeight = 24.dp,
+                viewportWidth = 24f,
+                viewportHeight = 24f,
+            ).apply {
+                path(fill = SolidColor(Color.Black)) {
+                    moveTo(5.0f, 20.0f)
+                    horizontalLineToRelative(14.0f)
+                    verticalLineToRelative(-2.0f)
+                    horizontalLineTo(5.0f)
+                    verticalLineToRelative(2.0f)
+                    close()
+                    moveTo(5.0f, 10.0f)
+                    horizontalLineToRelative(4.0f)
+                    verticalLineToRelative(6.0f)
+                    horizontalLineToRelative(6.0f)
+                    verticalLineToRelative(-6.0f)
+                    horizontalLineToRelative(4.0f)
+                    lineToRelative(-7.0f, -7.0f)
+                    lineToRelative(-7.0f, 7.0f)
+                    close()
+                }
+            }.build()
+            _upload = icon
+            return icon
+        }
+
     private var _darkMode: ImageVector? = null
 
     val DarkMode: ImageVector

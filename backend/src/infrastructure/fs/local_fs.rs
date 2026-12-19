@@ -207,6 +207,61 @@ impl FileSystemPort for LocalFileSystem {
         .await
         .map_err(|e| DomainError::Internal(format!("spawn_blocking metadata error: {e}")))?
     }
+
+    async fn read_text_file(
+        &self,
+        path: &RelativeFilePath,
+        max_bytes: u64,
+    ) -> Result<crate::domain::ports::FileTextContent, DomainError> {
+        let guard = self.guard.clone();
+        let rel = path.clone();
+
+        tokio::task::spawn_blocking(move || match guard.resolve_target(&rel)? {
+            ResolvedTarget::VirtualRoot(_) => Err(DomainError::InvalidOperation(
+                "Cannot read content of a directory.".to_string(),
+            )),
+            ResolvedTarget::Path {
+                canonical_path: target,
+                is_writable,
+                ..
+            } => {
+                let meta = std::fs::metadata(&target).map_err(|_| DomainError::NotFound)?;
+                if meta.is_dir() {
+                    return Err(DomainError::InvalidOperation(
+                        "Cannot read content of a directory.".to_string(),
+                    ));
+                }
+                let size_bytes = meta.len();
+                if size_bytes > max_bytes {
+                    return Err(DomainError::PayloadTooLarge);
+                }
+                let bytes = std::fs::read(&target)
+                    .map_err(|e| DomainError::Internal(format!("Failed to read file: {e}")))?;
+                if (bytes.len() as u64) > max_bytes {
+                    return Err(DomainError::PayloadTooLarge);
+                }
+                let content = String::from_utf8(bytes).map_err(|_| {
+                    DomainError::InvalidOperation("File is not valid UTF-8 text.".to_string())
+                })?;
+                let content_len = content.len() as u64;
+                let modified_at: DateTime<Utc> = meta
+                    .modified()
+                    .map(DateTime::<Utc>::from)
+                    .unwrap_or_else(|_| Utc::now());
+                let name = rel.file_name().unwrap_or("").to_string();
+                Ok(crate::domain::ports::FileTextContent {
+                    path: rel,
+                    name,
+                    content,
+                    size_bytes: content_len,
+                    modified_at,
+                    is_writable,
+                })
+            }
+        })
+        .await
+        .map_err(|e| DomainError::Internal(format!("spawn_blocking read_text_file error: {e}")))?
+    }
 }
 
 fn compute_dir_size(root_canonical: &Path, dir: &Path) -> u64 {

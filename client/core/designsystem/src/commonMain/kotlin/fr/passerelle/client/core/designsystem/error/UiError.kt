@@ -4,6 +4,7 @@ import androidx.compose.runtime.Composable
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.error_account_disabled
 import fr.passerelle.client.core.designsystem.resources.error_already_exists
+import fr.passerelle.client.core.designsystem.resources.error_conflict
 import fr.passerelle.client.core.designsystem.resources.error_forbidden
 import fr.passerelle.client.core.designsystem.resources.error_forbidden_path
 import fr.passerelle.client.core.designsystem.resources.error_generic
@@ -22,6 +23,7 @@ import fr.passerelle.client.core.designsystem.resources.error_network
 import fr.passerelle.client.core.designsystem.resources.error_not_found
 import fr.passerelle.client.core.designsystem.resources.error_password_mismatch
 import fr.passerelle.client.core.designsystem.resources.error_password_too_short
+import fr.passerelle.client.core.designsystem.resources.error_payload_too_large
 import fr.passerelle.client.core.designsystem.resources.error_rate_limited
 import fr.passerelle.client.core.designsystem.resources.error_read_only
 import fr.passerelle.client.core.designsystem.resources.error_required_fields
@@ -49,6 +51,8 @@ enum class ErrorMessageKey {
     READ_ONLY,
     NOT_FOUND,
     ALREADY_EXISTS,
+    CONFLICT,
+    PAYLOAD_TOO_LARGE,
     INVALID_OPERATION,
     SLUG_ALREADY_EXISTS,
     RESERVED_SLUG,
@@ -98,6 +102,8 @@ fun mapErrorCodeToUiError(
     "ReadOnly" -> UiError(ErrorMessageKey.READ_ONLY)
     "NotFound" -> UiError(ErrorMessageKey.NOT_FOUND)
     "AlreadyExists" -> UiError(ErrorMessageKey.ALREADY_EXISTS)
+    "Conflict" -> UiError(ErrorMessageKey.CONFLICT)
+    "PayloadTooLarge" -> UiError(ErrorMessageKey.PAYLOAD_TOO_LARGE)
     "InvalidOperation" -> UiError(ErrorMessageKey.INVALID_OPERATION)
     "SlugAlreadyExists" -> UiError(ErrorMessageKey.SLUG_ALREADY_EXISTS)
     "ReservedSlug" -> UiError(ErrorMessageKey.RESERVED_SLUG)
@@ -143,6 +149,8 @@ fun UiError.resolveMessage(): String = when (key) {
     ErrorMessageKey.READ_ONLY -> stringResource(Res.string.error_read_only)
     ErrorMessageKey.NOT_FOUND -> stringResource(Res.string.error_not_found)
     ErrorMessageKey.ALREADY_EXISTS -> stringResource(Res.string.error_already_exists)
+    ErrorMessageKey.CONFLICT -> stringResource(Res.string.error_conflict)
+    ErrorMessageKey.PAYLOAD_TOO_LARGE -> stringResource(Res.string.error_payload_too_large)
     ErrorMessageKey.INVALID_OPERATION -> stringResource(Res.string.error_invalid_operation)
     ErrorMessageKey.SLUG_ALREADY_EXISTS -> stringResource(Res.string.error_slug_exists)
     ErrorMessageKey.RESERVED_SLUG -> stringResource(Res.string.error_reserved_slug)

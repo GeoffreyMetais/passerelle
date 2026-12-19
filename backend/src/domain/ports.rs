@@ -34,6 +34,16 @@ pub struct ThumbnailPayload {
     pub etag: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileTextContent {
+    pub path: RelativeFilePath,
+    pub name: String,
+    pub content: String,
+    pub size_bytes: u64,
+    pub modified_at: DateTime<Utc>,
+    pub is_writable: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct SharePatch {
     pub is_revoked: Option<bool>,
@@ -323,6 +333,11 @@ pub trait FileSystemPort: Send + Sync {
         refresh: bool,
     ) -> Result<Vec<FileEntry>, DomainError>;
     async fn get_metadata(&self, path: &RelativeFilePath) -> Result<FileMetadata, DomainError>;
+    async fn read_text_file(
+        &self,
+        path: &RelativeFilePath,
+        max_bytes: u64,
+    ) -> Result<FileTextContent, DomainError>;
 }
 
 #[async_trait]
@@ -349,6 +364,28 @@ pub trait FileMutationPort: Send + Sync {
         destination_dir: &RelativeFilePath,
         overwrite: bool,
     ) -> Result<Vec<(RelativeFilePath, FileEntry)>, DomainError>;
+
+    async fn create_directory(
+        &self,
+        parent_dir: &RelativeFilePath,
+        name: &EntryName,
+    ) -> Result<FileEntry, DomainError>;
+
+    async fn write_uploaded_file(
+        &self,
+        destination_dir: &RelativeFilePath,
+        name: &EntryName,
+        stream: &mut (dyn tokio::io::AsyncRead + Unpin + Send),
+        max_size_bytes: u64,
+        overwrite: bool,
+    ) -> Result<FileEntry, DomainError>;
+
+    async fn write_text_file(
+        &self,
+        path: &RelativeFilePath,
+        content: &str,
+        expected_modified_at: Option<DateTime<Utc>>,
+    ) -> Result<FileEntry, DomainError>;
 }
 
 pub trait PasswordHasher: Send + Sync {

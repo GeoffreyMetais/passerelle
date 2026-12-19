@@ -162,6 +162,18 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
         .route("/api/v1/files/copy", post(handlers_files::copy_files))
         .route("/api/v1/files/move", post(handlers_files::move_files))
         .route(
+            "/api/v1/files/mkdir",
+            post(handlers_files::create_directory),
+        )
+        .route(
+            "/api/v1/files/upload",
+            post(handlers_files::upload_files).layer(axum::extract::DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/api/v1/files/content",
+            get(handlers_files::get_file_content).put(handlers_files::put_file_content),
+        )
+        .route(
             "/api/v1/roots",
             get(handlers_roots::list_roots).post(handlers_roots::add_root),
         )
@@ -222,6 +234,7 @@ fn build_cors_layer(allowed_origins: &[String]) -> CorsLayer {
         .allow_methods([
             Method::GET,
             Method::POST,
+            Method::PUT,
             Method::PATCH,
             Method::DELETE,
             Method::OPTIONS,

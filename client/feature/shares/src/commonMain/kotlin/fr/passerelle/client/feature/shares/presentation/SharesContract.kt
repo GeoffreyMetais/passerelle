@@ -11,6 +11,7 @@ import fr.passerelle.client.core.platform.ShareOutcome
 sealed interface IncomingSharePayload {
     data class Text(val content: String, val title: String? = null) : IncomingSharePayload
     data class File(val pickedFile: PickedFile) : IncomingSharePayload
+    data class MultipleFiles(val pickedFiles: List<PickedFile>) : IncomingSharePayload
 }
 
 enum class ShareFilter {

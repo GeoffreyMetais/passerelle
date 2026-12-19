@@ -1,6 +1,7 @@
 package fr.passerelle.client.core.platform
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 
 data class PickedFile(
     val name: String,
@@ -29,3 +30,33 @@ expect fun rememberFilePickerLauncher(
     onFilePicked: (PickedFile) -> Unit,
     onError: (String) -> Unit = {},
 ): () -> Unit
+
+@Composable
+expect fun rememberMultiFilePickerLauncher(
+    onFilesPicked: (List<PickedFile>) -> Unit,
+    onError: (String) -> Unit = {},
+): () -> Unit
+
+@Composable
+expect fun rememberPlatformFileDropListener(
+    enabled: Boolean,
+    onDragStateChanged: (Boolean) -> Unit,
+    onFilesDropped: (List<PickedFile>) -> Unit,
+    onError: (String) -> Unit = {},
+)
+
+@Composable
+fun Modifier.platformFileDropTarget(
+    enabled: Boolean,
+    onDragStateChanged: (Boolean) -> Unit,
+    onFilesDropped: (List<PickedFile>) -> Unit,
+    onError: (String) -> Unit = {},
+): Modifier {
+    rememberPlatformFileDropListener(
+        enabled = enabled,
+        onDragStateChanged = onDragStateChanged,
+        onFilesDropped = onFilesDropped,
+        onError = onError,
+    )
+    return this
+}
