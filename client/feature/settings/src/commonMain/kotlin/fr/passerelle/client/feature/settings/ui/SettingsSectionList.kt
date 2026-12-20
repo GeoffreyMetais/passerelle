@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -37,6 +38,7 @@ import fr.passerelle.client.core.designsystem.component.PasserelleIconBadge
 import fr.passerelle.client.core.designsystem.format.formatFileSize
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.settings_section_api_tokens_title
+import fr.passerelle.client.core.designsystem.resources.settings_section_appearance_title
 import fr.passerelle.client.core.designsystem.resources.settings_section_audit_title
 import fr.passerelle.client.core.designsystem.resources.settings_section_connection_subtitle
 import fr.passerelle.client.core.designsystem.resources.settings_section_connection_title
@@ -67,7 +69,11 @@ import fr.passerelle.client.core.designsystem.resources.settings_summary_user_on
 import fr.passerelle.client.core.designsystem.resources.settings_summary_webhook_many
 import fr.passerelle.client.core.designsystem.resources.settings_summary_webhook_none
 import fr.passerelle.client.core.designsystem.resources.settings_summary_webhook_one
+import fr.passerelle.client.core.designsystem.resources.settings_theme_dark
+import fr.passerelle.client.core.designsystem.resources.settings_theme_light
+import fr.passerelle.client.core.designsystem.resources.settings_theme_system
 import fr.passerelle.client.core.designsystem.theme.Spacing
+import fr.passerelle.client.core.platform.ThemeMode
 import fr.passerelle.client.feature.settings.presentation.SettingsSection
 import fr.passerelle.client.feature.settings.presentation.SettingsUiState
 import org.jetbrains.compose.resources.stringResource
@@ -101,6 +107,7 @@ internal fun SettingsSectionList(
 @Composable
 internal fun settingsSectionTitle(section: SettingsSection): String = when (section) {
     SettingsSection.CONNECTION -> stringResource(Res.string.settings_section_connection_title)
+    SettingsSection.APPEARANCE -> stringResource(Res.string.settings_section_appearance_title)
     SettingsSection.API_TOKENS -> stringResource(Res.string.settings_section_api_tokens_title)
     SettingsSection.FOLDERS -> stringResource(Res.string.settings_section_folders_title)
     SettingsSection.USERS -> stringResource(Res.string.settings_section_users_title)
@@ -111,6 +118,7 @@ internal fun settingsSectionTitle(section: SettingsSection): String = when (sect
 
 internal fun settingsSectionIcon(section: SettingsSection): ImageVector = when (section) {
     SettingsSection.CONNECTION -> Icons.Default.Lock
+    SettingsSection.APPEARANCE -> Icons.Default.Palette
     SettingsSection.API_TOKENS -> Icons.Default.LockOpen
     SettingsSection.FOLDERS -> Icons.Default.Folder
     SettingsSection.USERS -> Icons.Default.Group
@@ -150,6 +158,13 @@ internal fun settingsSectionSummary(
         val fallback = stringResource(Res.string.settings_section_connection_subtitle)
         formatSettingsSummary(usernamePart, twoFactorPart, sessionPart).ifEmpty { fallback }
     }
+    SettingsSection.APPEARANCE -> stringResource(
+        when (uiState.themeMode) {
+            ThemeMode.SYSTEM -> Res.string.settings_theme_system
+            ThemeMode.LIGHT -> Res.string.settings_theme_light
+            ThemeMode.DARK -> Res.string.settings_theme_dark
+        },
+    )
     SettingsSection.API_TOKENS -> {
         when (val count = uiState.apiTokens.size) {
             0 -> stringResource(Res.string.settings_summary_api_tokens_none)

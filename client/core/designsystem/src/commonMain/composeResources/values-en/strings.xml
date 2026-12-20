@@ -7,7 +7,6 @@
     <string name="nav_files">Explorer</string>
     <string name="nav_shares">Shared links</string>
     <string name="nav_settings">Settings</string>
-    <string name="action_toggle_theme">Toggle theme</string>
     <string name="action_logout">Sign out</string>
     <string name="action_retry">Retry</string>
     <string name="action_cancel">Cancel</string>
@@ -27,7 +26,6 @@
     <string name="action_more_options">More actions</string>
     <string name="action_overwrite">Overwrite</string>
     <string name="action_download">Download</string>
-    <string name="action_refresh">Refresh</string>
 
     <string name="auth_title">Passerelle</string>
     <string name="auth_subtitle">Simple and secure file sharing</string>
@@ -542,4 +540,11 @@
     <string name="settings_api_tokens_snackbar_created">API token created.</string>
     <string name="settings_api_tokens_snackbar_revoked">API token revoked.</string>
     <string name="settings_api_tokens_snackbar_copied">Token copied to clipboard.</string>
+
+    <string name="settings_section_appearance_title">Appearance</string>
+    <string name="settings_section_appearance_subtitle">Choose the interface theme.</string>
+    <string name="settings_theme_label">Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
 </resources>

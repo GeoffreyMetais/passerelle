@@ -39,6 +39,8 @@ import fr.passerelle.client.core.domain.usecase.StartWebAuthnRegistrationUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateRootFolderUseCase
 import fr.passerelle.client.core.domain.usecase.UpdateSecurityPolicyUseCase
 import fr.passerelle.client.core.platform.SecurityKeyProvider
+import fr.passerelle.client.core.platform.ThemeMode
+import fr.passerelle.client.core.platform.ThemePreferenceStore
 import fr.passerelle.client.core.platform.WebAuthnAssertionResult
 import fr.passerelle.client.core.platform.WebAuthnRegistrationResult
 import kotlinx.coroutines.Dispatchers
@@ -662,6 +664,15 @@ private class FakeAdminOpsRepositoryForSettingsVm :
     }
 }
 
+private class FakeThemePreferenceStoreForSettingsVm : ThemePreferenceStore {
+    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    override val themeMode: StateFlow<ThemeMode> = _themeMode
+
+    override fun setThemeMode(mode: ThemeMode) {
+        _themeMode.value = mode
+    }
+}
+
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
 
@@ -672,6 +683,7 @@ class SettingsViewModelTest {
     private lateinit var adminOpsRepo: FakeAdminOpsRepositoryForSettingsVm
     private lateinit var apiTokenRepo: FakeApiTokenRepositoryForSettingsVm
     private lateinit var securityKeyProvider: FakeSecurityKeyProviderForSettingsVm
+    private lateinit var themePreferenceStore: FakeThemePreferenceStoreForSettingsVm
     private lateinit var platformActions: FakePlatformActionsForSettingsVm
     private lateinit var viewModel: SettingsViewModel
 
@@ -685,6 +697,7 @@ class SettingsViewModelTest {
         adminOpsRepo = FakeAdminOpsRepositoryForSettingsVm()
         apiTokenRepo = FakeApiTokenRepositoryForSettingsVm()
         securityKeyProvider = FakeSecurityKeyProviderForSettingsVm()
+        themePreferenceStore = FakeThemePreferenceStoreForSettingsVm()
         platformActions = FakePlatformActionsForSettingsVm()
         viewModel = SettingsViewModel(
             observeRootFoldersUseCase = ObserveRootFoldersUseCase(rootRepo),
@@ -736,6 +749,7 @@ class SettingsViewModelTest {
             createApiTokenUseCase = fr.passerelle.client.core.domain.usecase.CreateApiTokenUseCase(apiTokenRepo),
             deleteApiTokenUseCase = fr.passerelle.client.core.domain.usecase.DeleteApiTokenUseCase(apiTokenRepo),
             securityKeyProvider = securityKeyProvider,
+            themePreferenceStore = themePreferenceStore,
             platformActions = platformActions,
         )
     }
@@ -1051,11 +1065,12 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `admin sees all seven settings sections in order and navigates compact detail`() = runTest {
+    fun `admin sees all eight settings sections in order and navigates compact detail`() = runTest {
         val initial = viewModel.uiState.value
         assertEquals(
             listOf(
                 SettingsSection.CONNECTION,
+                SettingsSection.APPEARANCE,
                 SettingsSection.API_TOKENS,
                 SettingsSection.FOLDERS,
                 SettingsSection.USERS,
@@ -1067,6 +1082,10 @@ class SettingsViewModelTest {
         )
         assertEquals(SettingsSection.CONNECTION, initial.selectedSection)
         assertFalse(initial.isCompactDetailOpen)
+
+        viewModel.selectSection(SettingsSection.APPEARANCE)
+        assertEquals(SettingsSection.APPEARANCE, viewModel.uiState.value.selectedSection)
+        assertTrue(viewModel.uiState.value.isCompactDetailOpen)
 
         viewModel.selectSection(SettingsSection.API_TOKENS)
         assertEquals(SettingsSection.API_TOKENS, viewModel.uiState.value.selectedSection)
@@ -1093,7 +1112,7 @@ class SettingsViewModelTest {
     }
 
     @Test
-    fun `non-admin user sees connection and api tokens sections and cannot select admin-only sections`() = runTest {
+    fun `non-admin user sees connection, appearance, and api tokens sections and cannot select admin-only sections`() = runTest {
         authRepo.currentUser.value = fr.passerelle.client.core.domain.model.CurrentUser(
             id = "user-1",
             username = "alice",
@@ -1104,10 +1123,14 @@ class SettingsViewModelTest {
 
         val state = viewModel.uiState.value
         assertEquals(
-            listOf(SettingsSection.CONNECTION, SettingsSection.API_TOKENS),
+            listOf(SettingsSection.CONNECTION, SettingsSection.APPEARANCE, SettingsSection.API_TOKENS),
             state.availableSections,
         )
         assertEquals(SettingsSection.CONNECTION, state.selectedSection)
+
+        viewModel.selectSection(SettingsSection.APPEARANCE)
+        assertEquals(SettingsSection.APPEARANCE, viewModel.uiState.value.selectedSection)
+        assertTrue(viewModel.uiState.value.isCompactDetailOpen)
 
         viewModel.selectSection(SettingsSection.API_TOKENS)
         assertEquals(SettingsSection.API_TOKENS, viewModel.uiState.value.selectedSection)
@@ -1145,11 +1168,24 @@ class SettingsViewModelTest {
 
         val downgraded = viewModel.uiState.value
         assertEquals(
-            listOf(SettingsSection.CONNECTION, SettingsSection.API_TOKENS),
+            listOf(SettingsSection.CONNECTION, SettingsSection.APPEARANCE, SettingsSection.API_TOKENS),
             downgraded.availableSections,
         )
         assertEquals(SettingsSection.CONNECTION, downgraded.selectedSection)
         assertFalse(downgraded.isCompactDetailOpen)
+    }
+
+    @Test
+    fun `setThemeMode updates uiState and persists via themePreferenceStore`() = runTest {
+        assertEquals(ThemeMode.SYSTEM, viewModel.uiState.value.themeMode)
+
+        viewModel.setThemeMode(ThemeMode.DARK)
+        assertEquals(ThemeMode.DARK, themePreferenceStore.themeMode.value)
+        assertEquals(ThemeMode.DARK, viewModel.uiState.value.themeMode)
+
+        viewModel.setThemeMode(ThemeMode.LIGHT)
+        assertEquals(ThemeMode.LIGHT, themePreferenceStore.themeMode.value)
+        assertEquals(ThemeMode.LIGHT, viewModel.uiState.value.themeMode)
     }
 
     @Test

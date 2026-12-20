@@ -18,9 +18,11 @@ import fr.passerelle.client.core.domain.model.UserInvite
 import fr.passerelle.client.core.domain.model.UserRole
 import fr.passerelle.client.core.domain.model.UserSessionInfo
 import fr.passerelle.client.core.domain.model.Webhook
+import fr.passerelle.client.core.platform.ThemeMode
 
 enum class SettingsSection {
     CONNECTION,
+    APPEARANCE,
     API_TOKENS,
     FOLDERS,
     USERS,
@@ -32,6 +34,7 @@ enum class SettingsSection {
 fun availableSettingsSections(isAdmin: Boolean): List<SettingsSection> = if (isAdmin) {
     listOf(
         SettingsSection.CONNECTION,
+        SettingsSection.APPEARANCE,
         SettingsSection.API_TOKENS,
         SettingsSection.FOLDERS,
         SettingsSection.USERS,
@@ -42,6 +45,7 @@ fun availableSettingsSections(isAdmin: Boolean): List<SettingsSection> = if (isA
 } else {
     listOf(
         SettingsSection.CONNECTION,
+        SettingsSection.APPEARANCE,
         SettingsSection.API_TOKENS,
     )
 }
@@ -49,6 +53,7 @@ fun availableSettingsSections(isAdmin: Boolean): List<SettingsSection> = if (isA
 data class SettingsUiState(
     val selectedSection: SettingsSection = SettingsSection.CONNECTION,
     val isCompactDetailOpen: Boolean = false,
+    val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val currentUser: CurrentUser? = null,
     val sessions: List<UserSessionInfo> = emptyList(),
     val isLoadingSessions: Boolean = false,

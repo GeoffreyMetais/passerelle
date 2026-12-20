@@ -20,7 +20,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,7 +57,6 @@ import fr.passerelle.client.core.designsystem.component.PasserellePullToRefreshB
 import fr.passerelle.client.core.designsystem.component.PasserelleSearchBar
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusPill
 import fr.passerelle.client.core.designsystem.component.PasserelleStatusTone
-import fr.passerelle.client.core.designsystem.component.PasserelleToolbarButton
 import fr.passerelle.client.core.designsystem.component.SvgQrCodeView
 import fr.passerelle.client.core.designsystem.component.rememberCollapsibleHeaderState
 import fr.passerelle.client.core.designsystem.error.resolveMessage
@@ -66,7 +64,6 @@ import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
 import fr.passerelle.client.core.designsystem.resources.action_close
 import fr.passerelle.client.core.designsystem.resources.action_delete
-import fr.passerelle.client.core.designsystem.resources.action_refresh
 import fr.passerelle.client.core.designsystem.resources.action_retry
 import fr.passerelle.client.core.designsystem.resources.files_clear_search
 import fr.passerelle.client.core.designsystem.resources.requests_empty
@@ -397,11 +394,6 @@ fun SharesScreenContent(
                             placeholder = stringResource(Res.string.shares_search_placeholder),
                             clearContentDescription = stringResource(Res.string.files_clear_search),
                             modifier = Modifier.weight(1f),
-                        )
-                        PasserelleToolbarButton(
-                            tooltipText = stringResource(Res.string.action_refresh),
-                            icon = Icons.Default.Refresh,
-                            onClick = onRefresh,
                         )
                     }
 

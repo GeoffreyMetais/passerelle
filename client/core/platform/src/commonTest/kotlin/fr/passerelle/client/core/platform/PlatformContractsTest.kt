@@ -41,4 +41,38 @@ class PlatformContractsTest {
         assertEquals("https://s.domaine.fr", loader.getOrLoad())
         assertEquals(1, loadCalls)
     }
+
+    @Test
+    fun `theme preference store defaults to system, persists changes, and ignores invalid values`() {
+        val backingStore = InMemoryKeyValueStore()
+        val store = KeyValueThemePreferenceStore(backingStore)
+
+        assertEquals(ThemeMode.SYSTEM, store.themeMode.value)
+
+        store.setThemeMode(ThemeMode.DARK)
+        assertEquals(ThemeMode.DARK, store.themeMode.value)
+        assertEquals(ThemeMode.DARK, KeyValueThemePreferenceStore(backingStore).themeMode.value)
+
+        store.setThemeMode(ThemeMode.LIGHT)
+        assertEquals(ThemeMode.LIGHT, store.themeMode.value)
+        assertEquals(ThemeMode.LIGHT, KeyValueThemePreferenceStore(backingStore).themeMode.value)
+
+        backingStore.putString("theme_mode", "UNKNOWN_VALUE")
+        assertEquals(ThemeMode.SYSTEM, KeyValueThemePreferenceStore(backingStore).themeMode.value)
+    }
 }
+
+private class InMemoryKeyValueStore : LocalKeyValueStore {
+    private val map = mutableMapOf<String, String>()
+
+    override fun getString(key: String): String? = map[key]
+
+    override fun putString(key: String, value: String) {
+        map[key] = value
+    }
+
+    override fun remove(key: String) {
+        map.remove(key)
+    }
+}
+

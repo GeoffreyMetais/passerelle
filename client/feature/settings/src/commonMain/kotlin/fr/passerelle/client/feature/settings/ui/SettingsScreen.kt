@@ -17,11 +17,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -45,14 +45,13 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import fr.passerelle.client.core.designsystem.component.PasserelleToolbarButton
+import fr.passerelle.client.core.designsystem.component.PasserellePullToRefreshBox
 import fr.passerelle.client.core.designsystem.component.PlatformBackHandler
 import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
 import fr.passerelle.client.core.designsystem.error.UiError
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
 import fr.passerelle.client.core.designsystem.resources.action_delete
-import fr.passerelle.client.core.designsystem.resources.action_refresh
 import fr.passerelle.client.core.designsystem.resources.error_account_disabled
 import fr.passerelle.client.core.designsystem.resources.error_already_exists
 import fr.passerelle.client.core.designsystem.resources.error_conflict
@@ -153,6 +152,7 @@ import fr.passerelle.client.core.domain.model.UserRole
 import fr.passerelle.client.core.domain.model.UserRootPermission
 import fr.passerelle.client.core.domain.model.Webhook
 import fr.passerelle.client.core.domain.model.WebhookPreset
+import fr.passerelle.client.core.platform.ThemeMode
 import fr.passerelle.client.feature.settings.presentation.SettingsSection
 import fr.passerelle.client.feature.settings.presentation.SettingsUiEvent
 import fr.passerelle.client.feature.settings.presentation.SettingsUiState
@@ -278,6 +278,7 @@ fun SettingsRoute(
         snackbarHostState = snackbarHostState,
         onSelectSection = viewModel::selectSection,
         onCloseCompactDetail = viewModel::closeCompactDetail,
+        onThemeModeSelected = viewModel::setThemeMode,
         onRefreshAll = viewModel::refreshAll,
         onOpenChangePassword = viewModel::openChangePassword,
         onDismissChangePassword = viewModel::dismissChangePassword,
@@ -364,6 +365,7 @@ fun SettingsRoute(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreenContent(
     uiState: SettingsUiState,
@@ -371,6 +373,7 @@ fun SettingsScreenContent(
     snackbarHostState: SnackbarHostState,
     onSelectSection: (SettingsSection) -> Unit,
     onCloseCompactDetail: () -> Unit,
+    onThemeModeSelected: (ThemeMode) -> Unit = {},
     onRefreshAll: () -> Unit,
     onOpenChangePassword: () -> Unit,
     onDismissChangePassword: () -> Unit,
@@ -457,12 +460,12 @@ fun SettingsScreenContent(
 ) {
     val hasMultipleSections = uiState.availableSections.size > 1
     val showCompactBack = hasMultipleSections && !useTwoPaneLayout && uiState.isCompactDetailOpen
-    val refreshEnabled = !uiState.isLoadingRoots &&
-        !uiState.isLoadingSessions &&
-        !uiState.isLoadingAudit &&
-        !uiState.isLoadingWebhooks &&
-        !uiState.isLoadingStorage &&
-        !uiState.isLoadingApiTokens
+    val isRefreshing = uiState.isLoadingRoots ||
+        uiState.isLoadingSessions ||
+        uiState.isLoadingAudit ||
+        uiState.isLoadingWebhooks ||
+        uiState.isLoadingStorage ||
+        uiState.isLoadingApiTokens
     val settingsSubtitle = stringResource(
         if (uiState.isAdmin) Res.string.settings_subtitle else Res.string.settings_subtitle_user
     )
@@ -482,6 +485,7 @@ fun SettingsScreenContent(
             SettingsSectionDetailContent(
                 section = section,
                 uiState = uiState,
+                onThemeModeSelected = onThemeModeSelected,
                 onOpenChangePassword = onOpenChangePassword,
                 onOpenTotpSetup = onOpenTotpSetup,
                 onOpenDisableTotp = onOpenDisableTotp,
@@ -523,27 +527,33 @@ fun SettingsScreenContent(
 
         when {
             !hasMultipleSections -> {
-                Box(
+                PasserellePullToRefreshBox(
+                    isRefreshing = isRefreshing,
+                    onRefresh = onRefreshAll,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
-                        .verticalScroll(rememberScrollState()),
+                        .padding(innerPadding),
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    Column(
+                    Box(
                         modifier = Modifier
-                            .widthIn(max = 840.dp)
-                            .fillMaxWidth()
-                            .padding(horizontal = Spacing.md, vertical = Spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
+                        contentAlignment = Alignment.TopCenter,
                     ) {
-                        SettingsHeader(
-                            title = stringResource(Res.string.settings_title),
-                            subtitle = settingsSubtitle,
-                            refreshEnabled = refreshEnabled,
-                            onRefreshAll = onRefreshAll,
-                        )
-                        renderSectionDetail(SettingsSection.CONNECTION)
+                        Column(
+                            modifier = Modifier
+                                .widthIn(max = 840.dp)
+                                .fillMaxWidth()
+                                .padding(horizontal = Spacing.md, vertical = Spacing.md),
+                            verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+                        ) {
+                            SettingsHeader(
+                                title = stringResource(Res.string.settings_title),
+                                subtitle = settingsSubtitle,
+                            )
+                            renderSectionDetail(SettingsSection.CONNECTION)
+                        }
                     }
                 }
             }
@@ -565,8 +575,6 @@ fun SettingsScreenContent(
                         SettingsHeader(
                             title = stringResource(Res.string.settings_title),
                             subtitle = settingsSubtitle,
-                            refreshEnabled = refreshEnabled,
-                            onRefreshAll = onRefreshAll,
                         )
                         Row(
                             modifier = Modifier
@@ -590,15 +598,22 @@ fun SettingsScreenContent(
                             }
 
                             key(uiState.selectedSection) {
-                                Column(
+                                PasserellePullToRefreshBox(
+                                    isRefreshing = isRefreshing,
+                                    onRefresh = onRefreshAll,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .fillMaxHeight()
-                                        .verticalScroll(rememberScrollState())
-                                        .padding(bottom = Spacing.lg),
-                                    verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+                                        .fillMaxHeight(),
                                 ) {
-                                    renderSectionDetail(uiState.selectedSection)
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .verticalScroll(rememberScrollState())
+                                            .padding(bottom = Spacing.lg),
+                                        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+                                    ) {
+                                        renderSectionDetail(uiState.selectedSection)
+                                    }
                                 }
                             }
                         }
@@ -607,42 +622,17 @@ fun SettingsScreenContent(
             }
 
             !uiState.isCompactDetailOpen -> {
-                Box(
+                PasserellePullToRefreshBox(
+                    isRefreshing = isRefreshing,
+                    onRefresh = onRefreshAll,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(innerPadding)
-                        .verticalScroll(rememberScrollState()),
+                        .padding(innerPadding),
                     contentAlignment = Alignment.TopCenter,
                 ) {
-                    Column(
-                        modifier = Modifier
-                            .widthIn(max = 840.dp)
-                            .fillMaxWidth()
-                            .padding(horizontal = Spacing.md, vertical = Spacing.md),
-                        verticalArrangement = Arrangement.spacedBy(Spacing.lg),
-                    ) {
-                        SettingsHeader(
-                            title = stringResource(Res.string.settings_title),
-                            subtitle = settingsSubtitle,
-                            refreshEnabled = refreshEnabled,
-                            onRefreshAll = onRefreshAll,
-                        )
-                        SettingsSectionList(
-                            uiState = uiState,
-                            showSelectionHighlight = false,
-                            showTrailingChevron = true,
-                            onSelectSection = onSelectSection,
-                        )
-                    }
-                }
-            }
-
-            else -> {
-                key(uiState.selectedSection) {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(innerPadding)
                             .verticalScroll(rememberScrollState()),
                         contentAlignment = Alignment.TopCenter,
                     ) {
@@ -653,13 +643,50 @@ fun SettingsScreenContent(
                                 .padding(horizontal = Spacing.md, vertical = Spacing.md),
                             verticalArrangement = Arrangement.spacedBy(Spacing.lg),
                         ) {
-                            SettingsCompactDetailHeader(
-                                title = settingsSectionTitle(uiState.selectedSection),
-                                refreshEnabled = refreshEnabled,
-                                onNavigateBack = onCloseCompactDetail,
-                                onRefreshAll = onRefreshAll,
+                            SettingsHeader(
+                                title = stringResource(Res.string.settings_title),
+                                subtitle = settingsSubtitle,
                             )
-                            renderSectionDetail(uiState.selectedSection)
+                            SettingsSectionList(
+                                uiState = uiState,
+                                showSelectionHighlight = false,
+                                showTrailingChevron = true,
+                                onSelectSection = onSelectSection,
+                            )
+                        }
+                    }
+                }
+            }
+
+            else -> {
+                key(uiState.selectedSection) {
+                    PasserellePullToRefreshBox(
+                        isRefreshing = isRefreshing,
+                        onRefresh = onRefreshAll,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                        contentAlignment = Alignment.TopCenter,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState()),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .widthIn(max = 840.dp)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Spacing.md, vertical = Spacing.md),
+                                verticalArrangement = Arrangement.spacedBy(Spacing.lg),
+                            ) {
+                                SettingsCompactDetailHeader(
+                                    title = settingsSectionTitle(uiState.selectedSection),
+                                    onNavigateBack = onCloseCompactDetail,
+                                )
+                                renderSectionDetail(uiState.selectedSection)
+                            }
                         }
                     }
                 }
@@ -721,30 +748,15 @@ fun SettingsScreenContent(
 private fun SettingsHeader(
     title: String,
     subtitle: String,
-    refreshEnabled: Boolean,
-    onRefreshAll: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(Spacing.xs)) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.headlineMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.weight(1f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            PasserelleToolbarButton(
-                tooltipText = stringResource(Res.string.action_refresh),
-                icon = Icons.Default.Refresh,
-                onClick = onRefreshAll,
-                enabled = refreshEnabled,
-            )
-        }
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
         Text(
             text = subtitle,
             style = MaterialTheme.typography.bodyMedium,
@@ -756,9 +768,7 @@ private fun SettingsHeader(
 @Composable
 private fun SettingsCompactDetailHeader(
     title: String,
-    refreshEnabled: Boolean,
     onNavigateBack: () -> Unit,
-    onRefreshAll: () -> Unit,
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -783,12 +793,6 @@ private fun SettingsCompactDetailHeader(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        PasserelleToolbarButton(
-            tooltipText = stringResource(Res.string.action_refresh),
-            icon = Icons.Default.Refresh,
-            onClick = onRefreshAll,
-            enabled = refreshEnabled,
-        )
     }
 }
 
@@ -796,6 +800,7 @@ private fun SettingsCompactDetailHeader(
 private fun SettingsSectionDetailContent(
     section: SettingsSection,
     uiState: SettingsUiState,
+    onThemeModeSelected: (ThemeMode) -> Unit,
     onOpenChangePassword: () -> Unit,
     onOpenTotpSetup: () -> Unit,
     onOpenDisableTotp: () -> Unit,
@@ -864,6 +869,13 @@ private fun SettingsSectionDetailContent(
                     onRequestLogout = onRequestLogout,
                 )
             }
+        }
+
+        SettingsSection.APPEARANCE -> {
+            SettingsAppearanceCard(
+                themeMode = uiState.themeMode,
+                onThemeModeSelected = onThemeModeSelected,
+            )
         }
 
         SettingsSection.API_TOKENS -> {

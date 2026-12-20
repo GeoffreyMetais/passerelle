@@ -71,6 +71,8 @@ import fr.passerelle.client.core.domain.usecase.UpdateWebhookUseCase
 import fr.passerelle.client.core.domain.usecase.normalizeSecurityKeyName
 import fr.passerelle.client.core.platform.PlatformActions
 import fr.passerelle.client.core.platform.SecurityKeyProvider
+import fr.passerelle.client.core.platform.ThemeMode
+import fr.passerelle.client.core.platform.ThemePreferenceStore
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -133,12 +135,21 @@ class SettingsViewModel(
     private val createApiTokenUseCase: CreateApiTokenUseCase,
     private val deleteApiTokenUseCase: DeleteApiTokenUseCase,
     private val securityKeyProvider: SecurityKeyProvider,
+    private val themePreferenceStore: ThemePreferenceStore,
     private val platformActions: PlatformActions,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
-        SettingsUiState(isSecurityKeySupported = securityKeyProvider.isSupported)
+        SettingsUiState(
+            themeMode = themePreferenceStore.themeMode.value,
+            isSecurityKeySupported = securityKeyProvider.isSupported,
+        )
     )
+    private val localStateAndTheme = combine(
+        _uiState,
+        themePreferenceStore.themeMode,
+    ) { local, themeMode -> local to themeMode }
+
     private val usersAndInvites = combine(
         observeUsersUseCase(),
         observeInvitesUseCase(),
@@ -158,12 +169,12 @@ class SettingsViewModel(
     }
 
     val uiState: StateFlow<SettingsUiState> = combine(
-        _uiState,
+        localStateAndTheme,
         observeCurrentUserUseCase(),
         observeRootFoldersUseCase(),
         usersAndInvites,
         twoFactorPolicyWebhooksAndTokens,
-    ) { local, currentUser, roots, (users, invites), (twoFactorStatus, securityPolicy, webhooksAndTokens) ->
+    ) { (local, themeMode), currentUser, roots, (users, invites), (twoFactorStatus, securityPolicy, webhooksAndTokens) ->
         val (webhooks, apiTokens) = webhooksAndTokens
         val isAdmin = currentUser?.role == UserRole.ADMIN
         val sections = availableSettingsSections(isAdmin)
@@ -176,6 +187,7 @@ class SettingsViewModel(
         local.copy(
             selectedSection = effectiveSection,
             isCompactDetailOpen = effectiveCompactDetailOpen,
+            themeMode = themeMode,
             currentUser = currentUser,
             rootFolders = roots,
             users = users,
@@ -190,6 +202,7 @@ class SettingsViewModel(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
         initialValue = SettingsUiState(
+            themeMode = themePreferenceStore.themeMode.value,
             currentUser = observeCurrentUserUseCase().value,
             rootFolders = observeRootFoldersUseCase().value,
             users = observeUsersUseCase().value,
@@ -244,6 +257,10 @@ class SettingsViewModel(
         refreshSessions()
         refreshTwoFactorStatus()
         refreshApiTokens()
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        themePreferenceStore.setThemeMode(mode)
     }
 
     fun selectSection(section: SettingsSection) {

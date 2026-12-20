@@ -24,7 +24,6 @@ import androidx.compose.material.icons.filled.CreateNewFolder
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Upload
@@ -60,7 +59,6 @@ import fr.passerelle.client.core.designsystem.resources.action_copy
 import fr.passerelle.client.core.designsystem.resources.action_delete
 import fr.passerelle.client.core.designsystem.resources.action_move
 import fr.passerelle.client.core.designsystem.resources.action_new_folder
-import fr.passerelle.client.core.designsystem.resources.action_refresh
 import fr.passerelle.client.core.designsystem.resources.action_upload_files
 import fr.passerelle.client.core.designsystem.resources.action_select
 import fr.passerelle.client.core.designsystem.resources.action_select_all
@@ -117,7 +115,6 @@ internal fun FilesHeaderToolbar(
     onSortSelected: (SortOption) -> Unit,
     onToggleViewMode: () -> Unit,
     onToggleShowHidden: () -> Unit,
-    onRefresh: () -> Unit,
     onCreateFolder: () -> Unit = {},
     onUploadFiles: () -> Unit = {},
     onEnterSelectionMode: () -> Unit = {},
@@ -208,12 +205,6 @@ internal fun FilesHeaderToolbar(
                                 Icons.AutoMirrored.Filled.ViewList
                             },
                             onClick = onToggleViewMode,
-                        )
-
-                        PasserelleToolbarButton(
-                            tooltipText = stringResource(Res.string.action_refresh),
-                            icon = Icons.Default.Refresh,
-                            onClick = onRefresh,
                         )
                     }
 

@@ -56,6 +56,7 @@ val settingsModule = module {
             createApiTokenUseCase = get(),
             deleteApiTokenUseCase = get(),
             securityKeyProvider = get(),
+            themePreferenceStore = get(),
             platformActions = get(),
         )
     }

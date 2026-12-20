@@ -7,7 +7,6 @@
     <string name="nav_files">Explorateur</string>
     <string name="nav_shares">Liens partagés</string>
     <string name="nav_settings">Paramètres</string>
-    <string name="action_toggle_theme">Changer de thème</string>
     <string name="action_logout">Déconnexion</string>
     <string name="action_retry">Réessayer</string>
     <string name="action_cancel">Annuler</string>
@@ -27,7 +26,6 @@
     <string name="action_more_options">Plus d’actions</string>
     <string name="action_overwrite">Remplacer</string>
     <string name="action_download">Télécharger</string>
-    <string name="action_refresh">Rafraîchir</string>
 
     <string name="auth_title">Passerelle</string>
     <string name="auth_subtitle">Partage de fichiers simple et sécurisé</string>
@@ -542,4 +540,11 @@
     <string name="settings_api_tokens_snackbar_created">Jeton d’accès créé.</string>
     <string name="settings_api_tokens_snackbar_revoked">Jeton d’accès révoqué.</string>
     <string name="settings_api_tokens_snackbar_copied">Jeton copié dans le presse-papiers.</string>
+
+    <string name="settings_section_appearance_title">Apparence</string>
+    <string name="settings_section_appearance_subtitle">Choisissez le thème de l’interface.</string>
+    <string name="settings_theme_label">Thème</string>
+    <string name="settings_theme_system">Système</string>
+    <string name="settings_theme_light">Clair</string>
+    <string name="settings_theme_dark">Sombre</string>
 </resources>
