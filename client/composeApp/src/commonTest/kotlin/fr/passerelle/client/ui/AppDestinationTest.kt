@@ -3,6 +3,7 @@ package fr.passerelle.client.ui
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.window.core.layout.WindowWidthSizeClass
 import fr.passerelle.client.core.domain.model.RootFolder
+import fr.passerelle.client.core.platform.ThemeMode
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
@@ -163,6 +164,16 @@ class AppDestinationTest {
                 targetDestination = AppDestination.Settings,
             ),
         )
+    }
+
+    @Test
+    fun resolveDarkThemeFollowsSystemWhenSystemModeSelectedAndOverridesForLightAndDark() {
+        assertFalse(resolveDarkTheme(ThemeMode.SYSTEM, systemDark = false))
+        assertTrue(resolveDarkTheme(ThemeMode.SYSTEM, systemDark = true))
+        assertFalse(resolveDarkTheme(ThemeMode.LIGHT, systemDark = false))
+        assertFalse(resolveDarkTheme(ThemeMode.LIGHT, systemDark = true))
+        assertTrue(resolveDarkTheme(ThemeMode.DARK, systemDark = false))
+        assertTrue(resolveDarkTheme(ThemeMode.DARK, systemDark = true))
     }
 }
 

@@ -1,6 +1,8 @@
 package fr.passerelle.client.core.platform
 
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -27,6 +29,38 @@ interface LocalKeyValueStore {
     fun getString(key: String): String?
     fun putString(key: String, value: String)
     fun remove(key: String)
+}
+
+enum class ThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK,
+}
+
+interface ThemePreferenceStore {
+    val themeMode: StateFlow<ThemeMode>
+    fun setThemeMode(mode: ThemeMode)
+}
+
+class KeyValueThemePreferenceStore(
+    private val keyValueStore: LocalKeyValueStore,
+) : ThemePreferenceStore {
+    private val _themeMode = MutableStateFlow(readStored())
+    override val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
+    override fun setThemeMode(mode: ThemeMode) {
+        keyValueStore.putString(KEY_THEME_MODE, mode.name)
+        _themeMode.value = mode
+    }
+
+    private fun readStored(): ThemeMode {
+        val raw = keyValueStore.getString(KEY_THEME_MODE) ?: return ThemeMode.SYSTEM
+        return ThemeMode.entries.firstOrNull { it.name == raw } ?: ThemeMode.SYSTEM
+    }
+
+    private companion object {
+        const val KEY_THEME_MODE = "theme_mode"
+    }
 }
 
 /**

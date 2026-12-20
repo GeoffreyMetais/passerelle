@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Folder
-import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,10 +30,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
@@ -60,9 +55,7 @@ import androidx.window.core.layout.WindowWidthSizeClass
 import fr.passerelle.client.core.designsystem.component.PasserelleBrandMark
 import fr.passerelle.client.core.designsystem.component.PasserelleReadOnlyPill
 import fr.passerelle.client.core.designsystem.component.PlatformNavBackHandler
-import fr.passerelle.client.core.designsystem.component.TooltipIconButton
 import fr.passerelle.client.core.designsystem.resources.Res
-import fr.passerelle.client.core.designsystem.resources.action_toggle_theme
 import fr.passerelle.client.core.designsystem.resources.app_badge_readonly
 import fr.passerelle.client.core.designsystem.resources.app_name
 import fr.passerelle.client.core.designsystem.resources.app_readonly_pill
@@ -77,6 +70,8 @@ import fr.passerelle.client.core.domain.usecase.GetRootFoldersUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveAuthStateUseCase
 import fr.passerelle.client.core.domain.usecase.ObserveRootFoldersUseCase
 import fr.passerelle.client.core.platform.PlatformActions
+import fr.passerelle.client.core.platform.ThemeMode
+import fr.passerelle.client.core.platform.ThemePreferenceStore
 import fr.passerelle.client.feature.auth.presentation.AuthViewModel
 import fr.passerelle.client.feature.auth.ui.AuthRoute
 import fr.passerelle.client.feature.files.presentation.FilesViewModel
@@ -153,15 +148,27 @@ internal fun usesTwoPaneSettingsLayout(
     widthSizeClass: WindowWidthSizeClass,
 ): Boolean = widthSizeClass == WindowWidthSizeClass.EXPANDED
 
+internal fun resolveDarkTheme(
+    themeMode: ThemeMode,
+    systemDark: Boolean,
+): Boolean = when (themeMode) {
+    ThemeMode.SYSTEM -> systemDark
+    ThemeMode.LIGHT -> false
+    ThemeMode.DARK -> true
+}
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun PasserelleAppRoot(
     incomingShare: IncomingSharePayload? = null,
     onIncomingShareConsumed: () -> Unit = {},
 ) {
-    val systemDark = isSystemInDarkTheme()
-    var darkThemeOverride by rememberSaveable { mutableStateOf<Boolean?>(null) }
-    val useDarkTheme = darkThemeOverride ?: systemDark
+    val themePreferenceStore: ThemePreferenceStore = koinInject()
+    val themeMode by themePreferenceStore.themeMode.collectAsStateWithLifecycle()
+    val useDarkTheme = resolveDarkTheme(
+        themeMode = themeMode,
+        systemDark = isSystemInDarkTheme(),
+    )
 
     val observeAuthStateUseCase: ObserveAuthStateUseCase = koinInject()
     val refreshCurrentUserUseCase: fr.passerelle.client.core.domain.usecase.RefreshCurrentUserUseCase = koinInject()
@@ -386,13 +393,6 @@ fun PasserelleAppRoot(
                                     containerColor = MaterialTheme.colorScheme.surface,
                                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                                 ),
-                                actions = {
-                                    TooltipIconButton(
-                                        tooltipText = stringResource(Res.string.action_toggle_theme),
-                                        icon = if (useDarkTheme) Icons.Default.LightMode else Icons.Default.DarkMode,
-                                        onClick = { darkThemeOverride = !useDarkTheme },
-                                    )
-                                },
                             )
                             HorizontalDivider(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),

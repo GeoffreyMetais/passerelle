@@ -77,9 +77,25 @@ import fr.passerelle.client.core.designsystem.resources.move_to_title
 import fr.passerelle.client.core.designsystem.resources.settings_root_readonly_label
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.core.domain.model.FileItem
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
+import kotlinx.datetime.toLocalDateTime
 import org.jetbrains.compose.resources.ExperimentalResourceApi
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import org.jetbrains.compose.resources.stringResource
+import kotlin.time.Instant
+
+internal fun formatModifiedTimestamp(
+    instant: Instant,
+    timeZone: TimeZone = TimeZone.currentSystemDefault(),
+): String {
+    val local = instant.toLocalDateTime(timeZone)
+    val month = local.month.number.toString().padStart(2, '0')
+    val day = local.day.toString().padStart(2, '0')
+    val hour = local.hour.toString().padStart(2, '0')
+    val minute = local.minute.toString().padStart(2, '0')
+    return "${local.year}-$month-$day $hour:$minute"
+}
 
 @Composable
 internal fun DetailPanelDivider(
@@ -242,10 +258,16 @@ internal fun FileListRow(
                         } else {
                             formatFileSize(item.sizeBytes)
                         }
+                        val modifiedText = remember(item.modifiedAt) {
+                            formatModifiedTimestamp(item.modifiedAt)
+                        }
                         Text(
-                            text = sizeText,
+                            text = "$sizeText · $modifiedText",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         if (!item.isWritable) {
                             Icon(
@@ -434,6 +456,9 @@ internal fun FileGridCard(
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
                         )
                         if (!item.isWritable) {
                             Icon(
@@ -444,6 +469,16 @@ internal fun FileGridCard(
                             )
                         }
                     }
+                    val modifiedText = remember(item.modifiedAt) {
+                        formatModifiedTimestamp(item.modifiedAt)
+                    }
+                    Text(
+                        text = modifiedText,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
                 if (!isSelectionMode) {
                     IconButton(

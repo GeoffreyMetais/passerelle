@@ -510,7 +510,6 @@ fun FilesScreenContent(
                         onSortSelected = onSortSelected,
                         onToggleViewMode = onToggleViewMode,
                         onToggleShowHidden = onToggleShowHidden,
-                        onRefresh = onRefresh,
                         onCreateFolder = onOpenCreateFolder,
                         onUploadFiles = onUploadFilesClick,
                         onEnterSelectionMode = onEnterSelectionMode,
