@@ -812,8 +812,8 @@ Request:
 
 ### `POST /api/v1/shares/upload` (Uploaded File Share)
 Request: `multipart/form-data` containing:
-- `file`: binary file part streamed to disk (`STATE_DIR/uploads/`)
-- Optional form fields: `customSlug`, `password`, `expiresInSeconds`, `maxDownloads`.
+- `file`: binary file part spooled to disk (`STATE_DIR/spool/`) with the size limit enforced **during streaming** (constant memory, any multipart field order), then streamed into `STATE_DIR/uploads/`; the spool file is always cleaned up.
+- Optional form fields: `customSlug`, `password`, `expiresInSeconds`, `maxDownloads` (each capped at 64 KiB, `413` if exceeded).
 - Validates size <= `MAX_UPLOAD_SIZE_BYTES` (default 1 GiB). Returns `413 Payload Too Large` (`PAYLOAD_TOO_LARGE`) if exceeded.
 - `201 Created` response: `ShareDto`.
 

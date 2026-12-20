@@ -18,6 +18,7 @@ use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::{Extensions, HeaderMap, header};
 use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 #[derive(Clone)]
@@ -42,6 +43,8 @@ pub struct AppState {
     pub unlock_limiter: Arc<RateLimiter>,
     pub request_upload_limiter: Arc<RateLimiter>,
     pub trusted_proxies: Vec<IpAddr>,
+    pub upload_spool_dir: PathBuf,
+    pub max_upload_size_bytes: u64,
 }
 
 /// Bearer JWT or Personal Access Token authentication extractor for `/api/v1/*` routes.
