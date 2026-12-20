@@ -48,6 +48,7 @@ services:
     environment:
       API_BASE_URL: "${PUBLIC_BASE_URL:-http://localhost:8080}"
       WEB_BASE_PATH: "${WEB_BASE_PATH:-}"
+      CSP_MODE: "${CSP_MODE:-report-only}"
     depends_on:
       passerelle-api:
         condition: service_healthy

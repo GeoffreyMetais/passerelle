@@ -37,4 +37,45 @@ if grep -q "CACHE_NAME = 'passerelle-pwa-v1'" "${SW_JS}"; then
     exit 1
 fi
 
+
+# 4. CSP compatibility: index.html must not rely on inline scripts, inline
+#    <style> blocks or style attributes, all blocked by a strict
+#    script-src/style-src 'self' Content-Security-Policy.
+python3 - "${INDEX_HTML}" <<'PY'
+import re
+import sys
+
+html = open(sys.argv[1], encoding="utf-8").read()
+for m in re.finditer(r"<script\b[^>]*>", html):
+    tag = m.group(0)
+    if "src=" not in tag:
+        print(f"FAIL: inline <script> in index.html is blocked by CSP script-src 'self': {tag}", file=sys.stderr)
+        sys.exit(1)
+if re.search(r"<style\b", html):
+    print("FAIL: inline <style> block in index.html is blocked by CSP style-src 'self'", file=sys.stderr)
+    sys.exit(1)
+if re.search(r"\sstyle=\"", html):
+    print("FAIL: inline style attribute in index.html is blocked by CSP style-src 'self'", file=sys.stderr)
+    sys.exit(1)
+PY
+
+# 5. index.html must reference the externalized shell assets.
+if ! grep -q 'href="./splash.css"' "${INDEX_HTML}"; then
+    echo "FAIL: index.html must load ./splash.css (externalized inline styles)" >&2
+    exit 1
+fi
+if ! grep -q 'src="./sw-register.js"' "${INDEX_HTML}"; then
+    echo "FAIL: index.html must load ./sw-register.js (externalized inline script)" >&2
+    exit 1
+fi
+
+# 6. The service worker must precache the externalized assets so the offline
+#    app shell keeps working.
+for asset in splash.css sw-register.js; do
+    if ! grep -q "${asset}" "${SW_JS}"; then
+        echo "FAIL: sw.js must precache ${asset} (APP_SHELL_PATHS) for the offline shell" >&2
+        exit 1
+    fi
+done
+
 echo "PASS: all web PWA shell non-regression checks succeeded"

@@ -1,7 +1,9 @@
-const CACHE_NAME = 'passerelle-pwa-v6';
+const CACHE_NAME = 'passerelle-pwa-v7';
 const APP_SHELL_PATHS = [
   './',
   'index.html',
+  'splash.css',
+  'sw-register.js',
   'manifest.webmanifest',
   'composeApp.js',
   'icons/icon-192.png',

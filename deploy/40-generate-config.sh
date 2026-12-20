@@ -20,6 +20,23 @@ if [ -z "$CLEAN_URL" ]; then
   CLEAN_URL="http://localhost:8080"
 fi
 
+# Origin (scheme + authority) of the API, used by the CSP connect-src/img-src
+# directives so cross-origin API calls keep working in two-domain deployments.
+API_ORIGIN="$(printf '%s' "$CLEAN_URL" | sed -E 's#^([A-Za-z][A-Za-z0-9+.-]*://[^/]+).*$#\1#')"
+
+# Content-Security-Policy for the PWA shell. Report-only by default so
+# deployments can observe violations in the browser console before enforcing.
+CSP_MODE="${CSP_MODE:-report-only}"
+case "${CSP_MODE}" in
+  report-only) CSP_HEADER_NAME="Content-Security-Policy-Report-Only" ;;
+  enforce) CSP_HEADER_NAME="Content-Security-Policy" ;;
+  *)
+    echo "Invalid CSP_MODE '${CSP_MODE}' (expected 'report-only' or 'enforce')" >&2
+    exit 1
+    ;;
+esac
+CSP_VALUE="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' data: ${API_ORIGIN}; connect-src 'self' ${API_ORIGIN}; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+
 # Escape backslashes, double quotes, tabs, carriage returns, and newlines for valid JSON
 ESCAPED_URL="$(printf '%s' "$CLEAN_URL" | awk '
 BEGIN { ORS = "" }
@@ -96,6 +113,7 @@ server {
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    @CSP_HEADER@
 
     # Health check endpoint
     location = /healthz {
@@ -107,6 +125,7 @@ server {
     # Never cache runtime config, service worker, or SPA shell entrypoint
     location = /index.html {
         add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        @CSP_HEADER@
         try_files $uri =404;
     }
 
@@ -169,6 +188,7 @@ server {
     add_header X-Content-Type-Options "nosniff" always;
     add_header X-Frame-Options "SAMEORIGIN" always;
     add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+    @CSP_HEADER@
 
     # Health check endpoint (always accessible at root)
     location = /healthz {
@@ -198,6 +218,7 @@ server {
     location = ${CLEAN_WEB_PATH}/index.html {
         default_type text/html;
         add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        @CSP_HEADER@
         alias /usr/share/nginx/html/index.html;
     }
 
@@ -235,6 +256,7 @@ server {
 
     location = /index.html {
         add_header Cache-Control "no-cache, no-store, must-revalidate" always;
+        @CSP_HEADER@
         try_files \$uri =404;
     }
 
@@ -266,5 +288,10 @@ server {
 }
 EOF
 fi
+
+# Expand the CSP placeholder lines (kept as placeholders in the heredocs so the
+# quoted root-mode heredoc stays fully literal). Single-line replacement keeps
+# this sed portable across GNU, BSD and BusyBox implementations.
+sed -i "s|@CSP_HEADER@|add_header ${CSP_HEADER_NAME} \"${CSP_VALUE}\" always;|g" "$NGINX_CONF_OUT"
 
 chmod 0644 "$NGINX_CONF_OUT"

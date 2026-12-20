@@ -109,4 +109,60 @@ if ! grep -Fq "chmod -R a+rX /usr/share/nginx/html" "${DEPLOY_DIR}/Dockerfile.we
     exit 1
 fi
 
+
+# 8. CSP header is generated in report-only mode by default, allows Wasm
+#    compilation and the API origin, in root mode.
+if ! grep -q 'add_header Content-Security-Policy-Report-Only "' "${NGINX_ROOT}"; then
+    echo "FAIL: root config must carry a Content-Security-Policy-Report-Only header by default" >&2
+    exit 1
+fi
+if ! grep -q "script-src 'self' 'wasm-unsafe-eval'" "${NGINX_ROOT}"; then
+    echo "FAIL: CSP must allow Wasm compilation (script-src 'self' 'wasm-unsafe-eval')" >&2
+    exit 1
+fi
+if ! grep -q "connect-src 'self' https://s.domaine.fr;" "${NGINX_ROOT}"; then
+    echo "FAIL: CSP connect-src must include the API origin https://s.domaine.fr" >&2
+    exit 1
+fi
+# The header must also be present inside the = /index.html location, which
+# defines its own add_header directives and therefore does not inherit the
+# server-level ones.
+csp_count="$(grep -c 'Content-Security-Policy-Report-Only' "${NGINX_ROOT}")"
+if [[ "${csp_count}" -lt 2 ]]; then
+    echo "FAIL: expected CSP header at server level AND in the index.html location, got ${csp_count} occurrence(s)" >&2
+    exit 1
+fi
+
+# 9. Subpath mode: connect-src uses the API origin without its path prefix.
+if ! grep -q "connect-src 'self' https://partage.exemple.fr;" "${NGINX_SUB}"; then
+    echo "FAIL: subpath CSP connect-src must include https://partage.exemple.fr (origin of the API URL)" >&2
+    exit 1
+fi
+csp_count_sub="$(grep -c 'Content-Security-Policy-Report-Only' "${NGINX_SUB}")"
+if [[ "${csp_count_sub}" -lt 3 ]]; then
+    echo "FAIL: expected CSP header at server level AND in both index.html locations (subpath + fallback), got ${csp_count_sub}" >&2
+    exit 1
+fi
+
+# 10. CSP_MODE=enforce switches to the enforcing header name.
+NGINX_ENFORCE="${TMP_DIR}/nginx-enforce.conf"
+OUT_ENFORCE="${TMP_DIR}/enforce.json"
+CSP_MODE=enforce API_BASE_URL="https://s.domaine.fr" OUTPUT_PATH="${OUT_ENFORCE}" NGINX_CONF_OUT="${NGINX_ENFORCE}" "${TARGET_SCRIPT}"
+if ! grep -q 'add_header Content-Security-Policy "' "${NGINX_ENFORCE}"; then
+    echo "FAIL: CSP_MODE=enforce must emit an enforcing Content-Security-Policy header" >&2
+    exit 1
+fi
+if grep -q 'Content-Security-Policy-Report-Only' "${NGINX_ENFORCE}"; then
+    echo "FAIL: CSP_MODE=enforce must not emit the report-only header" >&2
+    exit 1
+fi
+
+# 11. Invalid CSP_MODE is rejected.
+NGINX_BOGUS="${TMP_DIR}/nginx-bogus.conf"
+OUT_BOGUS="${TMP_DIR}/bogus.json"
+if CSP_MODE=bogus API_BASE_URL="https://s.domaine.fr" OUTPUT_PATH="${OUT_BOGUS}" NGINX_CONF_OUT="${NGINX_BOGUS}" "${TARGET_SCRIPT}" 2>/dev/null; then
+    echo "FAIL: invalid CSP_MODE must be rejected" >&2
+    exit 1
+fi
+
 echo "PASS: all 40-generate-config.sh tests succeeded"
