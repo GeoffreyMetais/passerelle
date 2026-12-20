@@ -194,3 +194,140 @@ async fn cors_allows_configured_origin_and_rejects_unknown_origin() {
     assert_eq!(status, StatusCode::OK);
     assert!(headers.get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
 }
+
+#[tokio::test]
+async fn public_favicon_and_brand_icon_are_served_on_root_and_subpath() {
+    let root_env = TestEnv::new().await;
+    for (uri, expected_type, magic) in [
+        (
+            "/favicon.ico",
+            "image/x-icon",
+            &[0x00, 0x00, 0x01, 0x00][..],
+        ),
+        (
+            "/assets/icon.png",
+            "image/png",
+            &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a][..],
+        ),
+    ] {
+        let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+        let (status, headers, bytes) = root_env.send(req).await;
+        assert_eq!(status, StatusCode::OK, "Expected 200 on root {uri}");
+        assert_eq!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some(expected_type),
+            "Unexpected content-type on root {uri}"
+        );
+        let cache = headers
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        assert!(
+            cache.contains("public"),
+            "Expected public cache-control on root {uri}, got {cache}"
+        );
+        assert!(
+            bytes.starts_with(magic),
+            "Unexpected magic bytes on root {uri}"
+        );
+    }
+
+    let sub_env = TestEnv::with_subpath(
+        "https://partage.exemple.fr/passerelle-api",
+        "/passerelle-api",
+    )
+    .await;
+    for (uri, expected_type, magic) in [
+        (
+            "/favicon.ico",
+            "image/x-icon",
+            &[0x00, 0x00, 0x01, 0x00][..],
+        ),
+        (
+            "/passerelle-api/favicon.ico",
+            "image/x-icon",
+            &[0x00, 0x00, 0x01, 0x00][..],
+        ),
+        (
+            "/passerelle-api/assets/icon.png",
+            "image/png",
+            &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a][..],
+        ),
+    ] {
+        let req = Request::builder().uri(uri).body(Body::empty()).unwrap();
+        let (status, headers, bytes) = sub_env.send(req).await;
+        assert_eq!(status, StatusCode::OK, "Expected 200 on subpath {uri}");
+        assert_eq!(
+            headers
+                .get(header::CONTENT_TYPE)
+                .and_then(|v| v.to_str().ok()),
+            Some(expected_type),
+            "Unexpected content-type on subpath {uri}"
+        );
+        let cache = headers
+            .get(header::CACHE_CONTROL)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        assert!(
+            cache.contains("public"),
+            "Expected public cache-control on subpath {uri}, got {cache}"
+        );
+        assert!(
+            bytes.starts_with(magic),
+            "Unexpected magic bytes on subpath {uri}"
+        );
+    }
+
+    // Create a public share and verify HTML references the prefixed favicon and icon
+    let login_req = Request::builder()
+        .method("POST")
+        .uri("/passerelle-api/api/v1/auth/login")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "username": "admin",
+                "password": "super-admin-password",
+                "deviceName": "IconTest"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let (status, _, bytes) = sub_env.send(login_req).await;
+    assert_eq!(status, StatusCode::OK);
+    let auth_json: Value = serde_json::from_slice(&bytes).unwrap();
+    let access = auth_json["accessToken"].as_str().unwrap().to_string();
+
+    let create_req = Request::builder()
+        .method("POST")
+        .uri("/passerelle-api/api/v1/shares")
+        .header(header::AUTHORIZATION, format!("Bearer {access}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "relativePath": "readme.txt",
+                "customSlug": "icon-check"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let (status, _, _) = sub_env.send(create_req).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let page_req = Request::builder()
+        .uri("/passerelle-api/icon-check")
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, bytes) = sub_env.send(page_req).await;
+    assert_eq!(status, StatusCode::OK);
+    let html = String::from_utf8(bytes).unwrap();
+    assert!(
+        html.contains(r#"href="/passerelle-api/favicon.ico""#),
+        "Expected prefixed favicon link in share HTML"
+    );
+    assert!(
+        html.contains(r#"src="/passerelle-api/assets/icon.png""#),
+        "Expected prefixed brand icon image in share HTML"
+    );
+}

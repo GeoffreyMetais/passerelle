@@ -1,9 +1,11 @@
-const CACHE_NAME = 'passerelle-pwa-v6';
+const CACHE_NAME = 'passerelle-pwa-v7';
 const APP_SHELL_PATHS = [
   './',
   'index.html',
   'manifest.webmanifest',
   'composeApp.js',
+  'favicon.ico',
+  'icons/apple-touch-icon.png',
   'icons/icon-192.png',
   'icons/icon-512.png',
   'icons/icon-512-maskable.png',

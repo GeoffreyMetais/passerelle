@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/passerelle-icon.png" alt="Passerelle" width="120" height="120" />
+</p>
+
 # Passerelle
 
 **Passerelle** is a self-hosted secure file and folder sharing solution, built around per-root access control (`:ro` read-only mounts/suffixes or `:rw` writable directories), a high-performance **Rust** backend, a **Kotlin Multiplatform** client (native Android app + **Progressive Web App** `wasmJs` Material Design 3 Adaptive), and an official **Rust CLI** (`passerelle`).

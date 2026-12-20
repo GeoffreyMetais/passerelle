@@ -25,6 +25,42 @@ use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
 const UNLOCK_COOKIE_PREFIX: &str = "passerelle_unlock_";
+const FAVICON_ICO: &[u8] = include_bytes!("assets/favicon.ico");
+const BRAND_ICON_PNG: &[u8] = include_bytes!("assets/icon-64.png");
+const PUBLIC_ICON_CACHE_CONTROL: &str = "public, max-age=604800";
+
+pub async fn favicon() -> Response {
+    (
+        StatusCode::OK,
+        [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("image/x-icon"),
+            ),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static(PUBLIC_ICON_CACHE_CONTROL),
+            ),
+        ],
+        FAVICON_ICO,
+    )
+        .into_response()
+}
+
+pub async fn brand_icon() -> Response {
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, HeaderValue::from_static("image/png")),
+            (
+                header::CACHE_CONTROL,
+                HeaderValue::from_static(PUBLIC_ICON_CACHE_CONTROL),
+            ),
+        ],
+        BRAND_ICON_PNG,
+    )
+        .into_response()
+}
 
 #[derive(Template)]
 #[template(path = "share.html")]
