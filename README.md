@@ -251,6 +251,8 @@ cd client
 
 The production PWA bundle is generated in `client/composeApp/build/dist/wasmJs/productionExecutable/`.
 
+**Android cleartext policy**: release builds block cleartext HTTP (the Android default since `targetSdk 28`); only `debug` builds allow `http://` server URLs (see `androidApp/src/debug/res/xml/network_security_config.xml`). Point the Android app at an `https://` origin (e.g. behind the Caddy/Nginx reverse proxy above) for release usage.
+
 ### Tests for the Nginx entrypoint script (`deploy/`)
 
 ```bash
