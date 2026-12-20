@@ -216,6 +216,11 @@ pub async fn build_app_with_limits(
 
     let public_path_prefix = extract_url_path_prefix(&config.public_base_url);
 
+    let upload_spool_dir = config.state_dir.join("spool");
+    tokio::fs::create_dir_all(&upload_spool_dir)
+        .await
+        .map_err(|e| DomainError::Internal(format!("Failed to create upload spool dir: {e}")))?;
+
     let state = AppState {
         auth,
         api_tokens,
@@ -239,6 +244,9 @@ pub async fn build_app_with_limits(
             unlock_max_requests.max(30),
             rate_window,
         )),
+        trusted_proxies: config.trusted_proxies.clone(),
+        upload_spool_dir,
+        max_upload_size_bytes: config.max_upload_size_bytes,
     };
 
     Ok(build_router(

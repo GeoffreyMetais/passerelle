@@ -40,6 +40,23 @@ impl TestEnv {
         public_base_url: &str,
         base_path: &str,
     ) -> Self {
+        Self::with_options_and(login_max, unlock_max, public_base_url, base_path, |_| {}).await
+    }
+
+    pub async fn with_max_upload_size(max_upload_size_bytes: u64) -> Self {
+        Self::with_options_and(50, 50, "https://s.domaine.fr", "", move |config| {
+            config.max_upload_size_bytes = max_upload_size_bytes;
+        })
+        .await
+    }
+
+    async fn with_options_and(
+        login_max: usize,
+        unlock_max: usize,
+        public_base_url: &str,
+        base_path: &str,
+        configure: impl FnOnce(&mut Config),
+    ) -> Self {
         let data_dir = TempDir::new().unwrap();
         let state_dir = TempDir::new().unwrap();
         let outside_dir = TempDir::new().unwrap();
@@ -72,7 +89,7 @@ impl TestEnv {
         std::os::unix::fs::symlink(&outside_secret, data_dir.path().join("escape_symlink"))
             .unwrap();
 
-        let config = Config {
+        let mut config = Config {
             bind_addr: SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0),
             data_dirs: vec![passerelle_backend::infrastructure::config::DataDirConfig {
                 name: None,
@@ -90,6 +107,7 @@ impl TestEnv {
             search_index_refresh_secs: 0,
             ..Config::default()
         };
+        configure(&mut config);
 
         let app = build_app_with_limits(&config, login_max, unlock_max, Duration::from_secs(60))
             .await
@@ -101,6 +119,10 @@ impl TestEnv {
             _outside_dir: outside_dir,
             app,
         }
+    }
+
+    pub fn state_dir(&self) -> &std::path::Path {
+        self._state_dir.path()
     }
 
     pub async fn send(&self, req: Request<Body>) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {

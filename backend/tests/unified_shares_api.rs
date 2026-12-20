@@ -160,3 +160,138 @@ async fn unified_text_and_uploaded_file_shares_lifecycle() {
     let (status, _, _) = env.send(missing_req).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn upload_share_rejects_oversized_multipart_text_field() {
+    let env = TestEnv::new().await;
+    let (access, _) = env.login().await;
+
+    // A valid small file part plus an unrelated text field far above any
+    // reasonable form-field size: it must be rejected instead of being
+    // buffered whole in memory.
+    let boundary = "----PasserelleTextCapBoundary";
+    let padding = "x".repeat(100 * 1024);
+    let multipart_body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"ok.txt\"\r\nContent-Type: text/plain\r\n\r\nhello\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"padding\"\r\n\r\n{padding}\r\n--{boundary}--\r\n"
+    );
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/shares/upload")
+        .header(header::AUTHORIZATION, format!("Bearer {access}"))
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(multipart_body))
+        .unwrap();
+    let (status, _, _) = env.send(req).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+}
+
+#[tokio::test]
+async fn upload_share_accepts_file_field_before_text_fields() {
+    let env = TestEnv::new().await;
+    let (access, _) = env.login().await;
+
+    // The file part arrives BEFORE the text fields: multipart ordering must
+    // not matter (this is what requires spooling the file to disk).
+    let boundary = "----PasserelleOrderBoundary";
+    let multipart_body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"ordered.txt\"\r\nContent-Type: text/plain\r\n\r\nordered content\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"customSlug\"\r\n\r\nordered-upload-slug\r\n--{boundary}--\r\n"
+    );
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/shares/upload")
+        .header(header::AUTHORIZATION, format!("Bearer {access}"))
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(multipart_body))
+        .unwrap();
+    let (status, _, bytes) = env.send(req).await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "upload failed: {}",
+        String::from_utf8_lossy(&bytes)
+    );
+    let share: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(share["slug"], "ordered-upload-slug");
+    assert_eq!(share["kind"], "uploadedFile");
+}
+
+#[tokio::test]
+async fn upload_share_enforces_size_limit_without_spool_residue() {
+    let env = TestEnv::with_max_upload_size(1024).await;
+    let (access, _) = env.login().await;
+
+    let boundary = "----PasserelleSizeCapBoundary";
+    let big_content = "A".repeat(4096);
+    let multipart_body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"big.txt\"\r\nContent-Type: text/plain\r\n\r\n{big_content}\r\n--{boundary}--\r\n"
+    );
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/shares/upload")
+        .header(header::AUTHORIZATION, format!("Bearer {access}"))
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(multipart_body))
+        .unwrap();
+    let (status, _, _) = env.send(req).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+
+    // No share was created
+    let list_req = Request::builder()
+        .uri("/api/v1/shares")
+        .header(header::AUTHORIZATION, format!("Bearer {access}"))
+        .body(Body::empty())
+        .unwrap();
+    let (_, _, bytes) = env.send(list_req).await;
+    let list: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(list["shares"].as_array().unwrap().len(), 0);
+
+    // No temporary spool file was left behind
+    let spool_dir = env.state_dir().join("spool");
+    if spool_dir.exists() {
+        let residue = std::fs::read_dir(&spool_dir).unwrap().count();
+        assert_eq!(residue, 0, "spool directory must not keep residue");
+    }
+}
+
+#[tokio::test]
+async fn upload_share_leaves_spool_dir_empty_after_success() {
+    let env = TestEnv::new().await;
+    let (access, _) = env.login().await;
+
+    let boundary = "----PasserelleSpoolCleanBoundary";
+    let multipart_body = format!(
+        "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"clean.txt\"\r\nContent-Type: text/plain\r\n\r\nclean content\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"customSlug\"\r\n\r\nclean-upload-slug\r\n--{boundary}--\r\n"
+    );
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/shares/upload")
+        .header(header::AUTHORIZATION, format!("Bearer {access}"))
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(multipart_body))
+        .unwrap();
+    let (status, _, bytes) = env.send(req).await;
+    assert_eq!(
+        status,
+        StatusCode::CREATED,
+        "upload failed: {}",
+        String::from_utf8_lossy(&bytes)
+    );
+
+    // The spooled temporary file must be cleaned up once the share is stored.
+    let spool_dir = env.state_dir().join("spool");
+    assert!(spool_dir.exists(), "spool directory should exist");
+    let residue = std::fs::read_dir(&spool_dir).unwrap().count();
+    assert_eq!(residue, 0, "spool directory must be empty after upload");
+}
