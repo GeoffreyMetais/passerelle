@@ -58,6 +58,7 @@ data class SharesUiState(
     val filteredShares: List<ShareLink> = emptyList(),
     val fileRequests: List<fr.passerelle.client.core.domain.model.FileRequest> = emptyList(),
     val isLoadingRequests: Boolean = false,
+    val requestsError: UiError? = null,
     val editingRequest: EditFileRequestDialogState? = null,
     val deletingRequest: fr.passerelle.client.core.domain.model.FileRequest? = null,
     val filter: ShareFilter = ShareFilter.ALL,

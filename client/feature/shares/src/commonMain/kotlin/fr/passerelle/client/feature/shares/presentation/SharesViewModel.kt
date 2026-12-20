@@ -520,7 +520,7 @@ class SharesViewModel(
 
     fun onTabSelected(tab: SharesTab) {
         _uiState.update { it.copy(activeTab = tab) }
-        if (tab == SharesTab.REQUESTS && _uiState.value.fileRequests.isEmpty()) {
+        if (tab == SharesTab.REQUESTS) {
             loadFileRequests()
         }
     }
@@ -528,11 +528,11 @@ class SharesViewModel(
     fun loadFileRequests() {
         val useCase = refreshFileRequestsUseCase ?: return
         viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingRequests = true) }
+            _uiState.update { it.copy(isLoadingRequests = true, requestsError = null) }
             useCase()
-                .onSuccess { _uiState.update { it.copy(isLoadingRequests = false) } }
+                .onSuccess { _uiState.update { it.copy(isLoadingRequests = false, requestsError = null) } }
                 .onError { err ->
-                    _uiState.update { it.copy(isLoadingRequests = false, error = err.toSharesUiError()) }
+                    _uiState.update { it.copy(isLoadingRequests = false, requestsError = err.toSharesUiError()) }
                 }
         }
     }

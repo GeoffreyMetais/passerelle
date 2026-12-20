@@ -430,15 +430,87 @@ class SharesViewModelTest {
         testScheduler.advanceUntilIdle()
         assertTrue(vm.uiState.value.fileRequests.isEmpty())
     }
+
+    @Test
+    fun `selecting requests tab always refreshes even when requests list is non-empty`() = runTest {
+        val reqRepo = FakeFileRequestRepositoryForSharesVm()
+        val vm = SharesViewModel(
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            updateShareUseCase = UpdateShareUseCase(shareRepo),
+            deleteShareUseCase = DeleteShareUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            createTextShareUseCase = CreateTextShareUseCase(shareRepo),
+            uploadAndShareFileUseCase = UploadAndShareFileUseCase(shareRepo),
+            textCryptoProvider = crypto,
+            platformActions = platform,
+            observeFileRequestsUseCase = fr.passerelle.client.core.domain.usecase.ObserveFileRequestsUseCase(reqRepo),
+            refreshFileRequestsUseCase = fr.passerelle.client.core.domain.usecase.RefreshFileRequestsUseCase(reqRepo),
+            updateFileRequestUseCase = fr.passerelle.client.core.domain.usecase.UpdateFileRequestUseCase(reqRepo),
+            deleteFileRequestUseCase = fr.passerelle.client.core.domain.usecase.DeleteFileRequestUseCase(reqRepo),
+            getFileRequestQrSvgUseCase = fr.passerelle.client.core.domain.usecase.GetFileRequestQrSvgUseCase(reqRepo),
+        )
+        reqRepo.createFileRequest(
+            fr.passerelle.client.core.domain.model.CreateFileRequestParams(
+                destinationPath = "Inbox",
+                title = "Existing Drop",
+            )
+        )
+        testScheduler.advanceUntilIdle()
+        val callsBefore = reqRepo.getFileRequestsCalls
+
+        vm.onTabSelected(SharesTab.REQUESTS)
+        testScheduler.advanceUntilIdle()
+
+        assertEquals(callsBefore + 1, reqRepo.getFileRequestsCalls)
+    }
+
+    @Test
+    fun `loadFileRequests sets requestsError separately from share error and clears on success`() = runTest {
+        val reqRepo = FakeFileRequestRepositoryForSharesVm()
+        reqRepo.nextGetRequestsError = AppError.NetworkError
+        val vm = SharesViewModel(
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            updateShareUseCase = UpdateShareUseCase(shareRepo),
+            deleteShareUseCase = DeleteShareUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            createTextShareUseCase = CreateTextShareUseCase(shareRepo),
+            uploadAndShareFileUseCase = UploadAndShareFileUseCase(shareRepo),
+            textCryptoProvider = crypto,
+            platformActions = platform,
+            observeFileRequestsUseCase = fr.passerelle.client.core.domain.usecase.ObserveFileRequestsUseCase(reqRepo),
+            refreshFileRequestsUseCase = fr.passerelle.client.core.domain.usecase.RefreshFileRequestsUseCase(reqRepo),
+            updateFileRequestUseCase = fr.passerelle.client.core.domain.usecase.UpdateFileRequestUseCase(reqRepo),
+            deleteFileRequestUseCase = fr.passerelle.client.core.domain.usecase.DeleteFileRequestUseCase(reqRepo),
+            getFileRequestQrSvgUseCase = fr.passerelle.client.core.domain.usecase.GetFileRequestQrSvgUseCase(reqRepo),
+        )
+        testScheduler.advanceUntilIdle()
+
+        assertNotNull(vm.uiState.value.requestsError)
+        assertNull(vm.uiState.value.error)
+
+        reqRepo.nextGetRequestsError = null
+        vm.loadFileRequests()
+        testScheduler.advanceUntilIdle()
+
+        assertNull(vm.uiState.value.requestsError)
+    }
 }
 
 private class FakeFileRequestRepositoryForSharesVm :
     fr.passerelle.client.core.domain.repository.FileRequestRepository {
     private val flow = MutableStateFlow<List<fr.passerelle.client.core.domain.model.FileRequest>>(emptyList())
+    var getFileRequestsCalls: Int = 0
+    var nextGetRequestsError: AppError? = null
 
     override fun observeFileRequests() = flow
 
-    override suspend fun getFileRequests() = Resource.Success(flow.value)
+    override suspend fun getFileRequests(): Resource<List<fr.passerelle.client.core.domain.model.FileRequest>> {
+        getFileRequestsCalls += 1
+        nextGetRequestsError?.let { return Resource.Error(it) }
+        return Resource.Success(flow.value)
+    }
 
     override suspend fun createFileRequest(
         params: fr.passerelle.client.core.domain.model.CreateFileRequestParams,

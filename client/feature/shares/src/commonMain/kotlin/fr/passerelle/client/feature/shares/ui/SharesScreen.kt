@@ -264,12 +264,15 @@ fun SharesScreenContent(
 ) {
     val totalCount = uiState.allShares.size
     val activeCount = remember(uiState.allShares) { uiState.allShares.count { it.isActive } }
+    val activeRequestsCount = remember(uiState.fileRequests) { uiState.fileRequests.count { it.isActive } }
     val inactiveCount = totalCount - activeCount
     val gridState = rememberLazyGridState()
+    val requestsGridState = rememberLazyGridState()
     val collapsibleHeaderState = rememberCollapsibleHeaderState(
         canCollapse = {
+            val activeGrid = if (uiState.activeTab == SharesTab.REQUESTS) requestsGridState else gridState
             uiState.searchQuery.isBlank() &&
-                (gridState.canScrollForward || gridState.canScrollBackward)
+                (activeGrid.canScrollForward || activeGrid.canScrollBackward)
         },
     )
     var showFabMenu by remember { mutableStateOf(false) }
@@ -278,6 +281,10 @@ fun SharesScreenContent(
         if (uiState.searchQuery.isNotBlank()) {
             collapsibleHeaderState.expand()
         }
+    }
+
+    LaunchedEffect(uiState.activeTab) {
+        collapsibleHeaderState.expand()
     }
 
     Scaffold(
@@ -341,15 +348,37 @@ fun SharesScreenContent(
                     style = MaterialTheme.typography.headlineMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
-                val activeBadgeLabel = if (activeCount == 1) {
+                val badgeCount = if (uiState.activeTab == SharesTab.REQUESTS) activeRequestsCount else activeCount
+                val activeBadgeLabel = if (badgeCount == 1) {
                     stringResource(Res.string.shares_active_count_single)
                 } else {
-                    stringResource(Res.string.shares_active_count, activeCount)
+                    stringResource(Res.string.shares_active_count, badgeCount)
                 }
                 PasserelleStatusPill(
                     label = activeBadgeLabel,
                     tone = PasserelleStatusTone.PRIMARY,
                 )
+            }
+
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Spacing.md, vertical = Spacing.xs),
+            ) {
+                SegmentedButton(
+                    selected = uiState.activeTab == SharesTab.SHARES,
+                    onClick = { onTabSelected(SharesTab.SHARES) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                ) {
+                    Text(stringResource(Res.string.shares_tab_shares))
+                }
+                SegmentedButton(
+                    selected = uiState.activeTab == SharesTab.REQUESTS,
+                    onClick = { onTabSelected(SharesTab.REQUESTS) },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                ) {
+                    Text(stringResource(Res.string.shares_tab_requests))
+                }
             }
 
             PasserelleCollapsibleSection(state = collapsibleHeaderState) {
@@ -368,23 +397,6 @@ fun SharesScreenContent(
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-
-                    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                        SegmentedButton(
-                            selected = uiState.activeTab == SharesTab.SHARES,
-                            onClick = { onTabSelected(SharesTab.SHARES) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        ) {
-                            Text(stringResource(Res.string.shares_tab_shares))
-                        }
-                        SegmentedButton(
-                            selected = uiState.activeTab == SharesTab.REQUESTS,
-                            onClick = { onTabSelected(SharesTab.REQUESTS) },
-                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        ) {
-                            Text(stringResource(Res.string.shares_tab_requests))
-                        }
-                    }
 
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -461,6 +473,21 @@ fun SharesScreenContent(
                         }
                     }
                     when {
+                        uiState.requestsError != null && filteredRequests.isEmpty() -> {
+                            Column(
+                                modifier = Modifier.align(Alignment.Center).padding(Spacing.lg),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(Spacing.md),
+                            ) {
+                                Text(
+                                    text = uiState.requestsError.resolveMessage(),
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                                FilledTonalButton(onClick = onRefresh) {
+                                    Text(stringResource(Res.string.action_retry))
+                                }
+                            }
+                        }
                         !uiState.isLoadingRequests && filteredRequests.isEmpty() -> {
                             Text(
                                 text = stringResource(Res.string.requests_empty),
@@ -471,6 +498,7 @@ fun SharesScreenContent(
                         }
                         else -> {
                             LazyVerticalGrid(
+                                state = requestsGridState,
                                 columns = GridCells.Adaptive(minSize = 340.dp),
                                 modifier = Modifier.fillMaxSize(),
                                 contentPadding = PaddingValues(Spacing.md),
