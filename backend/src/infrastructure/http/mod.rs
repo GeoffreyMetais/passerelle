@@ -273,6 +273,8 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
             "/d/{slug}/thumb",
             get(handlers_public::get_public_share_thumbnail),
         )
+        .route("/favicon.ico", get(handlers_public::favicon))
+        .route("/assets/icon.png", get(handlers_public::brand_icon))
         .route("/{slug}", get(handlers_public::get_public_share))
         .route("/{slug}/unlock", post(handlers_public::unlock_public_share))
         .route("/{slug}/reveal", post(handlers_public::reveal_public_share))
@@ -284,6 +286,7 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
     } else {
         Router::new()
             .route("/health", get(handlers_auth::health))
+            .route("/favicon.ico", get(handlers_public::favicon))
             .nest(&normalized_base, app_routes)
     };
 
