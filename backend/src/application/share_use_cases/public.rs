@@ -113,7 +113,11 @@ impl ShareUseCases {
             }
         }
 
-        if !is_range_continuation {
+        // Range resumes only skip quota accounting when the share has no download quota:
+        // with `maxDownloads` set, every request counts so sending a `Range` header
+        // cannot bypass the quota (a suffix range can even return the whole file).
+        let resume_exempt = is_range_continuation && share.max_downloads.is_none();
+        if !resume_exempt {
             let incremented = self.shares.increment_download_atomic(share.id, now).await?;
             if !incremented {
                 if let Some(fresh) = self.shares.find_by_id(share.id).await? {
@@ -340,7 +344,8 @@ impl ShareUseCases {
     }
 
     /// Resolves a single file inside a shared directory, collection, or single-file share.
-    /// Increments `download_count` ONLY when `!inline && !is_range_continuation`.
+    /// Increments `download_count` ONLY when `!inline` and the range resume is exempt
+    /// (i.e. the share has no `maxDownloads` quota to protect).
     pub async fn resolve_public_item(
         &self,
         raw_slug: &str,
@@ -354,7 +359,8 @@ impl ShareUseCases {
             .resolve_public_item_checked(raw_slug, unlock_cookie, provided_password, raw_item_path)
             .await?;
 
-        if !inline && !is_range_continuation {
+        let resume_exempt = is_range_continuation && share.max_downloads.is_none();
+        if !inline && !resume_exempt {
             self.commit_public_download(share.id).await?;
         }
 

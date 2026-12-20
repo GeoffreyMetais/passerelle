@@ -49,6 +49,7 @@ impl AdminOpsEnv {
             allowed_origins: vec!["http://localhost:3000".to_string()],
             search_index_refresh_secs: 0,
             webhook_allow_private_networks: allow_private_webhooks,
+            trusted_proxies: vec![IpAddr::V4(Ipv4Addr::LOCALHOST)],
             ..Config::default()
         };
 
@@ -64,6 +65,13 @@ impl AdminOpsEnv {
     }
 
     async fn send(&self, req: Request<Body>) -> (StatusCode, HeaderMap, Vec<u8>) {
+        // Simulate a trusted reverse proxy peer so X-Forwarded-For is honored.
+        let mut req = req;
+        req.extensions_mut()
+            .insert(axum::extract::ConnectInfo(SocketAddr::new(
+                IpAddr::V4(Ipv4Addr::LOCALHOST),
+                8080,
+            )));
         let resp = self.app.clone().oneshot(req).await.unwrap();
         let status = resp.status();
         let headers = resp.headers().clone();

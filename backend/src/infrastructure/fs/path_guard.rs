@@ -374,7 +374,9 @@ pub fn is_path_os_read_only(path: &Path) -> bool {
         return (initialized.f_flag & libc::ST_RDONLY) != 0;
     }
 
-    false
+    // Fail closed: when the mount flags cannot be determined, treat the path as
+    // read-only so mutation attempts are refused instead of being attempted.
+    true
 }
 
 #[cfg(not(unix))]

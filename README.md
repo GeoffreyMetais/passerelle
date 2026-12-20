@@ -46,7 +46,7 @@ Passerelle strictly separates the admin interface (PWA) from the API server and 
   - Each root can be locked read-only (via the `:ro` suffix in `DATA_DIRS`, a Docker `:ro` volume mount, or OS permissions), and every path is canonically validated (`PathGuard` with `canonicalize` + `starts_with`) to prevent any *path traversal*.
   - Writable (`:rw`) roots unlock multi-file upload, folder creation, rename, copy/move, delete with active-share impact preview, automatic share-path sync on rename/move and revocation on delete, plus an inline UTF-8 text/code/Markdown editor with optimistic concurrency (`expectedModifiedAt`).
 - **On-the-fly ZIP64 streaming with no temporary storage**: folder shares are streamed directly over HTTP (`async_zip` in `Stored` mode) at constant memory usage, while skipping hidden NAS files and respecting the configurable `MAX_ZIP_SIZE_BYTES` limit.
-- **Download resume (`Range` / `206 Partial Content`)**: individual files support byte-range requests without double-counting quota on resumes (`bytes=N-` with `N > 0`).
+- **Download resume (`Range` / `206 Partial Content`)**: individual files support byte-range requests. On shares **without** a download quota, resumes (`bytes=N-` with `N > 0`) are not double-counted; on shares **with** `maxDownloads`, every request counts (fail-closed) so a `Range` header cannot bypass the quota.
 - **Full access control on links**:
   - Custom or short random slug (8 characters) with reserved-route protection (`api`, `d`, `r`, `health`, `assets`, `robots.txt`, `favicon.ico`).
   - UTC expiration date and maximum download quota decremented atomically in SQLite.
@@ -145,6 +145,8 @@ curl -fsS http://127.0.0.1:3000/passerelle/config.json
 ## Reverse-Proxy Configuration (TLS)
 
 The snippets below route `https://partage.exemple.fr/passerelle` to `127.0.0.1:${WEB_PORT}` (`3000`) and `https://partage.exemple.fr/passerelle-api` to `127.0.0.1:${API_PORT}` (`8080`) without path rewriting (both services natively handle their respective subdirectory).
+
+> **Client IP & rate limiting**: the API only trusts `X-Forwarded-For` / `X-Real-IP` when the direct peer is listed in `TRUSTED_PROXY_IPS` (e.g. `127.0.0.1,::1` for the snippets below). Otherwise these headers are ignored — otherwise anyone could spoof them to bypass login/unlock rate limiting. When the API is exposed directly (no proxy), leave `TRUSTED_PROXY_IPS` empty.
 
 ### Option A — Caddy (`Caddyfile`)
 
@@ -248,6 +250,8 @@ cd client
 ```
 
 The production PWA bundle is generated in `client/composeApp/build/dist/wasmJs/productionExecutable/`.
+
+**Android cleartext policy**: release builds block cleartext HTTP (the Android default since `targetSdk 28`); only `debug` builds allow `http://` server URLs (see `androidApp/src/debug/res/xml/network_security_config.xml`). Point the Android app at an `https://` origin (e.g. behind the Caddy/Nginx reverse proxy above) for release usage.
 
 ### Tests for the Nginx entrypoint script (`deploy/`)
 

@@ -243,7 +243,8 @@ async fn browsable_folder_blocks_traversal_and_preserves_quota() {
     let shares: Value = serde_json::from_slice(&list_body).unwrap();
     assert_eq!(shares["shares"][0]["downloadCount"], 0);
 
-    // 6. Range continuation does NOT consume quota; full download increments quota to 1
+    // 6. With maxDownloads set, a range request is NOT exempt (fail-closed):
+    // it consumes the quota, so the next full download is rejected.
     let (st, _, range_data) = env
         .send(
             Request::builder()
@@ -256,7 +257,7 @@ async fn browsable_folder_blocks_traversal_and_preserves_quota() {
     assert_eq!(st, StatusCode::PARTIAL_CONTENT);
     assert_eq!(range_data, b"ABCDEF");
 
-    let (st, _, data) = env
+    let (st, _, _) = env
         .send(
             Request::builder()
                 .uri("/d/album-pub/item?path=hello.txt")
@@ -264,8 +265,7 @@ async fn browsable_folder_blocks_traversal_and_preserves_quota() {
                 .unwrap(),
         )
         .await;
-    assert_eq!(st, StatusCode::OK);
-    assert_eq!(data, b"0123456789ABCDEF");
+    assert_eq!(st, StatusCode::GONE);
 
     let (st, _, list_body) = env
         .send(

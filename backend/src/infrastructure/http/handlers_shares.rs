@@ -5,15 +5,20 @@ use crate::application::share_use_cases::{
     CreateUploadedFileShareCommand, ShareDto, UpdateShareCommand,
 };
 use crate::domain::errors::DomainError;
+use crate::infrastructure::fs::{SpooledUpload, spool_upload_stream};
 use crate::infrastructure::http::error::ApiError;
 use crate::infrastructure::http::state::{AppState, AuthUser, extract_client_ip};
 use axum::Json;
+use axum::extract::multipart::Field;
 use axum::extract::{Multipart, Path, Query, State};
 use axum::http::{Extensions, HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
+use futures::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::net::IpAddr;
+use tokio::io::AsyncReadExt;
+use tokio_util::io::StreamReader;
 use uuid::Uuid;
 
 fn record_share_created(
@@ -109,7 +114,7 @@ pub async fn create_uploaded_file_share(
     let mut password = None;
     let mut expires_in_seconds = None;
     let mut max_downloads = None;
-    let mut file_bytes = None;
+    let mut spool: Option<SpooledUpload> = None;
 
     while let Some(field) = multipart
         .next_field()
@@ -126,13 +131,22 @@ pub async fn create_uploaded_file_share(
             if let Some(m) = field.content_type() {
                 mime_type = Some(m.to_string());
             }
-            let bytes = field
-                .bytes()
+            // Stream the file part to a temporary spool file instead of
+            // buffering it whole in memory; the size limit is enforced while
+            // writing, and the spool file is removed on drop.
+            let byte_stream = field.map_err(std::io::Error::other);
+            let mut reader = StreamReader::new(byte_stream);
+            spool = Some(
+                spool_upload_stream(
+                    &state.upload_spool_dir,
+                    &mut reader,
+                    state.max_upload_size_bytes,
+                )
                 .await
-                .map_err(|e| ApiError(DomainError::ValidationError(e.to_string())))?;
-            file_bytes = Some(bytes);
+                .map_err(ApiError)?,
+            );
         } else {
-            let text = field.text().await.unwrap_or_default();
+            let text = read_capped_text_field(field).await?;
             match name.as_str() {
                 "customSlug" => custom_slug = Some(text).filter(|s| !s.is_empty()),
                 "password" => password = Some(text).filter(|s| !s.is_empty()),
@@ -143,13 +157,11 @@ pub async fn create_uploaded_file_share(
         }
     }
 
-    let Some(bytes) = file_bytes else {
+    let Some(mut spool) = spool else {
         return Err(ApiError(DomainError::ValidationError(
             "Missing file part in multipart upload".to_string(),
         )));
     };
-
-    let mut cursor = std::io::Cursor::new(bytes);
 
     let cmd = CreateUploadedFileShareCommand {
         custom_slug,
@@ -158,12 +170,43 @@ pub async fn create_uploaded_file_share(
         max_downloads,
     };
 
+    let reader = spool.rewind().await.map_err(ApiError)?;
     let dto = state
         .shares
-        .create_uploaded_file_share(&actor, cmd, &filename, mime_type, &mut cursor)
+        .create_uploaded_file_share(&actor, cmd, &filename, mime_type, reader)
         .await?;
     record_share_created(&state, &actor, &dto, ip);
     Ok((StatusCode::CREATED, Json(dto)))
+}
+
+/// Maximum size of a single multipart text field (slug, password, numbers).
+const MAX_MULTIPART_TEXT_FIELD_BYTES: usize = 64 * 1024;
+
+/// Reads a multipart text field with a hard size cap so form fields cannot be
+/// used to buffer arbitrary amounts of data in memory.
+async fn read_capped_text_field(field: Field<'_>) -> Result<String, ApiError> {
+    let byte_stream = field.map_err(std::io::Error::other);
+    let mut reader = StreamReader::new(byte_stream);
+    let mut buf = Vec::new();
+    let mut chunk = [0u8; 8192];
+    loop {
+        let n = reader
+            .read(&mut chunk)
+            .await
+            .map_err(|e| ApiError(DomainError::ValidationError(e.to_string())))?;
+        if n == 0 {
+            break;
+        }
+        if buf.len() + n > MAX_MULTIPART_TEXT_FIELD_BYTES {
+            return Err(ApiError(DomainError::PayloadTooLarge));
+        }
+        buf.extend_from_slice(&chunk[..n]);
+    }
+    String::from_utf8(buf).map_err(|_| {
+        ApiError(DomainError::ValidationError(
+            "Multipart text field is not valid UTF-8".to_string(),
+        ))
+    })
 }
 
 pub async fn list_shares(

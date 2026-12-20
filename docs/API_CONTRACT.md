@@ -812,8 +812,8 @@ Request:
 
 ### `POST /api/v1/shares/upload` (Uploaded File Share)
 Request: `multipart/form-data` containing:
-- `file`: binary file part streamed to disk (`STATE_DIR/uploads/`)
-- Optional form fields: `customSlug`, `password`, `expiresInSeconds`, `maxDownloads`.
+- `file`: binary file part spooled to disk (`STATE_DIR/spool/`) with the size limit enforced **during streaming** (constant memory, any multipart field order), then streamed into `STATE_DIR/uploads/`; the spool file is always cleaned up.
+- Optional form fields: `customSlug`, `password`, `expiresInSeconds`, `maxDownloads` (each capped at 64 KiB, `413` if exceeded).
 - Validates size <= `MAX_UPLOAD_SIZE_BYTES` (default 1 GiB). Returns `413 Payload Too Large` (`PAYLOAD_TOO_LARGE`) if exceeded.
 - `201 Created` response: `ShareDto`.
 
@@ -948,14 +948,14 @@ Removes a dynamically added root folder by its UUID.
 4. **`GET /d/{slug}`**:
    - Allowed if there is no password, OR a valid unlock cookie, OR a valid `Authorization: Basic` (for `curl`/`wget`). Passing the password via the URL query string (`?password=...`) is **not supported**: it would leak into reverse proxy logs and browser history.
    - Increments `download_count` and updates `last_accessed_at` atomically in SQLite (`UPDATE share_links SET download_count = download_count + 1 ... WHERE id = ? AND is_revoked = 0 AND (max_downloads IS NULL OR download_count < max_downloads)`).
-   - **If file or uploadedFile**: serves the file with `Range` support (`206 Partial Content`; note: do not re-increment the quota on continuation `Range` requests `bytes=N-` with `N > 0`, so as not to penalize a download manager or media player!).
+   - **If file or uploadedFile**: serves the file with `Range` support (`206 Partial Content`). Range requests only skip quota accounting when the share has **no** `maxDownloads` quota; with a quota set, every request counts (fail-closed) so a `Range` header (including suffix ranges `bytes=-N`) cannot bypass it.
    - **If text**: returns `text/plain; charset=utf-8` (or raw ciphertext) and increments quota.
    - **If folder or collection**: generates a continuous stream (`Content-Type: application/zip`, `Content-Disposition: attachment; filename="<name>.zip"`) of a **ZIP64** archive in `Stored` mode (constant memory) containing the folder's relative tree or collection items (deduplicating colliding names and skipping hidden NAS files).
 5. **`GET /d/{slug}/item?path=<relpath>&inline=true|false`**:
    - Downloads or serves inline a single file from a browsable directory share (`allowFolderBrowse == true`) or a `collection` share, or serves a single-file share inline (`inline=true`).
    - Enforces the exact same unlock cookie / BasicAuth check and strict double-boundary `PathGuard` confinement (blocks `..`, sibling escapes, and escaping symlinks).
    - Supports `Range` / `206 Partial Content`.
-   - Quota rule: increments `download_count` ONLY when `inline == false` AND request is NOT a continuation `Range` (`bytes=N-` with `N > 0`). Inline previews never consume the recipient's download quota.
+   - Quota rule: increments `download_count` when `inline == false`, except for continuation `Range` requests (`bytes=N-` with `N > 0`) on shares **without** `maxDownloads`. With a quota set, range requests count too (fail-closed). Inline previews never consume the recipient's download quota.
 6. **`GET /d/{slug}/thumb?path=<relpath>`**:
    - Serves a cached WebP thumbnail for an image scoped strictly to the share (single file, browsable directory subtree, or collection item/descendant).
    - Requires the same unlock cookie / BasicAuth if password-protected.

@@ -13,7 +13,7 @@ pub mod handlers_users;
 pub mod rate_limit;
 pub mod state;
 
-use crate::infrastructure::http::state::AppState;
+use crate::infrastructure::http::state::{AppState, TrustedProxies};
 use axum::Router;
 use axum::http::{HeaderName, HeaderValue, Method, header};
 use axum::routing::{delete, get, patch, post};
@@ -22,6 +22,7 @@ use tower_http::trace::TraceLayer;
 
 pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str) -> Router {
     let cors = build_cors_layer(allowed_origins);
+    let trusted_proxies = TrustedProxies(state.trusted_proxies.clone());
 
     let app_routes = Router::new()
         .route("/health", get(handlers_auth::health))
@@ -286,7 +287,10 @@ pub fn build_router(state: AppState, allowed_origins: &[String], base_path: &str
             .nest(&normalized_base, app_routes)
     };
 
-    root_router.layer(cors).layer(TraceLayer::new_for_http())
+    root_router
+        .layer(axum::Extension(trusted_proxies))
+        .layer(cors)
+        .layer(TraceLayer::new_for_http())
 }
 
 fn build_cors_layer(allowed_origins: &[String]) -> CorsLayer {

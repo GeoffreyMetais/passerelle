@@ -250,13 +250,9 @@ pub async fn unlock_public_request(
     match state.requests.unlock_request(&slug, &form.password).await {
         Ok(cookie_val) => {
             let mut resp = Redirect::to(&format!("{prefix}/r/{slug}")).into_response();
-            let secure = if state.public_base_url.starts_with("https://") {
-                "; Secure"
-            } else {
-                ""
-            };
             let cookie = format!(
-                "{REQUEST_UNLOCK_COOKIE_PREFIX}{slug}={cookie_val}; Path={prefix}/r/{slug}; HttpOnly; SameSite=Lax; Max-Age={REQUEST_UNLOCK_COOKIE_TTL_SECONDS}{secure}"
+                "{REQUEST_UNLOCK_COOKIE_PREFIX}{slug}={cookie_val}; Path={prefix}/r/{slug}; HttpOnly; SameSite=Lax; Max-Age={REQUEST_UNLOCK_COOKIE_TTL_SECONDS}{}",
+                crate::infrastructure::http::state::secure_cookie_suffix(&state.public_base_url)
             );
             if let Ok(hv) = HeaderValue::from_str(&cookie) {
                 resp.headers_mut().append(header::SET_COOKIE, hv);

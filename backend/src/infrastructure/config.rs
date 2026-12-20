@@ -54,6 +54,7 @@ pub struct Config {
     pub audit_retention_days: u64,
     pub webhook_allow_private_networks: bool,
     pub expired_upload_grace_days: u64,
+    pub trusted_proxies: Vec<std::net::IpAddr>,
 }
 
 fn split_mode_suffix(raw: &str) -> (&str, bool) {
@@ -283,6 +284,22 @@ impl Config {
             Err(_) => DEFAULT_EXPIRED_UPLOAD_GRACE_DAYS,
         };
 
+        let trusted_proxies = match std::env::var("TRUSTED_PROXY_IPS") {
+            Ok(raw) => raw
+                .split(',')
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(|s| {
+                    s.parse::<std::net::IpAddr>().map_err(|e| {
+                        DomainError::ValidationError(format!(
+                            "Invalid TRUSTED_PROXY_IPS entry '{s}': {e}"
+                        ))
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?,
+            Err(_) => Vec::new(),
+        };
+
         Ok(Self {
             bind_addr,
             data_dirs,
@@ -303,6 +320,7 @@ impl Config {
             audit_retention_days,
             webhook_allow_private_networks,
             expired_upload_grace_days,
+            trusted_proxies,
         })
     }
 }
@@ -329,6 +347,7 @@ impl Default for Config {
             audit_retention_days: DEFAULT_AUDIT_RETENTION_DAYS,
             webhook_allow_private_networks: false,
             expired_upload_grace_days: DEFAULT_EXPIRED_UPLOAD_GRACE_DAYS,
+            trusted_proxies: Vec::new(),
         }
     }
 }
