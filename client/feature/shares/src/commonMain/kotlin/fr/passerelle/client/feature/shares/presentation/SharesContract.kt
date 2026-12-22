@@ -4,6 +4,7 @@ import fr.passerelle.client.core.designsystem.error.ErrorMessageKey
 import fr.passerelle.client.core.designsystem.error.UiError
 import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.model.EncryptionMode
+import fr.passerelle.client.core.domain.model.FileSizeUnit
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.platform.PickedFile
 import fr.passerelle.client.core.platform.ShareOutcome
@@ -31,7 +32,8 @@ data class EditFileRequestDialogState(
     val description: String,
     val isRevoked: Boolean,
     val maxFilesText: String,
-    val maxFileSizeMbText: String,
+    val maxFileSizeText: String,
+    val maxFileSizeUnit: FileSizeUnit = FileSizeUnit.DEFAULT,
     val allowedExtensionsText: String,
     val newPassword: String = "",
     val clearPassword: Boolean = false,

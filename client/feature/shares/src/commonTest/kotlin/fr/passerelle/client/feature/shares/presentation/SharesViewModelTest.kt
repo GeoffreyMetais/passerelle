@@ -430,11 +430,77 @@ class SharesViewModelTest {
         testScheduler.advanceUntilIdle()
         assertTrue(vm.uiState.value.fileRequests.isEmpty())
     }
+
+    @Test
+    fun `edit file request dialog initializes unit from bytes converts on submit and clears when blank`() = runTest {
+        val reqRepo = FakeFileRequestRepositoryForSharesVm()
+        val vm = SharesViewModel(
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            updateShareUseCase = UpdateShareUseCase(shareRepo),
+            deleteShareUseCase = DeleteShareUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            createTextShareUseCase = CreateTextShareUseCase(shareRepo),
+            uploadAndShareFileUseCase = UploadAndShareFileUseCase(shareRepo),
+            textCryptoProvider = crypto,
+            platformActions = platform,
+            observeFileRequestsUseCase = fr.passerelle.client.core.domain.usecase.ObserveFileRequestsUseCase(reqRepo),
+            refreshFileRequestsUseCase = fr.passerelle.client.core.domain.usecase.RefreshFileRequestsUseCase(reqRepo),
+            updateFileRequestUseCase = fr.passerelle.client.core.domain.usecase.UpdateFileRequestUseCase(reqRepo),
+            deleteFileRequestUseCase = fr.passerelle.client.core.domain.usecase.DeleteFileRequestUseCase(reqRepo),
+            getFileRequestQrSvgUseCase = fr.passerelle.client.core.domain.usecase.GetFileRequestQrSvgUseCase(reqRepo),
+        )
+
+        val noLimit = (
+            reqRepo.createFileRequest(
+                fr.passerelle.client.core.domain.model.CreateFileRequestParams(
+                    destinationPath = "rw/Inbox",
+                    title = "No Limit",
+                )
+            ) as Resource.Success
+            ).data
+        vm.openEditRequestDialog(noLimit)
+        assertEquals("", vm.uiState.value.editingRequest?.maxFileSizeText)
+        assertEquals(fr.passerelle.client.core.domain.model.FileSizeUnit.GB, vm.uiState.value.editingRequest?.maxFileSizeUnit)
+
+        val twoGb = 2L * 1024L * 1024L * 1024L
+        val gbRequest = noLimit.copy(id = "req-gb", maxFileSizeBytes = twoGb)
+        vm.openEditRequestDialog(gbRequest)
+        assertEquals("2", vm.uiState.value.editingRequest?.maxFileSizeText)
+        assertEquals(fr.passerelle.client.core.domain.model.FileSizeUnit.GB, vm.uiState.value.editingRequest?.maxFileSizeUnit)
+
+        val fiveHundredMb = 500L * 1024L * 1024L
+        val mbRequest = noLimit.copy(id = "req-mb", maxFileSizeBytes = fiveHundredMb)
+        vm.openEditRequestDialog(mbRequest)
+        assertEquals("500", vm.uiState.value.editingRequest?.maxFileSizeText)
+        assertEquals(fr.passerelle.client.core.domain.model.FileSizeUnit.MB, vm.uiState.value.editingRequest?.maxFileSizeUnit)
+
+        vm.openEditRequestDialog(noLimit)
+        vm.updateEditRequestDialog(
+            vm.uiState.value.editingRequest!!.copy(
+                maxFileSizeText = "3",
+                maxFileSizeUnit = fr.passerelle.client.core.domain.model.FileSizeUnit.GB,
+            )
+        )
+        vm.submitEditRequest()
+        testScheduler.advanceUntilIdle()
+        assertEquals(3L * 1024L * 1024L * 1024L, reqRepo.lastUpdateParams?.maxFileSizeBytes)
+        assertEquals(false, reqRepo.lastUpdateParams?.clearMaxFileSizeBytes)
+        assertEquals(3L * 1024L * 1024L * 1024L, vm.uiState.value.fileRequests.first().maxFileSizeBytes)
+
+        vm.openEditRequestDialog(vm.uiState.value.fileRequests.first())
+        vm.updateEditRequestDialog(vm.uiState.value.editingRequest!!.copy(maxFileSizeText = "   "))
+        vm.submitEditRequest()
+        testScheduler.advanceUntilIdle()
+        assertEquals(true, reqRepo.lastUpdateParams?.clearMaxFileSizeBytes)
+        assertEquals(null, vm.uiState.value.fileRequests.first().maxFileSizeBytes)
+    }
 }
 
 private class FakeFileRequestRepositoryForSharesVm :
     fr.passerelle.client.core.domain.repository.FileRequestRepository {
     private val flow = MutableStateFlow<List<fr.passerelle.client.core.domain.model.FileRequest>>(emptyList())
+    var lastUpdateParams: fr.passerelle.client.core.domain.model.UpdateFileRequestParams? = null
 
     override fun observeFileRequests() = flow
 
@@ -450,6 +516,7 @@ private class FakeFileRequestRepositoryForSharesVm :
             title = params.title,
             description = params.description,
             destinationPath = params.destinationPath,
+            maxFileSizeBytes = params.maxFileSizeBytes,
             createdAt = NOW,
         )
         flow.value = listOf(created) + flow.value
@@ -459,10 +526,20 @@ private class FakeFileRequestRepositoryForSharesVm :
     override suspend fun updateFileRequest(
         params: fr.passerelle.client.core.domain.model.UpdateFileRequestParams,
     ): Resource<fr.passerelle.client.core.domain.model.FileRequest> {
+        lastUpdateParams = params
         val existing = flow.value.firstOrNull { it.id == params.id }
             ?: return Resource.Error(AppError.NotFound)
         val isRevoked = params.isRevoked ?: existing.isRevoked
-        val updated = existing.copy(isRevoked = isRevoked, isActive = !isRevoked)
+        val maxFileSizeBytes = if (params.clearMaxFileSizeBytes) {
+            null
+        } else {
+            params.maxFileSizeBytes ?: existing.maxFileSizeBytes
+        }
+        val updated = existing.copy(
+            isRevoked = isRevoked,
+            isActive = !isRevoked,
+            maxFileSizeBytes = maxFileSizeBytes,
+        )
         flow.value = flow.value.map { if (it.id == updated.id) updated else it }
         return Resource.Success(updated)
     }

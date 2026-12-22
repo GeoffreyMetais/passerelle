@@ -422,7 +422,10 @@
     <string name="requests_title_label">Title</string>
     <string name="requests_description_label">Description (optional)</string>
     <string name="requests_max_files_label">Max files (optional)</string>
-    <string name="requests_max_file_size_mb_label">Max file size in MB (optional)</string>
+    <string name="requests_max_file_size_label">Max file size (optional)</string>
+    <string name="size_unit_kb">KB</string>
+    <string name="size_unit_mb">MB</string>
+    <string name="size_unit_gb">GB</string>
     <string name="requests_allowed_ext_label">Allowed extensions (e.g. pdf, jpg)</string>
     <string name="requests_destination_label">Destination: %1$s</string>
     <string name="requests_files_count">%1$d / %2$d file(s)</string>

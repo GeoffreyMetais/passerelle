@@ -1628,6 +1628,82 @@ class FilesViewModelTest {
 
         assertNull(vm.uiState.value.filePreviewDialog)
     }
+
+    @Test
+    fun `file request dialog defaults to GB and submits bytes for selected unit`() = runTest {
+        val shareRepo = FakeShareRepositoryForFilesVm()
+        val fileRepo = FakeFileRepositoryForVm()
+        val reqRepo = FakeFileRequestRepositoryForFilesVm()
+        val vm = FilesViewModel(
+            browseDirectoryUseCase = BrowseDirectoryUseCase(fileRepo),
+            searchFilesUseCase = SearchFilesUseCase(fileRepo),
+            createShareUseCase = CreateShareUseCase(shareRepo),
+            getSharesUseCase = GetSharesUseCase(shareRepo),
+            observeSharesUseCase = ObserveSharesUseCase(shareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(shareRepo),
+            fileRepository = fileRepo,
+            platformActions = FakePlatformActionsForFilesVm(),
+            createFileRequestUseCase = fr.passerelle.client.core.domain.usecase.CreateFileRequestUseCase(reqRepo),
+        )
+
+        vm.openFileRequestDialog(fileRepo.dir)
+        val initialDialog = vm.uiState.value.fileRequestDialog
+        assertNotNull(initialDialog)
+        assertEquals(fr.passerelle.client.core.domain.model.FileSizeUnit.GB, initialDialog.maxFileSizeUnit)
+
+        vm.updateFileRequestDialog(initialDialog.copy(maxFileSizeText = "2"))
+        vm.submitFileRequest()
+        advanceUntilIdle()
+        assertEquals(2L * 1024L * 1024L * 1024L, reqRepo.lastCreateParams?.maxFileSizeBytes)
+
+        vm.openFileRequestDialog(fileRepo.dir)
+        val secondDialog = vm.uiState.value.fileRequestDialog!!
+        vm.updateFileRequestDialog(
+            secondDialog.copy(
+                maxFileSizeText = "250",
+                maxFileSizeUnit = fr.passerelle.client.core.domain.model.FileSizeUnit.MB,
+            )
+        )
+        vm.submitFileRequest()
+        advanceUntilIdle()
+        assertEquals(250L * 1024L * 1024L, reqRepo.lastCreateParams?.maxFileSizeBytes)
+    }
+}
+
+private class FakeFileRequestRepositoryForFilesVm :
+    fr.passerelle.client.core.domain.repository.FileRequestRepository {
+    private val flow = kotlinx.coroutines.flow.MutableStateFlow<List<fr.passerelle.client.core.domain.model.FileRequest>>(emptyList())
+    var lastCreateParams: fr.passerelle.client.core.domain.model.CreateFileRequestParams? = null
+
+    override fun observeFileRequests() = flow
+
+    override suspend fun getFileRequests() = Resource.Success(flow.value)
+
+    override suspend fun createFileRequest(
+        params: fr.passerelle.client.core.domain.model.CreateFileRequestParams,
+    ): Resource<fr.passerelle.client.core.domain.model.FileRequest> {
+        lastCreateParams = params
+        val created = fr.passerelle.client.core.domain.model.FileRequest(
+            id = "req-1",
+            slug = params.customSlug ?: "photos",
+            publicUrl = "https://s.domaine.fr/r/photos",
+            title = params.title,
+            description = params.description,
+            destinationPath = params.destinationPath,
+            maxFileSizeBytes = params.maxFileSizeBytes,
+            createdAt = SAMPLE_DATE,
+        )
+        flow.value = listOf(created) + flow.value
+        return Resource.Success(created)
+    }
+
+    override suspend fun updateFileRequest(
+        params: fr.passerelle.client.core.domain.model.UpdateFileRequestParams,
+    ): Resource<fr.passerelle.client.core.domain.model.FileRequest> = Resource.Error(AppError.NotFound)
+
+    override suspend fun deleteFileRequest(id: String): Resource<Unit> = Resource.Success(Unit)
+
+    override suspend fun getFileRequestQrSvg(id: String): Resource<String> = Resource.Success("<svg/>")
 }
 
 private class SlowFileRepositoryForVm(

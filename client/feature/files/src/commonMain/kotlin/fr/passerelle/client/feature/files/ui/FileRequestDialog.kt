@@ -20,6 +20,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import fr.passerelle.client.core.designsystem.component.PasserelleFilterPill
+import fr.passerelle.client.core.designsystem.component.PasserelleNumericUnitField
 import fr.passerelle.client.core.designsystem.error.resolveMessage
 import fr.passerelle.client.core.designsystem.resources.Res
 import fr.passerelle.client.core.designsystem.resources.action_cancel
@@ -38,10 +39,14 @@ import fr.passerelle.client.core.designsystem.resources.requests_create_title
 import fr.passerelle.client.core.designsystem.resources.requests_created_title
 import fr.passerelle.client.core.designsystem.resources.requests_description_label
 import fr.passerelle.client.core.designsystem.resources.requests_destination_label
-import fr.passerelle.client.core.designsystem.resources.requests_max_file_size_mb_label
+import fr.passerelle.client.core.designsystem.resources.requests_max_file_size_label
 import fr.passerelle.client.core.designsystem.resources.requests_max_files_label
 import fr.passerelle.client.core.designsystem.resources.requests_title_label
+import fr.passerelle.client.core.designsystem.resources.size_unit_gb
+import fr.passerelle.client.core.designsystem.resources.size_unit_kb
+import fr.passerelle.client.core.designsystem.resources.size_unit_mb
 import fr.passerelle.client.core.designsystem.theme.Spacing
+import fr.passerelle.client.core.domain.model.FileSizeUnit
 import fr.passerelle.client.feature.files.presentation.ExpiryPreset
 import fr.passerelle.client.feature.files.presentation.FileRequestDialogState
 import org.jetbrains.compose.resources.stringResource
@@ -127,12 +132,22 @@ internal fun CreateFileRequestDialog(
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
-                    value = state.maxFileSizeMbText,
-                    onValueChange = { onUpdate(state.copy(maxFileSizeMbText = it)) },
-                    label = { Text(stringResource(Res.string.requests_max_file_size_mb_label)) },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                PasserelleNumericUnitField(
+                    value = state.maxFileSizeText,
+                    onValueChange = { onUpdate(state.copy(maxFileSizeText = it)) },
+                    label = stringResource(Res.string.requests_max_file_size_label),
+                    units = FileSizeUnit.entries,
+                    selectedUnit = state.maxFileSizeUnit,
+                    onUnitSelected = { onUpdate(state.copy(maxFileSizeUnit = it)) },
+                    unitLabel = { unit ->
+                        stringResource(
+                            when (unit) {
+                                FileSizeUnit.KB -> Res.string.size_unit_kb
+                                FileSizeUnit.MB -> Res.string.size_unit_mb
+                                FileSizeUnit.GB -> Res.string.size_unit_gb
+                            }
+                        )
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
