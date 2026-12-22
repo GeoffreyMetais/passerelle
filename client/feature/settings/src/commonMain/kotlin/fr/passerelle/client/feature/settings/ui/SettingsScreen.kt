@@ -279,7 +279,7 @@ fun SettingsRoute(
         onSelectSection = viewModel::selectSection,
         onCloseCompactDetail = viewModel::closeCompactDetail,
         onThemeModeSelected = viewModel::setThemeMode,
-        onRefreshAll = viewModel::refreshAll,
+        onRefreshAll = { viewModel.refreshAll(fromPullToRefresh = true) },
         onOpenChangePassword = viewModel::openChangePassword,
         onDismissChangePassword = viewModel::dismissChangePassword,
         onSubmitChangePassword = viewModel::submitChangePassword,
@@ -460,12 +460,7 @@ fun SettingsScreenContent(
 ) {
     val hasMultipleSections = uiState.availableSections.size > 1
     val showCompactBack = hasMultipleSections && !useTwoPaneLayout && uiState.isCompactDetailOpen
-    val isRefreshing = uiState.isLoadingRoots ||
-        uiState.isLoadingSessions ||
-        uiState.isLoadingAudit ||
-        uiState.isLoadingWebhooks ||
-        uiState.isLoadingStorage ||
-        uiState.isLoadingApiTokens
+    val isRefreshing = uiState.isPullToRefreshVisible
     val settingsSubtitle = stringResource(
         if (uiState.isAdmin) Res.string.settings_subtitle else Res.string.settings_subtitle_user
     )

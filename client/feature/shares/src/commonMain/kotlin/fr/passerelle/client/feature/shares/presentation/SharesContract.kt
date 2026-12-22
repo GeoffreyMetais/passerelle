@@ -65,6 +65,7 @@ data class SharesUiState(
     val filter: ShareFilter = ShareFilter.ALL,
     val searchQuery: String = "",
     val isLoading: Boolean = false,
+    val isPullToRefreshVisible: Boolean = false,
     val error: UiError? = null,
     val editingShare: EditShareDialogState? = null,
     val deletingShare: ShareLink? = null,
