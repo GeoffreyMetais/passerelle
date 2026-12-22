@@ -144,9 +144,8 @@ fun SharesRoute(
     SharesScreenContent(
         uiState = uiState,
         snackbarHostState = snackbarHostState,
-        onRefresh = {
-            if (uiState.activeTab == SharesTab.REQUESTS) viewModel.loadFileRequests() else viewModel.loadShares()
-        },
+        onRefresh = { viewModel.refresh(fromPullToRefresh = false) },
+        onPullToRefresh = { viewModel.refresh(fromPullToRefresh = true) },
         onTabSelected = viewModel::onTabSelected,
         onFilterChanged = viewModel::onFilterChanged,
         onSearchQueryChanged = viewModel::onSearchQueryChanged,
@@ -207,6 +206,7 @@ fun SharesScreenContent(
     uiState: SharesUiState,
     snackbarHostState: SnackbarHostState,
     onRefresh: () -> Unit,
+    onPullToRefresh: () -> Unit = onRefresh,
     onTabSelected: (SharesTab) -> Unit = {},
     onFilterChanged: (ShareFilter) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
@@ -430,13 +430,13 @@ fun SharesScreenContent(
                 }
             }
 
-            if (uiState.isLoading || uiState.isLoadingRequests) {
+            if ((uiState.isLoading || uiState.isLoadingRequests) && !uiState.isPullToRefreshVisible) {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             }
 
             PasserellePullToRefreshBox(
-                isRefreshing = uiState.isLoading || uiState.isLoadingRequests,
-                onRefresh = onRefresh,
+                isRefreshing = uiState.isPullToRefreshVisible,
+                onRefresh = onPullToRefresh,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
             ) {
                 if (uiState.activeTab == SharesTab.REQUESTS) {

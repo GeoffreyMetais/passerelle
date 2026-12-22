@@ -520,7 +520,7 @@ class FilesViewModelTest {
     }
 
     @Test
-    fun `natural load delays pull-to-refresh spinner by 300ms and hides it on completion`() = runTest {
+    fun `natural load delays loading indicator by 300ms without showing pull-to-refresh`() = runTest {
         val testDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(testDispatcher)
         val slowRepo = SlowFileRepositoryForVm(delayMs = 500L)
@@ -549,7 +549,7 @@ class FilesViewModelTest {
         testScheduler.advanceTimeBy(1L)
         testScheduler.runCurrent()
         assertTrue(vm.uiState.value.isLoading)
-        assertTrue(vm.uiState.value.isPullToRefreshVisible)
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
         assertTrue(vm.uiState.value.isLoadingIndicatorVisible)
 
         testScheduler.advanceTimeBy(200L)
@@ -578,11 +578,13 @@ class FilesViewModelTest {
         testScheduler.runCurrent()
         assertTrue(vm.uiState.value.isLoading)
         assertFalse(vm.uiState.value.isPullToRefreshVisible)
+        assertFalse(vm.uiState.value.isLoadingIndicatorVisible)
 
         testScheduler.advanceTimeBy(150L)
         testScheduler.runCurrent()
         assertFalse(vm.uiState.value.isLoading)
         assertFalse(vm.uiState.value.isPullToRefreshVisible)
+        assertFalse(vm.uiState.value.isLoadingIndicatorVisible)
     }
 
     @Test
@@ -637,28 +639,33 @@ class FilesViewModelTest {
 
         testScheduler.advanceUntilIdle()
 
-        // Natural search: spinner delayed by 300ms
+        // Natural search: linear loading indicator delayed by 300ms, never pull-to-refresh
         vm.onSearchQueryChanged("plage")
         testScheduler.runCurrent()
         assertTrue(vm.uiState.value.isLoading)
         assertFalse(vm.uiState.value.isPullToRefreshVisible)
+        assertFalse(vm.uiState.value.isLoadingIndicatorVisible)
 
         testScheduler.advanceTimeBy(300L)
         testScheduler.runCurrent()
-        assertTrue(vm.uiState.value.isPullToRefreshVisible)
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
+        assertTrue(vm.uiState.value.isLoadingIndicatorVisible)
 
         testScheduler.advanceUntilIdle()
         assertFalse(vm.uiState.value.isPullToRefreshVisible)
+        assertFalse(vm.uiState.value.isLoadingIndicatorVisible)
 
         // Pull-to-refresh during search: spinner immediate
         vm.refresh(fromPullToRefresh = true)
         testScheduler.runCurrent()
         assertTrue(vm.uiState.value.isLoading)
         assertTrue(vm.uiState.value.isPullToRefreshVisible)
+        assertFalse(vm.uiState.value.isLoadingIndicatorVisible)
 
         testScheduler.advanceUntilIdle()
         assertFalse(vm.uiState.value.isLoading)
         assertFalse(vm.uiState.value.isPullToRefreshVisible)
+        assertFalse(vm.uiState.value.isLoadingIndicatorVisible)
     }
 
     @Test

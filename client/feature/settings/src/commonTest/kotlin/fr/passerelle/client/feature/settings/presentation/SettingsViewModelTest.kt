@@ -95,10 +95,12 @@ private class FakeRootFolderRepositoryForSettingsVm : RootFolderRepository {
     private val itemsFlow = MutableStateFlow(items.toList())
     var nextUpdateError: AppError? = null
     var nextDeleteError: AppError? = null
+    var loadDelayMs: Long = 0L
 
     override fun observeRoots(): StateFlow<List<RootFolder>> = itemsFlow
 
     override suspend fun getRoots(): Resource<List<RootFolder>> {
+        if (loadDelayMs > 0L) kotlinx.coroutines.delay(loadDelayMs)
         itemsFlow.value = items.toList()
         return Resource.Success(items.toList())
     }
@@ -196,9 +198,12 @@ private class FakeAuthRepositoryForSettingsVm : AuthRepository {
         ),
     )
     var revokeOtherSessionsCalled = false
+    var loadDelayMs: Long = 0L
 
-    override suspend fun getSessions(): Resource<List<fr.passerelle.client.core.domain.model.UserSessionInfo>> =
-        Resource.Success(sessions.toList())
+    override suspend fun getSessions(): Resource<List<fr.passerelle.client.core.domain.model.UserSessionInfo>> {
+        if (loadDelayMs > 0L) kotlinx.coroutines.delay(loadDelayMs)
+        return Resource.Success(sessions.toList())
+    }
 
     override suspend fun revokeOtherSessions(): Resource<Unit> {
         revokeOtherSessionsCalled = true
@@ -1359,6 +1364,107 @@ class SettingsViewModelTest {
         assertTrue(viewModel.uiState.value.isCreateApiTokenOpen)
         assertNull(viewModel.uiState.value.createdApiToken)
         assertTrue(viewModel.uiState.value.apiTokens.isEmpty())
+    }
+
+    @Test
+    fun `pull-to-refresh indicator only appears on manual pull-to-refresh`() = runTest {
+        val testDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+        val slowRootRepo = FakeRootFolderRepositoryForSettingsVm().apply { loadDelayMs = 200L }
+        val slowAuthRepo = FakeAuthRepositoryForSettingsVm().apply { loadDelayMs = 200L }
+        val vm = SettingsViewModel(
+            observeRootFoldersUseCase = ObserveRootFoldersUseCase(slowRootRepo),
+            getRootFoldersUseCase = GetRootFoldersUseCase(slowRootRepo),
+            addRootFolderUseCase = AddRootFolderUseCase(slowRootRepo),
+            updateRootFolderUseCase = UpdateRootFolderUseCase(slowRootRepo),
+            deleteRootFolderUseCase = DeleteRootFolderUseCase(slowRootRepo),
+            logoutUseCase = LogoutUseCase(slowAuthRepo),
+            observeCurrentUserUseCase = fr.passerelle.client.core.domain.usecase.ObserveCurrentUserUseCase(slowAuthRepo),
+            refreshCurrentUserUseCase = fr.passerelle.client.core.domain.usecase.RefreshCurrentUserUseCase(slowAuthRepo),
+            changePasswordUseCase = fr.passerelle.client.core.domain.usecase.ChangePasswordUseCase(slowAuthRepo),
+            getSessionsUseCase = fr.passerelle.client.core.domain.usecase.GetSessionsUseCase(slowAuthRepo),
+            revokeSessionUseCase = fr.passerelle.client.core.domain.usecase.RevokeSessionUseCase(slowAuthRepo),
+            revokeOtherSessionsUseCase = fr.passerelle.client.core.domain.usecase.RevokeOtherSessionsUseCase(slowAuthRepo),
+            observeUsersUseCase = fr.passerelle.client.core.domain.usecase.ObserveUsersUseCase(userRepo),
+            getUsersUseCase = fr.passerelle.client.core.domain.usecase.GetUsersUseCase(userRepo),
+            createUserUseCase = fr.passerelle.client.core.domain.usecase.CreateUserUseCase(userRepo),
+            updateUserUseCase = fr.passerelle.client.core.domain.usecase.UpdateUserUseCase(userRepo),
+            resetUserPasswordUseCase = fr.passerelle.client.core.domain.usecase.ResetUserPasswordUseCase(userRepo),
+            deleteUserUseCase = fr.passerelle.client.core.domain.usecase.DeleteUserUseCase(userRepo),
+            observeInvitesUseCase = fr.passerelle.client.core.domain.usecase.ObserveInvitesUseCase(userRepo),
+            getInvitesUseCase = fr.passerelle.client.core.domain.usecase.GetInvitesUseCase(userRepo),
+            createInviteUseCase = fr.passerelle.client.core.domain.usecase.CreateInviteUseCase(userRepo),
+            deleteInviteUseCase = fr.passerelle.client.core.domain.usecase.DeleteInviteUseCase(userRepo),
+            observeTwoFactorStatusUseCase = ObserveTwoFactorStatusUseCase(twoFactorRepo),
+            getTwoFactorStatusUseCase = GetTwoFactorStatusUseCase(twoFactorRepo),
+            observeSecurityPolicyUseCase = ObserveSecurityPolicyUseCase(twoFactorRepo),
+            getSecurityPolicyUseCase = GetSecurityPolicyUseCase(twoFactorRepo),
+            updateSecurityPolicyUseCase = UpdateSecurityPolicyUseCase(twoFactorRepo),
+            setupTotpUseCase = SetupTotpUseCase(twoFactorRepo),
+            confirmTotpUseCase = ConfirmTotpUseCase(twoFactorRepo),
+            disableTotpUseCase = DisableTotpUseCase(twoFactorRepo),
+            regenerateRecoveryCodesUseCase = RegenerateRecoveryCodesUseCase(twoFactorRepo),
+            startWebAuthnRegistrationUseCase = StartWebAuthnRegistrationUseCase(twoFactorRepo),
+            finishWebAuthnRegistrationUseCase = FinishWebAuthnRegistrationUseCase(twoFactorRepo),
+            deleteSecurityKeyUseCase = DeleteSecurityKeyUseCase(twoFactorRepo),
+            resetUserTwoFactorUseCase = ResetUserTwoFactorUseCase(userRepo),
+            getAuditEventsUseCase = fr.passerelle.client.core.domain.usecase.GetAuditEventsUseCase(adminOpsRepo),
+            observeWebhooksUseCase = fr.passerelle.client.core.domain.usecase.ObserveWebhooksUseCase(adminOpsRepo),
+            refreshWebhooksUseCase = fr.passerelle.client.core.domain.usecase.RefreshWebhooksUseCase(adminOpsRepo),
+            createWebhookUseCase = fr.passerelle.client.core.domain.usecase.CreateWebhookUseCase(adminOpsRepo),
+            updateWebhookUseCase = fr.passerelle.client.core.domain.usecase.UpdateWebhookUseCase(adminOpsRepo),
+            deleteWebhookUseCase = fr.passerelle.client.core.domain.usecase.DeleteWebhookUseCase(adminOpsRepo),
+            testWebhookUseCase = fr.passerelle.client.core.domain.usecase.TestWebhookUseCase(adminOpsRepo),
+            getStorageStatsUseCase = fr.passerelle.client.core.domain.usecase.GetStorageStatsUseCase(adminOpsRepo),
+            runStorageCleanupUseCase = fr.passerelle.client.core.domain.usecase.RunStorageCleanupUseCase(adminOpsRepo),
+            observeApiTokensUseCase = fr.passerelle.client.core.domain.usecase.ObserveApiTokensUseCase(apiTokenRepo),
+            refreshApiTokensUseCase = fr.passerelle.client.core.domain.usecase.RefreshApiTokensUseCase(apiTokenRepo),
+            createApiTokenUseCase = fr.passerelle.client.core.domain.usecase.CreateApiTokenUseCase(apiTokenRepo),
+            deleteApiTokenUseCase = fr.passerelle.client.core.domain.usecase.DeleteApiTokenUseCase(apiTokenRepo),
+            securityKeyProvider = securityKeyProvider,
+            themePreferenceStore = themePreferenceStore,
+            platformActions = platformActions,
+        )
+
+        // Initial load never shows pull-to-refresh
+        testScheduler.runCurrent()
+        assertTrue(vm.uiState.value.isLoadingSessions)
+        assertTrue(vm.uiState.value.isLoadingRoots)
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
+
+        testScheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.isLoadingSessions)
+        assertFalse(vm.uiState.value.isLoadingRoots)
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
+
+        // Programmatic refreshAll() (e.g., repeatOnLifecycle STARTED) never shows pull-to-refresh
+        vm.refreshAll()
+        testScheduler.runCurrent()
+        assertTrue(vm.uiState.value.isLoadingSessions)
+        assertTrue(vm.uiState.value.isLoadingRoots)
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
+        testScheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
+
+        // Individual refreshRoots() never shows pull-to-refresh
+        vm.refreshRoots()
+        testScheduler.runCurrent()
+        assertTrue(vm.uiState.value.isLoadingRoots)
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
+        testScheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
+
+        // Manual pull-to-refresh shows indicator until all refresh jobs complete
+        vm.refreshAll(fromPullToRefresh = true)
+        testScheduler.runCurrent()
+        assertTrue(vm.uiState.value.isPullToRefreshVisible)
+        testScheduler.advanceTimeBy(100L)
+        testScheduler.runCurrent()
+        assertTrue(vm.uiState.value.isPullToRefreshVisible)
+        testScheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.isLoadingSessions)
+        assertFalse(vm.uiState.value.isLoadingRoots)
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
     }
 }
 

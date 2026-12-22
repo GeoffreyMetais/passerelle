@@ -505,10 +505,7 @@ class FilesViewModel(
             kotlinx.coroutines.delay(NATURAL_LOAD_SPINNER_DELAY_MS)
             _uiState.update { state ->
                 if (state.isLoading) {
-                    state.copy(
-                        isPullToRefreshVisible = true,
-                        isLoadingIndicatorVisible = true,
-                    )
+                    state.copy(isLoadingIndicatorVisible = true)
                 } else {
                     state
                 }

@@ -51,6 +51,9 @@ class SharesViewModel(
     val events: SharedFlow<SharesEvent> = _events.asSharedFlow()
 
     private var loadJob: Job? = null
+    private var loadRequestsJob: Job? = null
+    private var isPullRefreshingShares: Boolean = false
+    private var isPullRefreshingRequests: Boolean = false
 
     init {
         viewModelScope.launch {
@@ -76,16 +79,45 @@ class SharesViewModel(
         }
     }
 
-    fun loadShares() {
+    fun refresh(fromPullToRefresh: Boolean = false) {
+        if (_uiState.value.activeTab == SharesTab.REQUESTS) {
+            loadFileRequests(fromPullToRefresh = fromPullToRefresh)
+        } else {
+            loadShares(fromPullToRefresh = fromPullToRefresh)
+        }
+    }
+
+    fun loadShares(fromPullToRefresh: Boolean = false) {
         loadJob?.cancel()
+        isPullRefreshingShares = fromPullToRefresh
         loadJob = viewModelScope.launch {
-            _uiState.update { it.copy(isLoading = true, error = null) }
+            _uiState.update {
+                it.copy(
+                    isLoading = true,
+                    isPullToRefreshVisible = isPullRefreshingShares || isPullRefreshingRequests,
+                    error = null,
+                )
+            }
             getSharesUseCase(path = null, activeOnly = false)
                 .onSuccess {
-                    _uiState.update { it.copy(isLoading = false, error = null) }
+                    isPullRefreshingShares = false
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isPullToRefreshVisible = isPullRefreshingShares || isPullRefreshingRequests,
+                            error = null,
+                        )
+                    }
                 }
                 .onError { err ->
-                    _uiState.update { it.copy(isLoading = false, error = err.toSharesUiError()) }
+                    isPullRefreshingShares = false
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isPullToRefreshVisible = isPullRefreshingShares || isPullRefreshingRequests,
+                            error = err.toSharesUiError(),
+                        )
+                    }
                 }
         }
     }
@@ -525,14 +557,40 @@ class SharesViewModel(
         }
     }
 
-    fun loadFileRequests() {
-        val useCase = refreshFileRequestsUseCase ?: return
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingRequests = true) }
+    fun loadFileRequests(fromPullToRefresh: Boolean = false) {
+        val useCase = refreshFileRequestsUseCase ?: run {
+            isPullRefreshingRequests = false
+            _uiState.update { it.copy(isPullToRefreshVisible = isPullRefreshingShares) }
+            return
+        }
+        loadRequestsJob?.cancel()
+        isPullRefreshingRequests = fromPullToRefresh
+        loadRequestsJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isLoadingRequests = true,
+                    isPullToRefreshVisible = isPullRefreshingShares || isPullRefreshingRequests,
+                )
+            }
             useCase()
-                .onSuccess { _uiState.update { it.copy(isLoadingRequests = false) } }
+                .onSuccess {
+                    isPullRefreshingRequests = false
+                    _uiState.update {
+                        it.copy(
+                            isLoadingRequests = false,
+                            isPullToRefreshVisible = isPullRefreshingShares || isPullRefreshingRequests,
+                        )
+                    }
+                }
                 .onError { err ->
-                    _uiState.update { it.copy(isLoadingRequests = false, error = err.toSharesUiError()) }
+                    isPullRefreshingRequests = false
+                    _uiState.update {
+                        it.copy(
+                            isLoadingRequests = false,
+                            isPullToRefreshVisible = isPullRefreshingShares || isPullRefreshingRequests,
+                            error = err.toSharesUiError(),
+                        )
+                    }
                 }
         }
     }

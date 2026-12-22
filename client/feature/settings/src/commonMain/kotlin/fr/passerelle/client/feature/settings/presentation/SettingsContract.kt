@@ -126,6 +126,7 @@ data class SettingsUiState(
     val storageError: UiError? = null,
     val isLogoutConfirmOpen: Boolean = false,
     val isLoggingOut: Boolean = false,
+    val isPullToRefreshVisible: Boolean = false,
 ) {
     val isAdmin: Boolean get() = currentUser?.role == UserRole.ADMIN
     val availableSections: List<SettingsSection> get() = availableSettingsSections(isAdmin)

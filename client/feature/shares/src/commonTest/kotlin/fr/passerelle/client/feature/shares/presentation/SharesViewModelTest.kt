@@ -191,7 +191,15 @@ private class FakeShareRepositoryForSharesVm : ShareRepository {
         return Resource.Success(created)
     }
 
+    var loadDelayMs: Long = 0L
+    var nextGetError: AppError? = null
+
     override suspend fun getShares(path: String?, activeOnly: Boolean): Resource<List<ShareLink>> {
+        if (loadDelayMs > 0L) kotlinx.coroutines.delay(loadDelayMs)
+        nextGetError?.let { err ->
+            nextGetError = null
+            return Resource.Error(err)
+        }
         val list = items.toList()
         itemsFlow.value = list
         return Resource.Success(list)
@@ -495,16 +503,91 @@ class SharesViewModelTest {
         assertEquals(true, reqRepo.lastUpdateParams?.clearMaxFileSizeBytes)
         assertEquals(null, vm.uiState.value.fileRequests.first().maxFileSizeBytes)
     }
+
+    @Test
+    fun `pull-to-refresh indicator only appears on manual pull-to-refresh`() = runTest {
+        val testDispatcher = kotlinx.coroutines.test.StandardTestDispatcher(testScheduler)
+        Dispatchers.setMain(testDispatcher)
+        val slowShareRepo = FakeShareRepositoryForSharesVm().apply { loadDelayMs = 200L }
+        val slowReqRepo = FakeFileRequestRepositoryForSharesVm().apply { loadDelayMs = 200L }
+        val vm = SharesViewModel(
+            observeSharesUseCase = ObserveSharesUseCase(slowShareRepo),
+            getSharesUseCase = GetSharesUseCase(slowShareRepo),
+            updateShareUseCase = UpdateShareUseCase(slowShareRepo),
+            deleteShareUseCase = DeleteShareUseCase(slowShareRepo),
+            getShareQrSvgUseCase = GetShareQrSvgUseCase(slowShareRepo),
+            createTextShareUseCase = CreateTextShareUseCase(slowShareRepo),
+            uploadAndShareFileUseCase = UploadAndShareFileUseCase(slowShareRepo),
+            textCryptoProvider = crypto,
+            platformActions = platform,
+            observeFileRequestsUseCase = fr.passerelle.client.core.domain.usecase.ObserveFileRequestsUseCase(slowReqRepo),
+            refreshFileRequestsUseCase = fr.passerelle.client.core.domain.usecase.RefreshFileRequestsUseCase(slowReqRepo),
+        )
+
+        // Initial automatic load never shows pull-to-refresh
+        testScheduler.runCurrent()
+        assertTrue(vm.uiState.value.isLoading)
+        assertTrue(vm.uiState.value.isLoadingRequests)
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
+
+        testScheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.isLoading)
+        assertFalse(vm.uiState.value.isLoadingRequests)
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
+
+        // Programmatic refresh never shows pull-to-refresh
+        vm.refresh(fromPullToRefresh = false)
+        testScheduler.runCurrent()
+        assertTrue(vm.uiState.value.isLoading)
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
+        testScheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.isLoading)
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
+
+        // Manual pull-to-refresh on Shares tab shows indicator until completion
+        vm.refresh(fromPullToRefresh = true)
+        testScheduler.runCurrent()
+        assertTrue(vm.uiState.value.isLoading)
+        assertTrue(vm.uiState.value.isPullToRefreshVisible)
+        testScheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.isLoading)
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
+
+        // Error on manual pull-to-refresh still resets indicator
+        slowShareRepo.nextGetError = AppError.NetworkError
+        vm.refresh(fromPullToRefresh = true)
+        testScheduler.runCurrent()
+        assertTrue(vm.uiState.value.isPullToRefreshVisible)
+        testScheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.isLoading)
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
+        assertNotNull(vm.uiState.value.error)
+
+        // Manual pull-to-refresh on Requests tab shows indicator until completion
+        vm.onTabSelected(SharesTab.REQUESTS)
+        testScheduler.advanceUntilIdle()
+        vm.refresh(fromPullToRefresh = true)
+        testScheduler.runCurrent()
+        assertTrue(vm.uiState.value.isLoadingRequests)
+        assertTrue(vm.uiState.value.isPullToRefreshVisible)
+        testScheduler.advanceUntilIdle()
+        assertFalse(vm.uiState.value.isLoadingRequests)
+        assertFalse(vm.uiState.value.isPullToRefreshVisible)
+    }
 }
 
 private class FakeFileRequestRepositoryForSharesVm :
     fr.passerelle.client.core.domain.repository.FileRequestRepository {
     private val flow = MutableStateFlow<List<fr.passerelle.client.core.domain.model.FileRequest>>(emptyList())
     var lastUpdateParams: fr.passerelle.client.core.domain.model.UpdateFileRequestParams? = null
+    var loadDelayMs: Long = 0L
 
     override fun observeFileRequests() = flow
 
-    override suspend fun getFileRequests() = Resource.Success(flow.value)
+    override suspend fun getFileRequests(): Resource<List<fr.passerelle.client.core.domain.model.FileRequest>> {
+        if (loadDelayMs > 0L) kotlinx.coroutines.delay(loadDelayMs)
+        return Resource.Success(flow.value)
+    }
 
     override suspend fun createFileRequest(
         params: fr.passerelle.client.core.domain.model.CreateFileRequestParams,

@@ -221,6 +221,8 @@ class SettingsViewModel(
     private var refreshJob: Job? = null
     private var refreshUsersJob: Job? = null
     private var refreshAuditJob: Job? = null
+    private var pullToRefreshJob: Job? = null
+    private var pullToRefreshGeneration: Long = 0L
     private var loadedAdminData = false
 
     init {
@@ -277,37 +279,61 @@ class SettingsViewModel(
         _uiState.update { it.copy(isCompactDetailOpen = false) }
     }
 
-    fun refreshAll() {
-        refreshSessions()
-        refreshTwoFactorStatus()
-        refreshApiTokens()
-        if (uiState.value.isAdmin) {
-            refreshRoots()
-            refreshUsersAndInvites()
-            refreshSecurityPolicy()
-            refreshAuditEvents()
-            refreshWebhooks()
-            refreshStorageStats()
+    fun refreshAll(fromPullToRefresh: Boolean = false) {
+        val jobs = buildList {
+            add(launchRefreshSessions())
+            add(launchRefreshTwoFactorStatus())
+            add(launchRefreshApiTokens())
+            if (uiState.value.isAdmin) {
+                add(launchRefreshRoots())
+                add(launchRefreshUsersAndInvites(silent = false))
+                add(launchRefreshSecurityPolicy())
+                add(launchRefreshAuditEvents())
+                add(launchRefreshWebhooks())
+                add(launchRefreshStorageStats())
+            }
+        }
+        if (fromPullToRefresh) {
+            val generation = ++pullToRefreshGeneration
+            pullToRefreshJob?.cancel()
+            _uiState.update { it.copy(isPullToRefreshVisible = true) }
+            pullToRefreshJob = viewModelScope.launch {
+                try {
+                    jobs.forEach { it.join() }
+                } finally {
+                    if (pullToRefreshGeneration == generation) {
+                        _uiState.update { it.copy(isPullToRefreshVisible = false) }
+                    }
+                }
+            }
         }
     }
 
     fun refreshTwoFactorStatus() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingTwoFactor = true) }
-            getTwoFactorStatusUseCase()
-            _uiState.update { it.copy(isLoadingTwoFactor = false) }
-        }
+        launchRefreshTwoFactorStatus()
+    }
+
+    private fun launchRefreshTwoFactorStatus(): Job = viewModelScope.launch {
+        _uiState.update { it.copy(isLoadingTwoFactor = true) }
+        getTwoFactorStatusUseCase()
+        _uiState.update { it.copy(isLoadingTwoFactor = false) }
     }
 
     fun refreshSecurityPolicy() {
-        viewModelScope.launch {
-            getSecurityPolicyUseCase()
-        }
+        launchRefreshSecurityPolicy()
+    }
+
+    private fun launchRefreshSecurityPolicy(): Job = viewModelScope.launch {
+        getSecurityPolicyUseCase()
     }
 
     fun refreshRoots() {
+        launchRefreshRoots()
+    }
+
+    private fun launchRefreshRoots(): Job {
         refreshJob?.cancel()
-        refreshJob = viewModelScope.launch {
+        val job = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingRoots = true, rootsError = null) }
             getRootFoldersUseCase()
                 .onSuccess {
@@ -317,24 +343,32 @@ class SettingsViewModel(
                     _uiState.update { it.copy(isLoadingRoots = false, rootsError = err.toSettingsUiError()) }
                 }
         }
+        refreshJob = job
+        return job
     }
 
     fun refreshSessions() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingSessions = true) }
-            getSessionsUseCase()
-                .onSuccess { sessions ->
-                    _uiState.update { it.copy(isLoadingSessions = false, sessions = sessions) }
-                }
-                .onError {
-                    _uiState.update { it.copy(isLoadingSessions = false) }
-                }
-        }
+        launchRefreshSessions()
+    }
+
+    private fun launchRefreshSessions(): Job = viewModelScope.launch {
+        _uiState.update { it.copy(isLoadingSessions = true) }
+        getSessionsUseCase()
+            .onSuccess { sessions ->
+                _uiState.update { it.copy(isLoadingSessions = false, sessions = sessions) }
+            }
+            .onError {
+                _uiState.update { it.copy(isLoadingSessions = false) }
+            }
     }
 
     fun refreshUsersAndInvites(silent: Boolean = false) {
+        launchRefreshUsersAndInvites(silent = silent)
+    }
+
+    private fun launchRefreshUsersAndInvites(silent: Boolean = false): Job {
         refreshUsersJob?.cancel()
-        refreshUsersJob = viewModelScope.launch {
+        val job = viewModelScope.launch {
             if (!silent) {
                 _uiState.update { it.copy(isLoadingUsers = true) }
             }
@@ -344,6 +378,8 @@ class SettingsViewModel(
                 _uiState.update { it.copy(isLoadingUsers = false) }
             }
         }
+        refreshUsersJob = job
+        return job
     }
 
     fun openChangePassword() {
@@ -956,9 +992,13 @@ class SettingsViewModel(
     }
 
     fun refreshAuditEvents() {
+        launchRefreshAuditEvents()
+    }
+
+    private fun launchRefreshAuditEvents(): Job {
         refreshAuditJob?.cancel()
         val eventType = _uiState.value.auditEventTypeFilter
-        refreshAuditJob = viewModelScope.launch {
+        val job = viewModelScope.launch {
             _uiState.update { it.copy(isLoadingAudit = true, auditError = null) }
             getAuditEventsUseCase(eventType = eventType, limit = AUDIT_PAGE_SIZE, cursor = null)
                 .onSuccess { page ->
@@ -980,6 +1020,8 @@ class SettingsViewModel(
                     }
                 }
         }
+        refreshAuditJob = job
+        return job
     }
 
     fun loadMoreAuditEvents() {
@@ -1013,11 +1055,13 @@ class SettingsViewModel(
     // --- Admin Webhooks ---
 
     fun refreshWebhooks() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingWebhooks = true) }
-            refreshWebhooksUseCase()
-            _uiState.update { it.copy(isLoadingWebhooks = false) }
-        }
+        launchRefreshWebhooks()
+    }
+
+    private fun launchRefreshWebhooks(): Job = viewModelScope.launch {
+        _uiState.update { it.copy(isLoadingWebhooks = true) }
+        refreshWebhooksUseCase()
+        _uiState.update { it.copy(isLoadingWebhooks = false) }
     }
 
     fun openCreateWebhook() {
@@ -1171,27 +1215,29 @@ class SettingsViewModel(
     // --- Admin Storage & Maintenance ---
 
     fun refreshStorageStats() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingStorage = true, storageError = null) }
-            getStorageStatsUseCase()
-                .onSuccess { stats ->
-                    _uiState.update {
-                        it.copy(
-                            isLoadingStorage = false,
-                            storageStats = stats,
-                            storageError = null,
-                        )
-                    }
+        launchRefreshStorageStats()
+    }
+
+    private fun launchRefreshStorageStats(): Job = viewModelScope.launch {
+        _uiState.update { it.copy(isLoadingStorage = true, storageError = null) }
+        getStorageStatsUseCase()
+            .onSuccess { stats ->
+                _uiState.update {
+                    it.copy(
+                        isLoadingStorage = false,
+                        storageStats = stats,
+                        storageError = null,
+                    )
                 }
-                .onError { err ->
-                    _uiState.update {
-                        it.copy(
-                            isLoadingStorage = false,
-                            storageError = err.toSettingsUiError(),
-                        )
-                    }
+            }
+            .onError { err ->
+                _uiState.update {
+                    it.copy(
+                        isLoadingStorage = false,
+                        storageError = err.toSettingsUiError(),
+                    )
                 }
-        }
+            }
     }
 
     fun setCleanupPurgeExpiredShares(checked: Boolean) {
@@ -1249,11 +1295,13 @@ class SettingsViewModel(
     // --- Personal Access Tokens (PAT) ---
 
     fun refreshApiTokens() {
-        viewModelScope.launch {
-            _uiState.update { it.copy(isLoadingApiTokens = true) }
-            refreshApiTokensUseCase()
-            _uiState.update { it.copy(isLoadingApiTokens = false) }
-        }
+        launchRefreshApiTokens()
+    }
+
+    private fun launchRefreshApiTokens(): Job = viewModelScope.launch {
+        _uiState.update { it.copy(isLoadingApiTokens = true) }
+        refreshApiTokensUseCase()
+        _uiState.update { it.copy(isLoadingApiTokens = false) }
     }
 
     fun openCreateApiToken() {
