@@ -6,6 +6,7 @@ import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.model.Breadcrumb
 import fr.passerelle.client.core.domain.model.FileCategory
 import fr.passerelle.client.core.domain.model.FileItem
+import fr.passerelle.client.core.domain.model.FileSizeUnit
 import fr.passerelle.client.core.domain.model.RootFolder
 import fr.passerelle.client.core.domain.model.ShareLink
 import fr.passerelle.client.core.domain.model.SortDirection
@@ -152,7 +153,8 @@ data class FileRequestDialogState(
     val password: String = "",
     val expiryPreset: ExpiryPreset = ExpiryPreset.SEVEN_DAYS,
     val maxFilesText: String = "",
-    val maxFileSizeMbText: String = "",
+    val maxFileSizeText: String = "",
+    val maxFileSizeUnit: FileSizeUnit = FileSizeUnit.DEFAULT,
     val allowedExtensionsText: String = "",
     val isSubmitting: Boolean = false,
     val error: UiError? = null,

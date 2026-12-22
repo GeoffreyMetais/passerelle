@@ -564,6 +564,9 @@ class SharesViewModel(
     }
 
     fun openEditRequestDialog(request: fr.passerelle.client.core.domain.model.FileRequest) {
+        val (maxFileSizeText, maxFileSizeUnit) = request.maxFileSizeBytes
+            ?.let(fr.passerelle.client.core.domain.model.FileSizeUnit::fromBytes)
+            ?: ("" to fr.passerelle.client.core.domain.model.FileSizeUnit.DEFAULT)
         _uiState.update {
             it.copy(
                 editingRequest = EditFileRequestDialogState(
@@ -572,7 +575,8 @@ class SharesViewModel(
                     description = request.description.orEmpty(),
                     isRevoked = request.isRevoked,
                     maxFilesText = request.maxFiles?.toString().orEmpty(),
-                    maxFileSizeMbText = request.maxFileSizeBytes?.let { (it / (1024L * 1024L)).coerceAtLeast(1L).toString() }.orEmpty(),
+                    maxFileSizeText = maxFileSizeText,
+                    maxFileSizeUnit = maxFileSizeUnit,
                     allowedExtensionsText = request.allowedExtensions.joinToString(", "),
                 )
             )
@@ -593,8 +597,7 @@ class SharesViewModel(
         if (edit.isSubmitting) return
 
         val maxFiles = edit.maxFilesText.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
-        val maxFileSizeBytes = edit.maxFileSizeMbText.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
-            ?.let { it * 1024L * 1024L }
+        val maxFileSizeBytes = edit.maxFileSizeUnit.parseToBytes(edit.maxFileSizeText)
         val extensions = edit.allowedExtensionsText
             .split(',', ';', ' ')
             .map { it.trim().trimStart('.').lowercase() }
@@ -613,7 +616,7 @@ class SharesViewModel(
                     maxFiles = maxFiles,
                     clearMaxFiles = edit.maxFilesText.isBlank(),
                     maxFileSizeBytes = maxFileSizeBytes,
-                    clearMaxFileSizeBytes = edit.maxFileSizeMbText.isBlank(),
+                    clearMaxFileSizeBytes = edit.maxFileSizeText.isBlank(),
                     allowedExtensions = extensions.takeIf { it.isNotEmpty() },
                     clearAllowedExtensions = extensions.isEmpty(),
                     newPassword = edit.newPassword.takeIf { it.isNotEmpty() },

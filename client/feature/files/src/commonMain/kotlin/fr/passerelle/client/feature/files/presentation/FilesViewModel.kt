@@ -1830,8 +1830,7 @@ class FilesViewModel(
         if (dialog.isSubmitting) return
 
         val maxFiles = dialog.maxFilesText.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
-        val maxFileSizeBytes = dialog.maxFileSizeMbText.trim().takeIf { it.isNotEmpty() }?.toLongOrNull()
-            ?.let { it * 1024L * 1024L }
+        val maxFileSizeBytes = dialog.maxFileSizeUnit.parseToBytes(dialog.maxFileSizeText)
         val extensions = dialog.allowedExtensionsText
             .split(',', ';', ' ')
             .map { it.trim().trimStart('.').lowercase() }
