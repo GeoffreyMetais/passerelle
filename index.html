@@ -1,0 +1,283 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Passerelle — Partage de fichiers auto-hébergé, souverain et sécurisé</title>
+  <meta name="description" content="Passerelle est une solution open-source et auto-hébergée de partage de fichiers et dossiers : backend Rust, client Kotlin Multiplatform (Android & PWA) et CLI officielle." />
+  <link rel="icon" type="image/png" href="assets/passerelle-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="brand" aria-label="Accueil Passerelle">
+        <img src="assets/passerelle-icon.png" alt="Logo Passerelle" width="30" height="30" />
+        <span>Passerelle</span>
+      </a>
+
+      <nav id="primary-nav" class="nav-links" aria-label="Navigation principale">
+        <a href="index.html#fonctionnalites" class="active">Fonctionnalités</a>
+        <a href="screenshots.html">Captures d'écran</a>
+        <a href="index.html#deploiement">Déploiement</a>
+      </nav>
+
+      <div class="header-actions">
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Basculer le thème">
+          <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+        <a href="https://github.com/GeoffreyMetais/passerelle" class="btn btn-secondary btn-sm header-github-btn" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+          GitHub
+        </a>
+        <button id="mobile-menu-toggle" class="icon-btn mobile-menu-btn" type="button" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="primary-nav">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div>
+          <h1>Partagez vos fichiers directement depuis votre serveur.</h1>
+          <p class="hero-subtitle">
+            Passerelle réunit un backend <strong>Rust</strong> ultra-léger, un client <strong>Kotlin Multiplatform</strong> (Android natif &amp; Web PWA) et une <strong>CLI officielle</strong> pour partager fichiers, dossiers et secrets sans cloud tiers.
+          </p>
+          <div class="hero-actions">
+            <a id="hero-cta-screenshots" href="screenshots.html" class="btn btn-primary">Voir les captures d'écran</a>
+            <a id="hero-cta-github" href="https://github.com/GeoffreyMetais/passerelle" class="btn btn-secondary" target="_blank" rel="noopener noreferrer">Explorer sur GitHub</a>
+          </div>
+          <div class="hero-specs">
+            <span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+              Accès :ro / :rw par racine
+            </span>
+            <span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              AES-256-GCM &amp; Argon2id
+            </span>
+            <span>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg>
+              ZIP64 en streaming
+            </span>
+          </div>
+        </div>
+
+        <a href="screenshots.html" class="hero-media" aria-label="Ouvrir la galerie des captures d'écran">
+          <img src="assets/screenshots/clients-adaptive.jpg" alt="Aperçu des clients Passerelle Web PWA desktop et Android natif" />
+        </a>
+      </div>
+    </section>
+
+    <!-- Features (Sections 2 and 7 placed FIRST) -->
+    <section id="fonctionnalites" class="section section-subtle">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-eyebrow">Fonctionnalités</p>
+          <h2>Conçu pour le partage maîtrisé et le déploiement multi-plateforme</h2>
+          <p>Toutes les capacités du projet, en commençant par le moteur de partage, les clients multi-plateformes et le déploiement.</p>
+        </div>
+
+        <!-- Featured First: Former Sections 2 & 7 -->
+        <div class="featured-grid">
+          <article class="feature-card feature-card-featured">
+            <div class="feature-card-media">
+              <img src="assets/screenshots/share-dialog.jpg" alt="Écran de création d'un lien de partage Passerelle" loading="lazy" />
+            </div>
+            <span class="feature-num">1</span>
+            <h3>Partage de fichiers, dossiers, collections &amp; textes</h3>
+            <ul class="feature-list">
+              <li><strong>Partage de fichiers ou dossiers</strong> (<code>/api/v1/shares</code>) : lien public <code>/{slug}</code> avec option <code>allowFolderBrowse</code> pour naviguer ou proposer uniquement l'archive ZIP.</li>
+              <li><strong>Collections multi-éléments</strong> (<code>/api/v1/shares/collection</code>) : regroupez jusqu'à 200 fichiers et dossiers arbitraires sous un seul lien.</li>
+              <li><strong>Partages éphémères par upload</strong> (<code>/api/v1/shares/upload</code>) : déposez un fichier dans le stockage interne pour le partager sans racine <code>:rw</code>.</li>
+              <li><strong>Textes &amp; secrets (pastes)</strong> : Markdown, mode <em>burn-after-reading</em>, chiffrement <strong>AES-256-GCM</strong> côté client (<code>#key=</code> ou phrase secrète PBKDF2-SHA256) et révélation anti-bot.</li>
+              <li><strong>Contrôle d'accès complet</strong> : slug personnalisé ou aléatoire (8 car.), expiration UTC, quota atomique, mot de passe <strong>Argon2id</strong> (cookie ou Basic Auth), révocation instantanée et <strong>QR Code SVG</strong>.</li>
+            </ul>
+          </article>
+
+          <article class="feature-card feature-card-featured">
+            <div class="feature-card-media">
+              <img src="assets/screenshots/clients-adaptive.jpg" alt="Clients Web PWA et Android natif Passerelle" loading="lazy" />
+            </div>
+            <span class="feature-num">2</span>
+            <h3>Clients &amp; déploiement</h3>
+            <ul class="feature-list">
+              <li><strong>Client Web PWA (<code>wasmJs</code>)</strong> : interface Material Design 3 Adaptive (navigation rail, master-detail sur grands écrans), installable avec Service Worker excluant <code>config.json</code>, <code>/api/*</code> et <code>/d/*</code>.</li>
+              <li><strong>Application Android native</strong> : Material 3 Dynamic Color (Android 12+), Edge-to-Edge et partage système (<code>ACTION_SEND</code> &amp; <code>ACTION_SEND_MULTIPLE</code>).</li>
+              <li><strong>CLI officielle Rust (<code>passerelle</code>)</strong> : <code>login</code> (auto-détection via <code>/config.json</code>), <code>ls</code>, <code>upload</code>, <code>share</code>, <code>paste</code> (<code>--burn</code>, <code>--e2ee</code>), <code>request create</code> et QR Code Unicode (<code>--qr</code>).</li>
+              <li><strong>Docker Compose</strong> : séparation <code>passerelle-web</code> (Nginx) et <code>passerelle-api</code> (Rust/Axum), compatible en sous-dossiers ou à la racine sur deux sous-domaines derrière Caddy, Nginx ou Traefik.</li>
+            </ul>
+          </article>
+        </div>
+
+        <!-- Remaining categories -->
+        <div class="features-grid">
+          <article class="feature-card">
+            <span class="feature-num">3</span>
+            <h3>Explorateur de fichiers &amp; gestion multi-racines</h3>
+            <ul class="feature-list">
+              <li><strong>Racines multiples</strong> via <code>DATA_DIRS</code> (<code>Alias=/chemin[:ro|:rw]</code>) ou dynamiquement via <code>/api/v1/roots</code>, avec vue « Racine » virtuelle.</li>
+              <li><strong>Contrôle d'accès par racine</strong> : verrouillage lecture seule au niveau config, Docker ou OS (<code>isOsReadOnly</code>).</li>
+              <li><strong>Navigation, tri &amp; recherche</strong> : fil d'Ariane, fichiers cachés optionnels, recherche multi-mots insensible à la casse/accents et filtre par type.</li>
+              <li><strong>Aperçus &amp; miniatures WebP</strong> (256×256) avec <code>ETag</code> et téléchargement direct via ticket HMAC éphémère (60 s).</li>
+              <li><strong>Écriture complète (<code>:rw</code>)</strong> : upload streaming, création de dossier, renommage, copie/déplacement inter-racines, suppression avec aperçu d'impact et éditeur UTF-8/Markdown avec verrou optimiste.</li>
+            </ul>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num">4</span>
+            <h3>Pages publiques &amp; téléchargement</h3>
+            <ul class="feature-list">
+              <li><strong>Rendu serveur léger (Askama)</strong> : pages Material 3 rapides, thème clair/sombre automatique et métadonnées OpenGraph.</li>
+              <li><strong>Prévisualisation intégrée</strong> : fil d'Ariane, miniatures WebP, lightbox clavier (<code>←</code>/<code>→</code>/<code>Esc</code>) et aperçu inline (images, audio, vidéo, PDF, texte/Markdown).</li>
+              <li><strong>Streaming ZIP64 à la volée</strong> : mode <code>Stored</code> sans fichier temporaire et à mémoire constante, en ignorant les fichiers cachés NAS.</li>
+              <li><strong>Reprise de téléchargement (<code>Range</code> / 206)</strong> : comptage <em>fail-closed</em> lorsqu'un quota <code>maxDownloads</code> est défini pour empêcher tout contournement.</li>
+            </ul>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num">5</span>
+            <h3>Demandes de fichiers / Boîtes de dépôt (<code>/r/{slug}</code>)</h3>
+            <ul class="feature-list">
+              <li><strong>Liens de dépôt inversés</strong> : permet à des contributeurs externes sans compte d'envoyer des fichiers dans un dossier <code>:rw</code>.</li>
+              <li><strong>Page publique dédiée</strong> : glisser-déposer, barre de progression XHR, récapitulatif des limites et QR Code SVG.</li>
+              <li><strong>Limites configurables</strong> : mot de passe Argon2id, expiration UTC, nombre max de fichiers, taille max par fichier, volume total et liste blanche d'extensions.</li>
+              <li><strong>Isolation stricte</strong> : aucun listing possible du dossier cible et déduplication automatique pour ne jamais écraser un fichier existant.</li>
+            </ul>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num">6</span>
+            <h3>Authentification, multi-utilisateurs &amp; 2FA</h3>
+            <ul class="feature-list">
+              <li><strong>Setup initial guidé</strong> : création du premier administrateur lorsque la base est vide.</li>
+              <li><strong>Multi-utilisateurs &amp; invitations</strong> : rôles <code>admin</code> / <code>user</code>, permissions par racine, invitations à usage unique et protection du dernier admin actif.</li>
+              <li><strong>Gestion des sessions</strong> : JWT access/refresh, liste des appareils connectés et révocation individuelle ou globale.</li>
+              <li><strong>2FA TOTP &amp; WebAuthn / FIDO2</strong> : codes 6 chiffres, clés matérielles, codes de récupération et politique globale ou par utilisateur avec onboarding forcé.</li>
+              <li><strong>Personal Access Tokens (<code>pat_...</code>)</strong> : jetons scopés, hachés en SHA-256, avec expiration optionnelle et révocation immédiate.</li>
+            </ul>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num">7</span>
+            <h3>Administration, audit, notifications &amp; maintenance</h3>
+            <ul class="feature-list">
+              <li><strong>Journal d'audit paginé</strong> (<code>/api/v1/admin/audit</code>) : suivi des événements clés avec anonymisation IP configurable (<code>AUDIT_IP_MODE</code>) et purge automatique (<code>AUDIT_RETENTION_DAYS</code>).</li>
+              <li><strong>Webhooks en temps réel</strong> : préréglages <strong>Discord</strong>, <strong>ntfy</strong>, <strong>Gotify</strong> et Generic JSON, signature HMAC-SHA256, protection SSRF et test d'envoi intégré.</li>
+              <li><strong>Maintenance du stockage</strong> : suivi des tailles SQLite, uploads et miniatures WebP ; nettoyage sécurisé des partages expirés et fichiers orphelins sans toucher aux racines <code>/data</code>.</li>
+            </ul>
+          </article>
+
+          <article class="feature-card">
+            <span class="feature-num">8</span>
+            <h3>Sécurité transversale</h3>
+            <ul class="feature-list">
+              <li><strong>Anti-path traversal</strong> : validation canonique systématique (<code>PathGuard</code> avec <code>canonicalize</code> + <code>starts_with</code>) bloquant <code>..</code> et liens symboliques sortants.</li>
+              <li><strong>Protection lecture seule</strong> : aucune modification ni suppression sur les racines <code>:ro</code>.</li>
+              <li><strong>Hygiène de transport</strong> : aucun mot de passe accepté en query string, limitation de débit (rate-limiting) sur login/unlock avec support <code>TRUSTED_PROXY_IPS</code>.</li>
+              <li><strong>Erreurs normalisées</strong> : réponses JSON propres sans fuite de chemins internes du serveur.</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Screenshots Preview Strip -->
+    <section class="section">
+      <div class="container">
+        <div class="section-header center">
+          <p class="section-eyebrow">Aperçu visuel</p>
+          <h2>Une interface claire, pensée pour chaque écran</h2>
+          <p>Découvrez les écrans clés de Passerelle en pleine définition sur la page dédiée.</p>
+        </div>
+
+        <div class="preview-grid">
+          <a href="screenshots.html" class="preview-card">
+            <img src="assets/screenshots/share-dialog.jpg" alt="Création d'un lien de partage" loading="lazy" />
+            <div class="preview-card-body">
+              <h3>Création de partage</h3>
+              <p>Slug, expiration, quota, mot de passe et QR code SVG.</p>
+            </div>
+          </a>
+          <a href="screenshots.html" class="preview-card">
+            <img src="assets/screenshots/public-page.jpg" alt="Page publique de dossier partagé" loading="lazy" />
+            <div class="preview-card-body">
+              <h3>Page publique Askama</h3>
+              <p>Galerie légère, miniatures WebP et archive ZIP64.</p>
+            </div>
+          </a>
+          <a href="screenshots.html" class="preview-card">
+            <img src="assets/screenshots/file-request.jpg" alt="Boîte de dépôt publique" loading="lazy" />
+            <div class="preview-card-body">
+              <h3>Boîte de dépôt /r/{slug}</h3>
+              <p>Réception sans compte avec limites et progression.</p>
+            </div>
+          </a>
+        </div>
+
+        <div class="section-cta">
+          <a href="screenshots.html" class="btn btn-primary">Voir toutes les captures d'écran →</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Deploy -->
+    <section id="deploiement" class="section section-subtle">
+      <div class="container">
+        <div class="section-header">
+          <p class="section-eyebrow">Démarrage rapide</p>
+          <h2>En ligne en quelques commandes</h2>
+          <p>Déployez les deux conteneurs avec Docker Compose ou pilotez votre instance depuis la CLI officielle.</p>
+        </div>
+
+        <div class="deploy-grid">
+          <div class="code-card">
+            <div class="code-card-header">
+              <span>Docker Compose</span>
+              <span>bash</span>
+            </div>
+            <pre><code>git clone https://github.com/GeoffreyMetais/passerelle.git
+cd passerelle
+cp deploy/.env.example deploy/.env
+
+# Configurez DATA_DIRS, APP_DOMAIN, ADMIN_PASSWORD et JWT_SECRET
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build</code></pre>
+          </div>
+
+          <div class="code-card">
+            <div class="code-card-header">
+              <span>CLI officielle (passerelle)</span>
+              <span>bash</span>
+            </div>
+            <pre><code>passerelle login --url https://s.domaine.fr --token pat_...
+passerelle ls Photos/Holidays
+passerelle share Photos/Holidays/beach.jpg --ttl 24h --max-downloads 3 --qr
+echo "secret" | passerelle paste --burn --e2ee --qr
+passerelle request create Inbox --title "Uploads" --ext pdf,png --qr</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Passerelle — Licence GNU GPLv3</span>
+      <div class="footer-links">
+        <a href="index.html">Accueil</a>
+        <a href="screenshots.html">Captures d'écran</a>
+        <a href="https://github.com/GeoffreyMetais/passerelle" target="_blank" rel="noopener noreferrer">Dépôt GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>

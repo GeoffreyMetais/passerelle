@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Captures d'écran — Passerelle</title>
+  <meta name="description" content="Galerie des captures d'écran de Passerelle : partage de liens, clients Web PWA & Android, explorateur multi-racines, pages publiques, boîtes de dépôt et sécurité 2FA." />
+  <link rel="icon" type="image/png" href="assets/passerelle-icon.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="site-header">
+    <div class="container header-inner">
+      <a href="index.html" class="brand" aria-label="Accueil Passerelle">
+        <img src="assets/passerelle-icon.png" alt="Logo Passerelle" width="30" height="30" />
+        <span>Passerelle</span>
+      </a>
+
+      <nav id="primary-nav" class="nav-links" aria-label="Navigation principale">
+        <a href="index.html#fonctionnalites">Fonctionnalités</a>
+        <a href="screenshots.html" class="active">Captures d'écran</a>
+        <a href="index.html#deploiement">Déploiement</a>
+      </nav>
+
+      <div class="header-actions">
+        <button id="theme-toggle" class="icon-btn" type="button" aria-label="Basculer le thème">
+          <svg class="icon-sun" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          <svg class="icon-moon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
+        <a href="https://github.com/GeoffreyMetais/passerelle" class="btn btn-secondary btn-sm header-github-btn" target="_blank" rel="noopener noreferrer">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.02 10.02 0 0 0 22 12.017C22 6.484 17.522 2 12 2Z"/></svg>
+          GitHub
+        </a>
+        <button id="mobile-menu-toggle" class="icon-btn mobile-menu-btn" type="button" aria-label="Ouvrir le menu" aria-expanded="false" aria-controls="primary-nav">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="page-hero">
+      <p class="section-eyebrow">Galerie</p>
+      <h1>Captures d'écran des fonctionnalités</h1>
+      <p>Cliquez sur n'importe quel aperçu pour l'agrandir en plein écran. Utilisez les flèches du clavier (<code>←</code> / <code>→</code>) ou <code>Esc</code> pour naviguer.</p>
+    </section>
+
+    <p class="disclaimer">
+      Aperçus illustratifs de l'interface Material Design 3 de Passerelle (Web PWA, Android natif et pages publiques Askama).
+    </p>
+
+    <div class="filter-bar" role="toolbar" aria-label="Filtrer les captures d'écran">
+      <button id="filter-all" class="filter-btn active" type="button" data-filter="all" aria-pressed="true">Toutes</button>
+      <button id="filter-partage" class="filter-btn" type="button" data-filter="partage" aria-pressed="false">Partage</button>
+      <button id="filter-clients" class="filter-btn" type="button" data-filter="clients" aria-pressed="false">Clients</button>
+      <button id="filter-explorateur" class="filter-btn" type="button" data-filter="explorateur" aria-pressed="false">Explorateur</button>
+      <button id="filter-depot" class="filter-btn" type="button" data-filter="depot" aria-pressed="false">Boîte de dépôt</button>
+      <button id="filter-securite" class="filter-btn" type="button" data-filter="securite" aria-pressed="false">Sécurité &amp; Admin</button>
+    </div>
+
+    <section class="screenshots-grid" aria-label="Captures d'écran">
+      <!-- 1. Partage (featured first) -->
+      <article class="shot-card" data-category="partage">
+        <button class="shot-media" type="button" aria-label="Agrandir : Création d'un lien de partage">
+          <img src="assets/screenshots/share-dialog.jpg" alt="Panneau latéral de création d'un lien de partage dans Passerelle avec slug, expiration, quota, mot de passe et QR code" />
+          <span class="shot-zoom-hint">Agrandir</span>
+        </button>
+        <div class="shot-body">
+          <div class="shot-meta">
+            <span class="shot-category">Partage</span>
+          </div>
+          <h2>Création d'un lien de partage</h2>
+          <p>Paramétrez un slug personnalisé, la navigation dans le dossier, la durée de validité, le quota de téléchargements et un mot de passe Argon2id. Un QR code SVG et le lien public sont prêts en un clic.</p>
+          <div class="shot-tags">
+            <span class="shot-tag">Slug personnalisé</span>
+            <span class="shot-tag">Argon2id</span>
+            <span class="shot-tag">QR Code SVG</span>
+            <span class="shot-tag">Quotas</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 2. Clients & déploiement (featured second) -->
+      <article class="shot-card" data-category="clients">
+        <button class="shot-media" type="button" aria-label="Agrandir : Clients Web PWA et Android natif">
+          <img src="assets/screenshots/clients-adaptive.jpg" alt="Clients Passerelle Web PWA sur desktop et application Android native côte à côte" />
+          <span class="shot-zoom-hint">Agrandir</span>
+        </button>
+        <div class="shot-body">
+          <div class="shot-meta">
+            <span class="shot-category">Clients</span>
+          </div>
+          <h2>Clients Web PWA &amp; Android natif</h2>
+          <p>Une base de code Kotlin Multiplatform unique (Material Design 3 Adaptive) s'adaptant du rail de navigation desktop jusqu'à la barre compacte Android avec Dynamic Color et Edge-to-Edge.</p>
+          <div class="shot-tags">
+            <span class="shot-tag">Kotlin/Wasm PWA</span>
+            <span class="shot-tag">Android natif</span>
+            <span class="shot-tag">Material 3 Adaptive</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 3. Page publique -->
+      <article class="shot-card" data-category="partage">
+        <button class="shot-media" type="button" aria-label="Agrandir : Page publique de dossier partagé">
+          <img src="assets/screenshots/public-page.jpg" alt="Page publique légère de dossier partagé avec miniatures WebP et bouton tout télécharger en ZIP" loading="lazy" />
+          <span class="shot-zoom-hint">Agrandir</span>
+        </button>
+        <div class="shot-body">
+          <div class="shot-meta">
+            <span class="shot-category">Partage &amp; Pages publiques</span>
+          </div>
+          <h2>Page publique &amp; galerie dossier</h2>
+          <p>Rendu serveur ultra-léger via Askama avec fil d'Ariane, miniatures WebP, prévisualisation des documents et téléchargement complet en archive ZIP64 streamée sans fichier temporaire.</p>
+          <div class="shot-tags">
+            <span class="shot-tag">Askama SSR</span>
+            <span class="shot-tag">Miniatures WebP</span>
+            <span class="shot-tag">ZIP64 streaming</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 4. Explorateur multi-racines -->
+      <article class="shot-card" data-category="explorateur">
+        <button class="shot-media" type="button" aria-label="Agrandir : Explorateur de fichiers multi-racines">
+          <img src="assets/screenshots/file-explorer.jpg" alt="Explorateur de fichiers multi-racines Passerelle montrant les badges lecture seule et écriture" loading="lazy" />
+          <span class="shot-zoom-hint">Agrandir</span>
+        </button>
+        <div class="shot-body">
+          <div class="shot-meta">
+            <span class="shot-category">Explorateur</span>
+          </div>
+          <h2>Explorateur multi-racines (:ro / :rw)</h2>
+          <p>Parcourez plusieurs dossiers racines dans une vue unifiée, distinguez instantanément les racines verrouillées lecture seule des racines modifiables, recherchez sans tenir compte des accents et suivez les partages actifs.</p>
+          <div class="shot-tags">
+            <span class="shot-tag">Multi-racines</span>
+            <span class="shot-tag">:ro / :rw</span>
+            <span class="shot-tag">Recherche rapide</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 5. Boîte de dépôt -->
+      <article class="shot-card" data-category="depot">
+        <button class="shot-media" type="button" aria-label="Agrandir : Boîte de dépôt publique">
+          <img src="assets/screenshots/file-request.jpg" alt="Page publique de demande de fichiers avec zone de glisser-déposer et barres de progression" loading="lazy" />
+          <span class="shot-zoom-hint">Agrandir</span>
+        </button>
+        <div class="shot-body">
+          <div class="shot-meta">
+            <span class="shot-category">Boîte de dépôt</span>
+          </div>
+          <h2>Demandes de fichiers (/r/{slug})</h2>
+          <p>Invitez des correspondants externes à déposer des fichiers sans compte dans un dossier cible : extensions filtrées, limites de taille et de volume, barre de progression XHR et isolation totale du contenu existant.</p>
+          <div class="shot-tags">
+            <span class="shot-tag">Glisser-déposer</span>
+            <span class="shot-tag">Liste blanche d'extensions</span>
+            <span class="shot-tag">Anti-écrasement</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 6. Sécurité & Administration -->
+      <article class="shot-card" data-category="securite">
+        <button class="shot-media" type="button" aria-label="Agrandir : Sécurité 2FA, Audit et Webhooks">
+          <img src="assets/screenshots/security-admin.jpg" alt="Écran paramètres et administration montrant la 2FA TOTP/WebAuthn, le journal d'audit anonymisé et les webhooks" loading="lazy" />
+          <span class="shot-zoom-hint">Agrandir</span>
+        </button>
+        <div class="shot-body">
+          <div class="shot-meta">
+            <span class="shot-category">Sécurité &amp; Admin</span>
+          </div>
+          <h2>2FA, journal d'audit &amp; webhooks</h2>
+          <p>Activez TOTP ou des clés matérielles WebAuthn/FIDO2, consultez le journal d'audit avec adresses IP anonymisées et recevez vos alertes en temps réel sur Discord, ntfy ou Gotify.</p>
+          <div class="shot-tags">
+            <span class="shot-tag">TOTP &amp; WebAuthn</span>
+            <span class="shot-tag">Audit anonymisé</span>
+            <span class="shot-tag">Webhooks</span>
+          </div>
+        </div>
+      </article>
+    </section>
+  </main>
+
+  <!-- Lightbox Modal -->
+  <div id="lightbox" class="lightbox" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="lightbox-title">
+    <div class="lightbox-dialog">
+      <img id="lightbox-img" src="" alt="" />
+      <div class="lightbox-caption">
+        <div>
+          <h3 id="lightbox-title"></h3>
+          <p id="lightbox-desc"></p>
+        </div>
+        <div class="lightbox-controls">
+          <button id="lightbox-prev" class="icon-btn" type="button" aria-label="Capture précédente">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          </button>
+          <button id="lightbox-next" class="icon-btn" type="button" aria-label="Capture suivante">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+          </button>
+          <button id="lightbox-close" class="icon-btn" type="button" aria-label="Fermer l'aperçu">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <span>Passerelle — Licence GNU GPLv3</span>
+      <div class="footer-links">
+        <a href="index.html">Accueil</a>
+        <a href="screenshots.html">Captures d'écran</a>
+        <a href="https://github.com/GeoffreyMetais/passerelle" target="_blank" rel="noopener noreferrer">Dépôt GitHub</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
