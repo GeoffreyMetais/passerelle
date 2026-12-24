@@ -49,7 +49,7 @@
     </section>
 
     <p class="disclaimer">
-      Aperçus illustratifs de l'interface Material Design 3 de Passerelle (Web PWA, Android natif et pages publiques Askama).
+      Vraies captures d'écran réalisées directement sur le backend Rust/Askama et le client Kotlin/Wasm PWA compilés (la vue mobile correspond au format compact <code>412×915</code> partagé avec l'application Android Compose Multiplatform).
     </p>
 
     <div class="filter-bar" role="toolbar" aria-label="Filtrer les captures d'écran">
@@ -64,8 +64,8 @@
     <section class="screenshots-grid" aria-label="Captures d'écran">
       <!-- 1. Partage (featured first) -->
       <article class="shot-card" data-category="partage">
-        <button class="shot-media" type="button" aria-label="Agrandir : Création d'un lien de partage">
-          <img src="assets/screenshots/share-dialog.jpg" alt="Panneau latéral de création d'un lien de partage dans Passerelle avec slug, expiration, quota, mot de passe et QR code" />
+        <button class="shot-media" type="button" aria-label="Agrandir : Panneau d'inspection et création de partage">
+          <img src="assets/screenshots/share-dialog.png" alt="Vraie capture du panneau latéral d'inspection et de partage dans Passerelle" />
           <span class="shot-zoom-hint">Agrandir</span>
         </button>
         <div class="shot-body">
@@ -73,48 +73,68 @@
             <span class="shot-category">Partage</span>
           </div>
           <h2>Création d'un lien de partage</h2>
-          <p>Paramétrez un slug personnalisé, la navigation dans le dossier, la durée de validité, le quota de téléchargements et un mot de passe Argon2id. Un QR code SVG et le lien public sont prêts en un clic.</p>
+          <p>Panneau latéral intégré à l'explorateur : lien rapide, prévisualisation, téléchargement, durée d'expiration, quota maximal, mot de passe optionnel et alias personnalisé.</p>
           <div class="shot-tags">
+            <span class="shot-tag">Lien rapide</span>
+            <span class="shot-tag">Expiration &amp; quota</span>
+            <span class="shot-tag">Mot de passe</span>
             <span class="shot-tag">Slug personnalisé</span>
-            <span class="shot-tag">Argon2id</span>
-            <span class="shot-tag">QR Code SVG</span>
-            <span class="shot-tag">Quotas</span>
           </div>
         </div>
       </article>
 
       <!-- 2. Clients & déploiement (featured second) -->
       <article class="shot-card" data-category="clients">
-        <button class="shot-media" type="button" aria-label="Agrandir : Clients Web PWA et Android natif">
-          <img src="assets/screenshots/clients-adaptive.jpg" alt="Clients Passerelle Web PWA sur desktop et application Android native côte à côte" />
+        <button class="shot-media" type="button" aria-label="Agrandir : Clients Web PWA desktop et vue mobile">
+          <img src="assets/screenshots/clients-adaptive.png" alt="Vraies captures du client Passerelle Kotlin Multiplatform en mode desktop (1280x800) et mobile compact (412x915)" />
           <span class="shot-zoom-hint">Agrandir</span>
         </button>
         <div class="shot-body">
           <div class="shot-meta">
             <span class="shot-category">Clients</span>
           </div>
-          <h2>Clients Web PWA &amp; Android natif</h2>
-          <p>Une base de code Kotlin Multiplatform unique (Material Design 3 Adaptive) s'adaptant du rail de navigation desktop jusqu'à la barre compacte Android avec Dynamic Color et Edge-to-Edge.</p>
+          <h2>Clients Desktop &amp; Mobile (Material 3 Adaptive)</h2>
+          <p>La même base de code Compose Multiplatform s'adapte automatiquement du rail de navigation avec panneau d'inspection sur desktop à la barre de navigation inférieure sur smartphone.</p>
           <div class="shot-tags">
             <span class="shot-tag">Kotlin/Wasm PWA</span>
-            <span class="shot-tag">Android natif</span>
-            <span class="shot-tag">Material 3 Adaptive</span>
+            <span class="shot-tag">Android Compose</span>
+            <span class="shot-tag">Navigation adaptative</span>
           </div>
         </div>
       </article>
 
-      <!-- 3. Page publique -->
+      <!-- 3. Gestion des liens partagés -->
+      <article class="shot-card" data-category="partage">
+        <button class="shot-media" type="button" aria-label="Agrandir : Gestionnaire de liens partagés">
+          <img src="assets/screenshots/shared-links.png" alt="Vraie capture de l'onglet Shared links avec les partages actifs de fichiers, dossiers et textes Markdown" loading="lazy" />
+          <span class="shot-zoom-hint">Agrandir</span>
+        </button>
+        <div class="shot-body">
+          <div class="shot-meta">
+            <span class="shot-category">Partage</span>
+          </div>
+          <h2>Gestion des liens partagés &amp; requêtes</h2>
+          <p>Suivez tous vos partages (fichiers, dossiers ZIP, textes Markdown) et vos boîtes de dépôt dans une vue filtrable avec compteurs de téléchargements, QR code SVG, édition et révocation.</p>
+          <div class="shot-tags">
+            <span class="shot-tag">Suivi en temps réel</span>
+            <span class="shot-tag">QR Code SVG</span>
+            <span class="shot-tag">Markdown &amp; ZIP</span>
+          </div>
+        </div>
+      </article>
+
+      <!-- 4. Page publique -->
       <article class="shot-card" data-category="partage">
         <button class="shot-media" type="button" aria-label="Agrandir : Page publique de dossier partagé">
-          <img src="assets/screenshots/public-page.jpg" alt="Page publique légère de dossier partagé avec miniatures WebP et bouton tout télécharger en ZIP" loading="lazy" />
+          <img src="assets/screenshots/public-page.png" alt="Vraie capture de la page publique Askama /alpes-2026 avec miniatures WebP et bouton tout télécharger en ZIP" loading="lazy" />
           <span class="shot-zoom-hint">Agrandir</span>
         </button>
         <div class="shot-body">
           <div class="shot-meta">
             <span class="shot-category">Partage &amp; Pages publiques</span>
           </div>
-          <h2>Page publique &amp; galerie dossier</h2>
-          <p>Rendu serveur ultra-léger via Askama avec fil d'Ariane, miniatures WebP, prévisualisation des documents et téléchargement complet en archive ZIP64 streamée sans fichier temporaire.</p>
+          <h2>Page publique &amp; galerie dossier (<code>/{slug}</code>)</h2>
+          <p>Rendu serveur ultra-léger via Askama avec miniatures WebP, badge d'échéance, téléchargement unitaire et archive ZIP64 streamée sans stockage temporaire.</p>
           <div class="shot-tags">
             <span class="shot-tag">Askama SSR</span>
             <span class="shot-tag">Miniatures WebP</span>
@@ -123,10 +143,10 @@
         </div>
       </article>
 
-      <!-- 4. Explorateur multi-racines -->
+      <!-- 5. Explorateur multi-racines -->
       <article class="shot-card" data-category="explorateur">
         <button class="shot-media" type="button" aria-label="Agrandir : Explorateur de fichiers multi-racines">
-          <img src="assets/screenshots/file-explorer.jpg" alt="Explorateur de fichiers multi-racines Passerelle montrant les badges lecture seule et écriture" loading="lazy" />
+          <img src="assets/screenshots/file-explorer.png" alt="Vraie capture de la racine virtuelle montrant les dossiers Archives, Documents, Inbox et Photos avec cadenas lecture seule" loading="lazy" />
           <span class="shot-zoom-hint">Agrandir</span>
         </button>
         <div class="shot-body">
@@ -134,51 +154,51 @@
             <span class="shot-category">Explorateur</span>
           </div>
           <h2>Explorateur multi-racines (:ro / :rw)</h2>
-          <p>Parcourez plusieurs dossiers racines dans une vue unifiée, distinguez instantanément les racines verrouillées lecture seule des racines modifiables, recherchez sans tenir compte des accents et suivez les partages actifs.</p>
+          <p>Parcourez vos racines statiques et dynamiques dans une vue unifiée. Les dossiers verrouillés lecture seule (<code>:ro</code>) affichent un cadenas et bloquent toute modification.</p>
           <div class="shot-tags">
             <span class="shot-tag">Multi-racines</span>
             <span class="shot-tag">:ro / :rw</span>
-            <span class="shot-tag">Recherche rapide</span>
+            <span class="shot-tag">Recherche Ctrl+K</span>
           </div>
         </div>
       </article>
 
-      <!-- 5. Boîte de dépôt -->
+      <!-- 6. Boîte de dépôt -->
       <article class="shot-card" data-category="depot">
         <button class="shot-media" type="button" aria-label="Agrandir : Boîte de dépôt publique">
-          <img src="assets/screenshots/file-request.jpg" alt="Page publique de demande de fichiers avec zone de glisser-déposer et barres de progression" loading="lazy" />
+          <img src="assets/screenshots/file-request.png" alt="Vraie capture de la page publique de dépôt /r/depot-alpes avec zone de glisser-déposer et limites" loading="lazy" />
           <span class="shot-zoom-hint">Agrandir</span>
         </button>
         <div class="shot-body">
           <div class="shot-meta">
             <span class="shot-category">Boîte de dépôt</span>
           </div>
-          <h2>Demandes de fichiers (/r/{slug})</h2>
-          <p>Invitez des correspondants externes à déposer des fichiers sans compte dans un dossier cible : extensions filtrées, limites de taille et de volume, barre de progression XHR et isolation totale du contenu existant.</p>
+          <h2>Demandes de fichiers (<code>/r/{slug}</code>)</h2>
+          <p>Page de dépôt inversée permettant à des contributeurs externes sans compte d'envoyer des fichiers avec limites affichées (taille, quota, extensions autorisées, expiration) et anti-écrasement.</p>
           <div class="shot-tags">
             <span class="shot-tag">Glisser-déposer</span>
-            <span class="shot-tag">Liste blanche d'extensions</span>
+            <span class="shot-tag">Sans compte</span>
             <span class="shot-tag">Anti-écrasement</span>
           </div>
         </div>
       </article>
 
-      <!-- 6. Sécurité & Administration -->
+      <!-- 7. Sécurité & Administration -->
       <article class="shot-card" data-category="securite">
-        <button class="shot-media" type="button" aria-label="Agrandir : Sécurité 2FA, Audit et Webhooks">
-          <img src="assets/screenshots/security-admin.jpg" alt="Écran paramètres et administration montrant la 2FA TOTP/WebAuthn, le journal d'audit anonymisé et les webhooks" loading="lazy" />
+        <button class="shot-media" type="button" aria-label="Agrandir : Paramètres, 2FA, Audit et Stockage">
+          <img src="assets/screenshots/security-admin.png" alt="Vraie capture de l'écran Settings avec 2FA TOTP et WebAuthn, appareils connectés, API Tokens, Audit, Webhooks et Stockage" loading="lazy" />
           <span class="shot-zoom-hint">Agrandir</span>
         </button>
         <div class="shot-body">
           <div class="shot-meta">
             <span class="shot-category">Sécurité &amp; Admin</span>
           </div>
-          <h2>2FA, journal d'audit &amp; webhooks</h2>
-          <p>Activez TOTP ou des clés matérielles WebAuthn/FIDO2, consultez le journal d'audit avec adresses IP anonymisées et recevez vos alertes en temps réel sur Discord, ntfy ou Gotify.</p>
+          <h2>Paramètres, 2FA, Audit &amp; Maintenance</h2>
+          <p>Administration complète depuis un panneau maître-détail : compte, 2FA (TOTP &amp; WebAuthn), appareils connectés, API Tokens, dossiers racines, utilisateurs, journal d'audit, webhooks et stockage.</p>
           <div class="shot-tags">
             <span class="shot-tag">TOTP &amp; WebAuthn</span>
-            <span class="shot-tag">Audit anonymisé</span>
-            <span class="shot-tag">Webhooks</span>
+            <span class="shot-tag">API Tokens</span>
+            <span class="shot-tag">Audit &amp; Webhooks</span>
           </div>
         </div>
       </article>
