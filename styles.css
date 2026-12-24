@@ -558,6 +558,15 @@ pre {
   align-items: start;
 }
 
+.deploy-single {
+  max-width: 760px;
+}
+
+.code-card-inline {
+  margin-top: 20px;
+  box-shadow: var(--shadow-sm);
+}
+
 .code-card {
   background: var(--code-bg);
   color: var(--code-text);

@@ -114,6 +114,17 @@
               <li><strong>Ligne de commande (CLI)</strong> : envoyez, listez, partagez vos fichiers, créez des secrets chiffrés ou des boîtes de dépôt avec QR code dans le terminal.</li>
               <li><strong>Déploiement simple via Docker</strong> : prêt pour l'auto-hébergement sur un seul domaine ou deux sous-domaines, derrière votre reverse proxy habituel.</li>
             </ul>
+            <div class="code-card code-card-inline">
+              <div class="code-card-header">
+                <span>CLI officielle (passerelle)</span>
+                <span>bash</span>
+              </div>
+              <pre><code>passerelle login --url https://s.domaine.fr --token pat_...
+passerelle ls Photos/Holidays
+passerelle share Photos/Holidays/beach.jpg --ttl 24h --max-downloads 3 --qr
+echo "secret" | passerelle paste --burn --e2ee --qr
+passerelle request create Inbox --title "Uploads" --ext pdf,png --qr</code></pre>
+            </div>
           </article>
         </div>
 
@@ -233,10 +244,10 @@
         <div class="section-header">
           <p class="section-eyebrow">Démarrage rapide</p>
           <h2>En ligne en quelques commandes</h2>
-          <p>Déployez les deux conteneurs avec Docker Compose ou pilotez votre instance depuis la CLI officielle.</p>
+          <p>Déployez les deux conteneurs sur votre serveur avec Docker Compose.</p>
         </div>
 
-        <div class="deploy-grid">
+        <div class="deploy-single">
           <div class="code-card">
             <div class="code-card-header">
               <span>Docker Compose</span>
@@ -246,20 +257,8 @@
 cd passerelle
 cp deploy/.env.example deploy/.env
 
-# Configurez DATA_DIRS, APP_DOMAIN, ADMIN_PASSWORD et JWT_SECRET
+# Configurez vos dossiers, votre domaine, le mot de passe admin et le secret JWT
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build</code></pre>
-          </div>
-
-          <div class="code-card">
-            <div class="code-card-header">
-              <span>CLI officielle (passerelle)</span>
-              <span>bash</span>
-            </div>
-            <pre><code>passerelle login --url https://s.domaine.fr --token pat_...
-passerelle ls Photos/Holidays
-passerelle share Photos/Holidays/beach.jpg --ttl 24h --max-downloads 3 --qr
-echo "secret" | passerelle paste --burn --e2ee --qr
-passerelle request create Inbox --title "Uploads" --ext pdf,png --qr</code></pre>
           </div>
         </div>
       </div>
