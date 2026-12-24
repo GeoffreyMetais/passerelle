@@ -15,11 +15,23 @@
       const isDark =
         theme === "dark" ||
         (!theme && window.matchMedia("(prefers-color-scheme: dark)").matches);
-      themeBtn.setAttribute(
-        "aria-label",
-        isDark ? "Passer au thème clair" : "Passer au thème sombre"
-      );
-      themeBtn.setAttribute("title", isDark ? "Thème clair" : "Thème sombre");
+      const isEn = root.getAttribute("lang") === "en";
+      const label = isEn
+        ? isDark
+          ? "Switch to light theme"
+          : "Switch to dark theme"
+        : isDark
+          ? "Passer au thème clair"
+          : "Passer au thème sombre";
+      const title = isEn
+        ? isDark
+          ? "Light theme"
+          : "Dark theme"
+        : isDark
+          ? "Thème clair"
+          : "Thème sombre";
+      themeBtn.setAttribute("aria-label", label);
+      themeBtn.setAttribute("title", title);
       const sun = themeBtn.querySelector(".icon-sun");
       const moon = themeBtn.querySelector(".icon-moon");
       if (sun && moon) {
