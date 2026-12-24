@@ -94,11 +94,11 @@
             <span class="feature-num">1</span>
             <h3>Partage de fichiers, dossiers, collections &amp; textes</h3>
             <ul class="feature-list">
-              <li><strong>Partage de fichiers ou dossiers</strong> (<code>/api/v1/shares</code>) : lien public <code>/{slug}</code> avec option <code>allowFolderBrowse</code> pour naviguer ou proposer uniquement l'archive ZIP.</li>
-              <li><strong>Collections multi-éléments</strong> (<code>/api/v1/shares/collection</code>) : regroupez jusqu'à 200 fichiers et dossiers arbitraires sous un seul lien.</li>
-              <li><strong>Partages éphémères par upload</strong> (<code>/api/v1/shares/upload</code>) : déposez un fichier dans le stockage interne pour le partager sans racine <code>:rw</code>.</li>
-              <li><strong>Textes &amp; secrets (pastes)</strong> : Markdown, mode <em>burn-after-reading</em>, chiffrement <strong>AES-256-GCM</strong> côté client (<code>#key=</code> ou phrase secrète PBKDF2-SHA256) et révélation anti-bot.</li>
-              <li><strong>Contrôle d'accès complet</strong> : slug personnalisé ou aléatoire (8 car.), expiration UTC, quota atomique, mot de passe <strong>Argon2id</strong> (cookie ou Basic Auth), révocation instantanée et <strong>QR Code SVG</strong>.</li>
+              <li><strong>Fichiers ou dossiers</strong> : lien public direct avec possibilité d'autoriser la navigation dans le dossier ou de ne proposer que l'archive ZIP.</li>
+              <li><strong>Collections</strong> : regroupez plusieurs fichiers et dossiers différents sous un seul lien de partage.</li>
+              <li><strong>Envoi direct éphémère</strong> : téléversez un fichier pour le partager aussitôt, même sans dossier modifiable.</li>
+              <li><strong>Textes &amp; secrets</strong> : format Markdown, lecture unique (<em>burn-after-reading</em>) et chiffrement de bout en bout optionnel dans le navigateur.</li>
+              <li><strong>Contrôle d'accès</strong> : lien personnalisé, date d'expiration, quota de téléchargements, mot de passe, révocation immédiate et QR code.</li>
             </ul>
           </article>
 
@@ -109,10 +109,10 @@
             <span class="feature-num">2</span>
             <h3>Clients &amp; déploiement</h3>
             <ul class="feature-list">
-              <li><strong>Client Web PWA (<code>wasmJs</code>)</strong> : interface Material Design 3 Adaptive (navigation rail, master-detail sur grands écrans), installable avec Service Worker excluant <code>config.json</code>, <code>/api/*</code> et <code>/d/*</code>.</li>
-              <li><strong>Application Android native</strong> : Material 3 Dynamic Color (Android 12+), Edge-to-Edge et partage système (<code>ACTION_SEND</code> &amp; <code>ACTION_SEND_MULTIPLE</code>).</li>
-              <li><strong>CLI officielle Rust (<code>passerelle</code>)</strong> : <code>login</code> (auto-détection via <code>/config.json</code>), <code>ls</code>, <code>upload</code>, <code>share</code>, <code>paste</code> (<code>--burn</code>, <code>--e2ee</code>), <code>request create</code> et QR Code Unicode (<code>--qr</code>).</li>
-              <li><strong>Docker Compose</strong> : séparation <code>passerelle-web</code> (Nginx) et <code>passerelle-api</code> (Rust/Axum), compatible en sous-dossiers ou à la racine sur deux sous-domaines derrière Caddy, Nginx ou Traefik.</li>
+              <li><strong>Application Web (PWA)</strong> : interface moderne et adaptative (rail de navigation sur grand écran, barre compacte sur mobile), installable comme une appli.</li>
+              <li><strong>Application Android native</strong> : thème dynamique (Dynamic Color), affichage plein écran et intégration au menu de partage Android.</li>
+              <li><strong>Ligne de commande (CLI)</strong> : envoyez, listez, partagez vos fichiers, créez des secrets chiffrés ou des boîtes de dépôt avec QR code dans le terminal.</li>
+              <li><strong>Déploiement simple via Docker</strong> : prêt pour l'auto-hébergement sur un seul domaine ou deux sous-domaines, derrière votre reverse proxy habituel.</li>
             </ul>
           </article>
         </div>
@@ -121,13 +121,12 @@
         <div class="features-grid">
           <article class="feature-card">
             <span class="feature-num">3</span>
-            <h3>Explorateur de fichiers &amp; gestion multi-racines</h3>
+            <h3>Explorateur de fichiers &amp; multi-dossiers</h3>
             <ul class="feature-list">
-              <li><strong>Racines multiples</strong> via <code>DATA_DIRS</code> (<code>Alias=/chemin[:ro|:rw]</code>) ou dynamiquement via <code>/api/v1/roots</code>, avec vue « Racine » virtuelle.</li>
-              <li><strong>Contrôle d'accès par racine</strong> : verrouillage lecture seule au niveau config, Docker ou OS (<code>isOsReadOnly</code>).</li>
-              <li><strong>Navigation, tri &amp; recherche</strong> : fil d'Ariane, fichiers cachés optionnels, recherche multi-mots insensible à la casse/accents et filtre par type.</li>
-              <li><strong>Aperçus &amp; miniatures WebP</strong> (256×256) avec <code>ETag</code> et téléchargement direct via ticket HMAC éphémère (60 s).</li>
-              <li><strong>Écriture complète (<code>:rw</code>)</strong> : upload streaming, création de dossier, renommage, copie/déplacement inter-racines, suppression avec aperçu d'impact et éditeur UTF-8/Markdown avec verrou optimiste.</li>
+              <li><strong>Plusieurs dossiers racines</strong> : regroupez vos répertoires statiques ou ajoutés à chaud dans une vue unifiée.</li>
+              <li><strong>Lecture seule ou écriture</strong> : verrouillez certains dossiers en lecture seule pour protéger vos archives.</li>
+              <li><strong>Navigation &amp; recherche rapide</strong> : fil d'Ariane, tri, fichiers cachés optionnels, recherche insensible aux accents et filtres par type.</li>
+              <li><strong>Aperçus &amp; miniatures</strong> : génération automatique de miniatures légères et gestion complète des fichiers (upload, dossier, renommage, copie, déplacement, édition texte).</li>
             </ul>
           </article>
 
@@ -135,43 +134,43 @@
             <span class="feature-num">4</span>
             <h3>Pages publiques &amp; téléchargement</h3>
             <ul class="feature-list">
-              <li><strong>Rendu serveur léger (Askama)</strong> : pages Material 3 rapides, thème clair/sombre automatique et métadonnées OpenGraph.</li>
-              <li><strong>Prévisualisation intégrée</strong> : fil d'Ariane, miniatures WebP, lightbox clavier (<code>←</code>/<code>→</code>/<code>Esc</code>) et aperçu inline (images, audio, vidéo, PDF, texte/Markdown).</li>
-              <li><strong>Streaming ZIP64 à la volée</strong> : mode <code>Stored</code> sans fichier temporaire et à mémoire constante, en ignorant les fichiers cachés NAS.</li>
-              <li><strong>Reprise de téléchargement (<code>Range</code> / 206)</strong> : comptage <em>fail-closed</em> lorsqu'un quota <code>maxDownloads</code> est défini pour empêcher tout contournement.</li>
+              <li><strong>Pages légères &amp; rapides</strong> : thème clair/sombre automatique et aperçus enrichis lors du partage sur vos messageries.</li>
+              <li><strong>Prévisualisation intégrée</strong> : galerie photo navigable au clavier et aperçu direct des images, audios, vidéos, PDF et textes.</li>
+              <li><strong>Archives ZIP à la volée</strong> : téléchargez un dossier complet sans espace disque temporaire nécessaire.</li>
+              <li><strong>Reprise de téléchargement</strong> : prise en charge des téléchargements interrompus tout en respectant strictement vos quotas.</li>
             </ul>
           </article>
 
           <article class="feature-card">
             <span class="feature-num">5</span>
-            <h3>Demandes de fichiers / Boîtes de dépôt (<code>/r/{slug}</code>)</h3>
+            <h3>Demandes de fichiers (boîtes de dépôt)</h3>
             <ul class="feature-list">
-              <li><strong>Liens de dépôt inversés</strong> : permet à des contributeurs externes sans compte d'envoyer des fichiers dans un dossier <code>:rw</code>.</li>
-              <li><strong>Page publique dédiée</strong> : glisser-déposer, barre de progression XHR, récapitulatif des limites et QR Code SVG.</li>
-              <li><strong>Limites configurables</strong> : mot de passe Argon2id, expiration UTC, nombre max de fichiers, taille max par fichier, volume total et liste blanche d'extensions.</li>
-              <li><strong>Isolation stricte</strong> : aucun listing possible du dossier cible et déduplication automatique pour ne jamais écraser un fichier existant.</li>
+              <li><strong>Réception sans compte</strong> : permettez à vos contacts de déposer des fichiers directement dans le dossier choisi.</li>
+              <li><strong>Page simple et guidée</strong> : glisser-déposer, barre de progression en direct et récapitulatif des limites autorisées.</li>
+              <li><strong>Règles personnalisables</strong> : mot de passe, expiration, nombre de fichiers, taille maximale, volume total et types de fichiers acceptés.</li>
+              <li><strong>Protection des fichiers existants</strong> : les visiteurs ne voient jamais le contenu du dossier et ne peuvent pas écraser vos fichiers.</li>
             </ul>
           </article>
 
           <article class="feature-card">
             <span class="feature-num">6</span>
-            <h3>Authentification, multi-utilisateurs &amp; 2FA</h3>
+            <h3>Comptes, multi-utilisateurs &amp; 2FA</h3>
             <ul class="feature-list">
-              <li><strong>Setup initial guidé</strong> : création du premier administrateur lorsque la base est vide.</li>
-              <li><strong>Multi-utilisateurs &amp; invitations</strong> : rôles <code>admin</code> / <code>user</code>, permissions par racine, invitations à usage unique et protection du dernier admin actif.</li>
-              <li><strong>Gestion des sessions</strong> : JWT access/refresh, liste des appareils connectés et révocation individuelle ou globale.</li>
-              <li><strong>2FA TOTP &amp; WebAuthn / FIDO2</strong> : codes 6 chiffres, clés matérielles, codes de récupération et politique globale ou par utilisateur avec onboarding forcé.</li>
-              <li><strong>Personal Access Tokens (<code>pat_...</code>)</strong> : jetons scopés, hachés en SHA-256, avec expiration optionnelle et révocation immédiate.</li>
+              <li><strong>Démarrage guidé</strong> : création facile du premier compte administrateur à l'installation.</li>
+              <li><strong>Gestion d'équipe</strong> : rôles administrateur/utilisateur, droits par dossier et liens d'invitation à usage unique.</li>
+              <li><strong>Suivi des appareils</strong> : liste des sessions actives avec possibilité de déconnecter un appareil à distance.</li>
+              <li><strong>Double authentification (2FA)</strong> : codes temporaires (TOTP), clés de sécurité matérielles, codes de récupération et activation obligatoire possible.</li>
+              <li><strong>Jetons d'accès dédiés</strong> : créez des jetons révocables à permissions limitées pour la CLI et vos automatisations.</li>
             </ul>
           </article>
 
           <article class="feature-card">
             <span class="feature-num">7</span>
-            <h3>Administration, audit, notifications &amp; maintenance</h3>
+            <h3>Administration, audit &amp; notifications</h3>
             <ul class="feature-list">
-              <li><strong>Journal d'audit paginé</strong> (<code>/api/v1/admin/audit</code>) : suivi des événements clés avec anonymisation IP configurable (<code>AUDIT_IP_MODE</code>) et purge automatique (<code>AUDIT_RETENTION_DAYS</code>).</li>
-              <li><strong>Webhooks en temps réel</strong> : préréglages <strong>Discord</strong>, <strong>ntfy</strong>, <strong>Gotify</strong> et Generic JSON, signature HMAC-SHA256, protection SSRF et test d'envoi intégré.</li>
-              <li><strong>Maintenance du stockage</strong> : suivi des tailles SQLite, uploads et miniatures WebP ; nettoyage sécurisé des partages expirés et fichiers orphelins sans toucher aux racines <code>/data</code>.</li>
+              <li><strong>Journal d'activité</strong> : historique des connexions, partages et dépôts avec anonymisation des adresses IP et purge automatique.</li>
+              <li><strong>Alertes en temps réel</strong> : notifications prêtes à l'emploi pour Discord, ntfy, Gotify ou tout webhook personnalisé.</li>
+              <li><strong>Entretien du stockage</strong> : visualisez l'espace utilisé et nettoyez les partages expirés, fichiers orphelins et miniatures sans toucher à vos dossiers.</li>
             </ul>
           </article>
 
@@ -179,10 +178,10 @@
             <span class="feature-num">8</span>
             <h3>Sécurité transversale</h3>
             <ul class="feature-list">
-              <li><strong>Anti-path traversal</strong> : validation canonique systématique (<code>PathGuard</code> avec <code>canonicalize</code> + <code>starts_with</code>) bloquant <code>..</code> et liens symboliques sortants.</li>
-              <li><strong>Protection lecture seule</strong> : aucune modification ni suppression sur les racines <code>:ro</code>.</li>
-              <li><strong>Hygiène de transport</strong> : aucun mot de passe accepté en query string, limitation de débit (rate-limiting) sur login/unlock avec support <code>TRUSTED_PROXY_IPS</code>.</li>
-              <li><strong>Erreurs normalisées</strong> : réponses JSON propres sans fuite de chemins internes du serveur.</li>
+              <li><strong>Confinement strict</strong> : chaque accès reste strictement cantonné aux dossiers autorisés.</li>
+              <li><strong>Respect de la lecture seule</strong> : aucune modification ni suppression possible sur vos dossiers protégés.</li>
+              <li><strong>Protection des accès</strong> : mots de passe jamais exposés dans l'URL et limitation automatique des tentatives de connexion.</li>
+              <li><strong>Confidentialité serveur</strong> : messages d'erreur propres ne divulguant jamais la structure interne du serveur.</li>
             </ul>
           </article>
         </div>
@@ -203,20 +202,20 @@
             <img src="assets/screenshots/shared-links.png" alt="Gestionnaire de liens partagés" loading="lazy" />
             <div class="preview-card-body">
               <h3>Gestion des liens partagés</h3>
-              <p>Filtres, compteurs, QR Code SVG, édition et révocation.</p>
+              <p>Filtres, compteurs, QR code, édition et révocation.</p>
             </div>
           </a>
           <a href="screenshots.html" class="preview-card">
             <img src="assets/screenshots/public-page.png" alt="Page publique de dossier partagé" loading="lazy" />
             <div class="preview-card-body">
-              <h3>Page publique Askama</h3>
-              <p>Galerie légère, miniatures WebP et archive ZIP64.</p>
+              <h3>Page publique de partage</h3>
+              <p>Galerie légère, miniatures et téléchargement ZIP.</p>
             </div>
           </a>
           <a href="screenshots.html" class="preview-card">
             <img src="assets/screenshots/file-request.png" alt="Boîte de dépôt publique" loading="lazy" />
             <div class="preview-card-body">
-              <h3>Boîte de dépôt /r/{slug}</h3>
+              <h3>Boîte de dépôt</h3>
               <p>Réception sans compte avec limites et progression.</p>
             </div>
           </a>
