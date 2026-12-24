@@ -55,6 +55,18 @@
     });
   }
 
+  // Persist explicit language choice when user clicks the FR/EN switcher
+  document.querySelectorAll(".lang-btn").forEach((link) => {
+    link.addEventListener("click", function () {
+      const targetLang = link.getAttribute("hreflang");
+      if (targetLang === "fr" || targetLang === "en") {
+        try {
+          localStorage.setItem("passerelle-site-lang", targetLang);
+        } catch (e) {}
+      }
+    });
+  });
+
   // Mobile navigation
   const menuBtn = document.getElementById("mobile-menu-toggle");
   const navLinks = document.getElementById("primary-nav");
