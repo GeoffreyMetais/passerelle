@@ -133,4 +133,20 @@ class AuthUseCasesTest {
 
         assertTrue(stateFlow.value)
     }
+
+    @Test
+    fun `normalizeServerUrl returns null when url contains whitespace`() {
+        assertNull(LoginUseCase.normalizeServerUrl("https://example.com /path"))
+        assertNull(LoginUseCase.normalizeServerUrl("my server.com"))
+    }
+
+    @Test
+    fun `normalizeServerUrl returns null when url starts with colon`() {
+        assertNull(LoginUseCase.normalizeServerUrl(":8080"))
+    }
+
+    @Test
+    fun `normalizeServerUrl returns null when host starts with slash`() {
+        assertNull(LoginUseCase.normalizeServerUrl("https:///path"))
+    }
 }

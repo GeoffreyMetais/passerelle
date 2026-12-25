@@ -105,6 +105,9 @@ class TwoFactorUseCasesTest {
         assertIs<AppError.ValidationError>(assertIs<Resource.Error>(tooLongName).error)
         assertNull(twoFactorRepository.lastFinishRegistrationName)
 
+        assertEquals("k".repeat(64), normalizeSecurityKeyName("k".repeat(64)))
+        assertNull(normalizeSecurityKeyName("k".repeat(65)))
+
         val okReg = finishReg("cid", "  YubiKey 5  ", "cred", "cdj", "att", listOf("nfc"))
         assertIs<Resource.Success<*>>(okReg)
         assertEquals("YubiKey 5", twoFactorRepository.lastFinishRegistrationName)
