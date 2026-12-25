@@ -170,6 +170,60 @@ fn relative_path_join_and_prefix_helpers() {
         Some(renamed_dir.clone())
     );
     assert_eq!(other_dir.replace_prefix(&dir, &renamed_dir), None);
+
+    assert!(root.is_same_or_descendant_of(&root));
+    assert!(joined.is_same_or_descendant_of(&root));
+    assert_eq!(
+        joined.replace_prefix(&root, &renamed_dir),
+        Some(RelativeFilePath::from_trusted(
+            "Photos/Trips/Photos/Holidays/beach.jpg"
+        ))
+    );
+    assert_eq!(
+        joined.replace_prefix(&dir, &root),
+        Some(RelativeFilePath::from_trusted("beach.jpg"))
+    );
+}
+
+#[test]
+fn root_name_validates_bounds_characters_and_supports_display() {
+    let trimmed = RootName::parse("  Media  ").expect("valid trimmed root name");
+    assert_eq!(trimmed.as_str(), "Media");
+    assert_eq!(trimmed.to_string(), "Media");
+
+    let min = RootName::parse("A").expect("min length 1");
+    assert_eq!(min.as_str(), "A");
+
+    let max_str = "r".repeat(64);
+    let max = RootName::parse(&max_str).expect("max length 64");
+    assert_eq!(max.as_str(), max_str);
+
+    for invalid in ["", "   ", &"r".repeat(65), ".", "..", "a/b", "a\\b", "a\0b"] {
+        assert!(
+            RootName::parse(invalid).is_err(),
+            "Expected RootName::parse({invalid:?}) to fail"
+        );
+    }
+
+    let trusted = RootName::from_trusted("Shared");
+    assert_eq!(trusted.as_str(), "Shared");
+    assert_eq!(format!("{trusted}"), "Shared");
+}
+
+#[test]
+fn value_objects_display_matches_inner_string() {
+    let slug = Slug::from_trusted("summer-2026");
+    assert_eq!(slug.to_string(), "summer-2026");
+
+    let path = RelativeFilePath::parse("Photos/trip.jpg").unwrap();
+    assert_eq!(path.to_string(), "Photos/trip.jpg");
+    assert_eq!(RelativeFilePath::root().to_string(), "");
+
+    let entry = EntryName::parse("notes.md").unwrap();
+    assert_eq!(entry.to_string(), "notes.md");
+
+    let username = Username::from_trusted("alice_01");
+    assert_eq!(username.to_string(), "alice_01");
 }
 
 #[test]
@@ -208,4 +262,39 @@ fn sanitize_deposit_filename_strips_paths_blocks_hidden_and_truncates() {
     let sanitized = sanitize_deposit_filename(&long).unwrap();
     assert!(sanitized.len() <= MAX_DEPOSIT_FILENAME_LEN);
     assert!(sanitized.ends_with(".txt"));
+}
+
+#[test]
+fn sanitize_deposit_filename_handles_control_chars_exact_length_extensions_and_utf8() {
+    assert_eq!(sanitize_deposit_filename("a\x01b.txt").unwrap(), "ab.txt");
+
+    let exact = "a".repeat(MAX_DEPOSIT_FILENAME_LEN);
+    assert_eq!(sanitize_deposit_filename(&exact).unwrap(), exact);
+
+    let overlong_no_ext = "a".repeat(MAX_DEPOSIT_FILENAME_LEN + 25);
+    assert_eq!(
+        sanitize_deposit_filename(&overlong_no_ext).unwrap(),
+        "a".repeat(MAX_DEPOSIT_FILENAME_LEN)
+    );
+
+    let ext_16 = "x".repeat(16);
+    let overlong_ext_16 = format!("{}.{}", "a".repeat(MAX_DEPOSIT_FILENAME_LEN), ext_16);
+    let sanitized_ext_16 = sanitize_deposit_filename(&overlong_ext_16).unwrap();
+    assert_eq!(sanitized_ext_16.len(), MAX_DEPOSIT_FILENAME_LEN);
+    assert!(sanitized_ext_16.ends_with(&format!(".{ext_16}")));
+
+    let ext_17 = "x".repeat(17);
+    let overlong_ext_17 = format!("{}.{}", "a".repeat(MAX_DEPOSIT_FILENAME_LEN), ext_17);
+    let sanitized_ext_17 = sanitize_deposit_filename(&overlong_ext_17).unwrap();
+    assert_eq!(sanitized_ext_17, "a".repeat(MAX_DEPOSIT_FILENAME_LEN));
+
+    let utf8_even = "é".repeat(150);
+    let sanitized_utf8_even = sanitize_deposit_filename(&utf8_even).unwrap();
+    assert!(sanitized_utf8_even.len() <= MAX_DEPOSIT_FILENAME_LEN);
+    assert_eq!(sanitized_utf8_even, "é".repeat(100));
+
+    let utf8_odd_boundary = format!("a{}", "é".repeat(150));
+    let sanitized_utf8_odd = sanitize_deposit_filename(&utf8_odd_boundary).unwrap();
+    assert!(sanitized_utf8_odd.len() <= MAX_DEPOSIT_FILENAME_LEN);
+    assert_eq!(sanitized_utf8_odd, format!("a{}", "é".repeat(99)));
 }

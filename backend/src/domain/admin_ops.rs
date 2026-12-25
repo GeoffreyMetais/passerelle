@@ -287,5 +287,10 @@ mod tests {
             WebhookPreset::Discord
         );
         assert!(WebhookPreset::parse("slack").is_err());
+
+        assert_eq!(WebhookPreset::Generic.as_str(), "generic");
+        assert_eq!(WebhookPreset::Ntfy.as_str(), "ntfy");
+        assert_eq!(WebhookPreset::Gotify.as_str(), "gotify");
+        assert_eq!(WebhookPreset::Discord.as_str(), "discord");
     }
 }

@@ -3,10 +3,13 @@ package fr.passerelle.client.core.domain.usecase
 import fr.passerelle.client.core.domain.error.AppError
 import fr.passerelle.client.core.domain.error.Resource
 import fr.passerelle.client.core.domain.fake.FakeAuthRepository
+import fr.passerelle.client.core.domain.repository.AuthRepository
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class MultiUserUseCasesTest {
 
@@ -14,6 +17,14 @@ class MultiUserUseCasesTest {
     private val setupUseCase = SetupFirstAdminUseCase(authRepository)
     private val acceptInviteUseCase = AcceptInviteUseCase(authRepository)
     private val changePasswordUseCase = ChangePasswordUseCase(authRepository)
+
+    @Test
+    fun `isValidPasswordLength enforces min and max boundaries`() {
+        assertFalse(isValidPasswordLength("x".repeat(7)))
+        assertTrue(isValidPasswordLength("x".repeat(8)))
+        assertTrue(isValidPasswordLength("x".repeat(128)))
+        assertFalse(isValidPasswordLength("x".repeat(129)))
+    }
 
     @Test
     fun `setup rejects short password and invalid username`() = runTest {
@@ -55,6 +66,26 @@ class MultiUserUseCasesTest {
 
         val ok = changePasswordUseCase("old-pass", "NewSecurePass123!")
         assertIs<Resource.Success<*>>(ok)
+    }
+
+    @Test
+    fun `change password rejects empty current password without calling repository`() = runTest {
+        var repositoryCalled = false
+        val trackingRepository = object : AuthRepository by authRepository {
+            override suspend fun changePassword(
+                currentPassword: String,
+                newPassword: String,
+            ): Resource<Unit> {
+                repositoryCalled = true
+                return authRepository.changePassword(currentPassword, newPassword)
+            }
+        }
+        val useCase = ChangePasswordUseCase(trackingRepository)
+
+        val result = useCase("", "NewSecurePass123!")
+
+        assertIs<AppError.ValidationError>(assertIs<Resource.Error>(result).error)
+        assertFalse(repositoryCalled)
     }
 
     @Test

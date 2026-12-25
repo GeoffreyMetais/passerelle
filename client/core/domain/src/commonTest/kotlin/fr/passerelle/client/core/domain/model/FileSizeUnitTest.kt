@@ -49,4 +49,35 @@ class FileSizeUnitTest {
         assertEquals("" to FileSizeUnit.GB, FileSizeUnit.fromBytes(0L))
         assertEquals("" to FileSizeUnit.GB, FileSizeUnit.fromBytes(-1024L))
     }
+
+    @Test
+    fun `parseToBytes allows exact max unit boundary and rejects one above`() {
+        val maxUnits = Long.MAX_VALUE / FileSizeUnit.GB.bytesPerUnit
+        assertEquals(
+            maxUnits * FileSizeUnit.GB.bytesPerUnit,
+            FileSizeUnit.GB.parseToBytes(maxUnits.toString()),
+        )
+        assertNull(FileSizeUnit.GB.parseToBytes((maxUnits + 1).toString()))
+    }
+
+    @Test
+    fun `parseToBytes rejects non-finite and oversized decimal inputs`() {
+        assertNull(FileSizeUnit.GB.parseToBytes("NaN"))
+        assertNull(FileSizeUnit.GB.parseToBytes("Infinity"))
+        assertNull(FileSizeUnit.GB.parseToBytes("-Infinity"))
+        assertNull(FileSizeUnit.GB.parseToBytes("1e30"))
+    }
+
+    @Test
+    fun `parseToBytes handles zero decimal and tiny positive decimals`() {
+        assertEquals(0L, FileSizeUnit.GB.parseToBytes("0.0"))
+        assertEquals(1L, FileSizeUnit.KB.parseToBytes("0.0001"))
+    }
+
+    @Test
+    fun `fromBytes handles sub-hundredth rounding and leading-zero hundredths`() {
+        assertEquals("1" to FileSizeUnit.KB, FileSizeUnit.fromBytes(1L))
+        assertEquals("1" to FileSizeUnit.MB, FileSizeUnit.fromBytes(1024L * 1024L + 1L))
+        assertEquals("1.05" to FileSizeUnit.MB, FileSizeUnit.fromBytes(1024L * 1024L + 52_000L))
+    }
 }
