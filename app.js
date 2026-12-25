@@ -77,6 +77,83 @@
     });
   }
 
+  // Keep active nav link in sync with selected section / hash / scroll on home pages
+  if (navLinks) {
+    const allNavAnchors = Array.from(navLinks.querySelectorAll("a"));
+    const sectionItems = allNavAnchors
+      .map((anchor) => {
+        const href = anchor.getAttribute("href") || "";
+        const hashIdx = href.indexOf("#");
+        if (hashIdx === -1) return null;
+        const id = href.slice(hashIdx + 1);
+        const section = id ? document.getElementById(id) : null;
+        return section ? { anchor, id, section } : null;
+      })
+      .filter(Boolean);
+
+    function setActiveSection(targetId) {
+      sectionItems.forEach((item) => {
+        item.anchor.classList.toggle("active", item.id === targetId);
+      });
+    }
+
+    allNavAnchors.forEach((anchor) => {
+      anchor.addEventListener("click", function () {
+        if (menuBtn && navLinks.classList.contains("open")) {
+          navLinks.classList.remove("open");
+          menuBtn.setAttribute("aria-expanded", "false");
+        }
+        const match = sectionItems.find((item) => item.anchor === anchor);
+        if (match) {
+          setActiveSection(match.id);
+        }
+      });
+    });
+
+    if (sectionItems.length) {
+      let manualLockUntil = 0;
+
+      sectionItems.forEach((item) => {
+        item.anchor.addEventListener("click", function () {
+          manualLockUntil = Date.now() + 900;
+        });
+      });
+
+      function syncFromHashOrScroll(forceHash) {
+        const hashId = window.location.hash.replace(/^#/, "");
+        if (forceHash && sectionItems.some((item) => item.id === hashId)) {
+          manualLockUntil = Date.now() + 900;
+          setActiveSection(hashId);
+          return;
+        }
+        if (Date.now() < manualLockUntil) return;
+
+        const atBottom =
+          window.innerHeight + window.scrollY >=
+          document.documentElement.scrollHeight - 40;
+        if (atBottom) {
+          setActiveSection(sectionItems[sectionItems.length - 1].id);
+          return;
+        }
+
+        const probeY = window.scrollY + 140;
+        let current = sectionItems[0];
+        for (const item of sectionItems) {
+          if (item.section.offsetTop <= probeY) {
+            current = item;
+          }
+        }
+        setActiveSection(current.id);
+      }
+
+      window.addEventListener("hashchange", () => syncFromHashOrScroll(true));
+      window.addEventListener("scroll", () => syncFromHashOrScroll(false), {
+        passive: true,
+      });
+      syncFromHashOrScroll(true);
+    }
+  }
+
   // Screenshots filter + Lightbox
   const filterButtons = Array.from(document.querySelectorAll("[data-filter]"));
   const shotCards = Array.from(document.querySelectorAll(".shot-card"));
