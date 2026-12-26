@@ -2,6 +2,7 @@ package fr.passerelle.client.core.designsystem.component
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,7 +48,12 @@ fun PasserelleBrandMark(
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .size(iconSize)
-                .clip(MaterialTheme.shapes.medium),
+                .clip(MaterialTheme.shapes.medium)
+                .border(
+                    width = 0.5.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant,
+                    shape = MaterialTheme.shapes.medium,
+                ),
         )
         Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Row(
