@@ -137,6 +137,7 @@ fn preview_kind_str(kind: PublicPreviewKind) -> String {
         PublicPreviewKind::Video => "video",
         PublicPreviewKind::Audio => "audio",
         PublicPreviewKind::Pdf => "pdf",
+        PublicPreviewKind::Markdown => "markdown",
         PublicPreviewKind::None => "none",
     }
     .to_string()

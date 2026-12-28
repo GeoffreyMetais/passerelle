@@ -312,6 +312,28 @@
     .lb-body iframe { width: min(900px, 90vw); height: 74vh; background: #fff; border: none; border-radius: 8px; }
     .lb-bar { margin-top: 12px; display: flex; align-items: center; gap: 10px; color: #fff; font-size: 0.9rem; }
     .lb-btn { padding: 7px 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.35); background: rgba(255,255,255,0.12); color: #fff; cursor: pointer; font-family: inherit; text-decoration: none; font-size: 0.85rem; }
+    .preview-md { display: flex; flex-direction: column; align-items: stretch; width: 100%; }
+    .preview-md-bar { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; border-bottom: 1px solid var(--md-sys-color-outline-variant); background: var(--md-sys-color-surface-container); font-size: 0.8rem; color: var(--md-sys-color-on-surface-variant); }
+    .preview-md-tabs { display: inline-flex; gap: 4px; }
+    .preview-md-tab { padding: 4px 10px; border-radius: 999px; border: 1px solid var(--md-sys-color-outline-variant); background: transparent; color: var(--md-sys-color-on-surface-variant); font-size: 0.78rem; font-weight: 600; font-family: inherit; cursor: pointer; }
+    .preview-md-tab.active { background: var(--md-sys-color-primary); border-color: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+    .preview-md-body { padding: 16px; max-height: 480px; overflow: auto; font-size: 0.92rem; line-height: 1.6; color: var(--md-sys-color-on-surface); word-break: break-word; }
+    .lb-md { width: min(860px, 92vw); max-height: 76vh; display: flex; flex-direction: column; border-radius: 12px; overflow: hidden; background: var(--md-sys-color-surface-container-lowest); border: 1px solid var(--md-sys-color-outline-variant); }
+    .lb-md .preview-md-body { max-height: none; flex: 1; }
+    .md-body h1,.md-body h2,.md-body h3,.md-body h4 { margin: 0.9em 0 0.45em; line-height: 1.3; font-weight: 700; }
+    .md-body h1 { font-size: 1.45rem; border-bottom: 1px solid var(--md-sys-color-outline-variant); padding-bottom: 0.25em; }
+    .md-body h2 { font-size: 1.2rem; } .md-body h3 { font-size: 1.05rem; }
+    .md-body h1:first-child,.md-body h2:first-child,.md-body h3:first-child,.md-body p:first-child { margin-top: 0; }
+    .md-body p { margin: 0.6em 0; }
+    .md-body ul,.md-body ol { margin: 0.5em 0; padding-left: 1.4em; }
+    .md-body li { margin: 0.2em 0; }
+    .md-body code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.86em; background: var(--md-sys-color-surface-container); padding: 2px 5px; border-radius: 5px; }
+    .md-body pre { background: var(--md-sys-color-surface-container); padding: 12px; border-radius: 8px; overflow-x: auto; margin: 0.7em 0; }
+    .md-body pre code { background: none; padding: 0; font-size: 0.84rem; white-space: pre; }
+    .md-body blockquote { margin: 0.7em 0; padding: 6px 12px; border-left: 3px solid var(--md-sys-color-primary); background: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface-variant); border-radius: 0 6px 6px 0; }
+    .md-body hr { border: none; border-top: 1px solid var(--md-sys-color-outline-variant); margin: 1em 0; }
+    .md-body a { color: var(--md-sys-color-primary); text-decoration: underline; }
+    .md-raw { margin: 0; white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.84rem; line-height: 1.5; }
   </style>
 </head>
 <body>
@@ -677,6 +699,68 @@
             <div class="preview-box" style="padding:14px;"><audio src="{{ inline_url }}" controls preload="metadata"></audio></div>
           {% else if preview_kind == "pdf" %}
             <div class="preview-box"><iframe src="{{ inline_url }}" title="{{ target_name }}"></iframe></div>
+          {% else if preview_kind == "markdown" %}
+            <div class="preview-box preview-md" id="mdPreviewBox" data-inline="{{ inline_url }}">
+              <div class="preview-md-bar">
+                <span>Markdown</span>
+                <div class="preview-md-tabs" role="tablist">
+                  <button type="button" class="preview-md-tab active" data-mode="preview">Aperçu</button>
+                  <button type="button" class="preview-md-tab" data-mode="source">Source</button>
+                </div>
+              </div>
+              <div class="preview-md-body md-body" id="mdPreviewBody">Chargement de l’aperçu…</div>
+            </div>
+            <script>
+              (function(){
+                const box=document.getElementById('mdPreviewBox'),body=document.getElementById('mdPreviewBody');
+                if(!box||!body)return;
+                const card=document.querySelector('main.card');if(card)card.classList.add('card-wide');
+                function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');}
+                function renderMd(raw){
+                  const blocks=[];
+                  let t=esc(raw.replace(/\r\n?/g,'\n'));
+                  t=t.replace(/```[^\n]*\n([\s\S]*?)```/g,(_,c)=>{blocks.push('<pre><code>'+c.replace(/\n$/,'')+'</code></pre>');return '\u0000B'+(blocks.length-1)+'\u0000';});
+                  const lines=t.split('\n'),out=[];let inUl=false,inOl=false;
+                  const closeLists=()=>{if(inUl){out.push('</ul>');inUl=false;}if(inOl){out.push('</ol>');inOl=false;}};
+                  const inline=s=>s
+                    .replace(/`([^`]+)`/g,'<code>$1</code>')
+                    .replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')
+                    .replace(/__(.+?)__/g,'<strong>$1</strong>')
+                    .replace(/~~(.+?)~~/g,'<del>$1</del>')
+                    .replace(/(^|[^*])\*([^*]+)\*/g,'$1<em>$2</em>')
+                    .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+                  for(const line of lines){
+                    const bm=line.match(/^\u0000B(\d+)\u0000$/);
+                    if(bm){closeLists();out.push(blocks[+bm[1]]);continue;}
+                    if(/^\s*([-*_])\1{2,}\s*$/.test(line)){closeLists();out.push('<hr>');continue;}
+                    const hm=line.match(/^(#{1,4})\s+(.*)$/);
+                    if(hm){closeLists();out.push('<h'+hm[1].length+'>'+inline(hm[2])+'</h'+hm[1].length+'>');continue;}
+                    const qm=line.match(/^&gt;\s?(.*)$/);
+                    if(qm){closeLists();out.push('<blockquote>'+inline(qm[1])+'</blockquote>');continue;}
+                    const um=line.match(/^\s*[-*+]\s+(.*)$/);
+                    if(um){if(inOl){out.push('</ol>');inOl=false;}if(!inUl){out.push('<ul>');inUl=true;}out.push('<li>'+inline(um[1])+'</li>');continue;}
+                    const om=line.match(/^\s*\d+\.\s+(.*)$/);
+                    if(om){if(inUl){out.push('</ul>');inUl=false;}if(!inOl){out.push('<ol>');inOl=true;}out.push('<li>'+inline(om[1])+'</li>');continue;}
+                    closeLists();
+                    if(line.trim()==='')out.push('');
+                    else out.push('<p>'+inline(line)+'</p>');
+                  }
+                  closeLists();
+                  return out.join('\n');
+                }
+                let rawText='';let mode='preview';
+                function paint(){
+                  if(mode==='source'){body.classList.remove('md-body');body.innerHTML='<pre class="md-raw">'+esc(rawText)+'</pre>';}
+                  else{body.classList.add('md-body');body.innerHTML=renderMd(rawText);}
+                  box.querySelectorAll('.preview-md-tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));
+                }
+                box.querySelectorAll('.preview-md-tab').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.mode;paint();}));
+                fetch(box.dataset.inline,{credentials:'same-origin'}).then(r=>{if(!r.ok)throw new Error(r.status);return r.text();}).then(txt=>{
+                  if(txt.length>1048576){body.textContent='Aperçu indisponible : fichier trop volumineux.';return;}
+                  rawText=txt;paint();
+                }).catch(()=>{body.textContent='Impossible de charger l’aperçu Markdown.';});
+              })();
+            </script>
           {% endif %}
 
           <div class="meta-grid">
@@ -801,6 +885,39 @@
               const seen=new Set(),items=[];
               els.forEach(el=>{const u=el.dataset.inline;if(u&&!seen.has(u)){seen.add(u);items.push({kind:el.dataset.kind,name:el.dataset.name,url:u,dl:el.dataset.dl});}});
               const lb=document.getElementById('lb'),body=document.getElementById('lbBody'),title=document.getElementById('lbTitle'),dl=document.getElementById('lbDl');
+              function esc(s){return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#039;');}
+              function renderMd(raw){
+                const blocks=[];
+                let t=esc(raw.replace(/\r\n?/g,'\n'));
+                t=t.replace(/```[^\n]*\n([\s\S]*?)```/g,(_,c)=>{blocks.push('<pre><code>'+c.replace(/\n$/,'')+'</code></pre>');return '\u0000B'+(blocks.length-1)+'\u0000';});
+                const lines=t.split('\n'),out=[];let inUl=false,inOl=false;
+                const closeLists=()=>{if(inUl){out.push('</ul>');inUl=false;}if(inOl){out.push('</ol>');inOl=false;}};
+                const inline=s=>s
+                  .replace(/`([^`]+)`/g,'<code>$1</code>')
+                  .replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>')
+                  .replace(/__(.+?)__/g,'<strong>$1</strong>')
+                  .replace(/~~(.+?)~~/g,'<del>$1</del>')
+                  .replace(/(^|[^*])\*([^*]+)\*/g,'$1<em>$2</em>')
+                  .replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g,'<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+                for(const line of lines){
+                  const bm=line.match(/^\u0000B(\d+)\u0000$/);
+                  if(bm){closeLists();out.push(blocks[+bm[1]]);continue;}
+                  if(/^\s*([-*_])\1{2,}\s*$/.test(line)){closeLists();out.push('<hr>');continue;}
+                  const hm=line.match(/^(#{1,4})\s+(.*)$/);
+                  if(hm){closeLists();out.push('<h'+hm[1].length+'>'+inline(hm[2])+'</h'+hm[1].length+'>');continue;}
+                  const qm=line.match(/^&gt;\s?(.*)$/);
+                  if(qm){closeLists();out.push('<blockquote>'+inline(qm[1])+'</blockquote>');continue;}
+                  const um=line.match(/^\s*[-*+]\s+(.*)$/);
+                  if(um){if(inOl){out.push('</ol>');inOl=false;}if(!inUl){out.push('<ul>');inUl=true;}out.push('<li>'+inline(um[1])+'</li>');continue;}
+                  const om=line.match(/^\s*\d+\.\s+(.*)$/);
+                  if(om){if(inUl){out.push('</ul>');inUl=false;}if(!inOl){out.push('<ol>');inOl=true;}out.push('<li>'+inline(om[1])+'</li>');continue;}
+                  closeLists();
+                  if(line.trim()==='')out.push('');
+                  else out.push('<p>'+inline(line)+'</p>');
+                }
+                closeLists();
+                return out.join('\n');
+              }
               let idx=0;
               function open(i){
                 if(!items.length)return;idx=(i+items.length)%items.length;const it=items[idx];body.innerHTML='';
@@ -808,6 +925,28 @@
                 if(it.kind==='image'){n=document.createElement('img');n.src=it.url;n.alt=it.name;}
                 else if(it.kind==='video'){n=document.createElement('video');n.src=it.url;n.controls=true;n.preload='metadata';}
                 else if(it.kind==='audio'){n=document.createElement('audio');n.src=it.url;n.controls=true;n.preload='metadata';}
+                else if(it.kind==='markdown'){
+                  n=document.createElement('div');n.className='lb-md';
+                  const bar=document.createElement('div');bar.className='preview-md-bar';
+                  const lbl=document.createElement('span');lbl.textContent='Markdown';
+                  const tabs=document.createElement('div');tabs.className='preview-md-tabs';
+                  const bPrev=document.createElement('button');bPrev.type='button';bPrev.className='preview-md-tab active';bPrev.textContent='Aperçu';
+                  const bSrc=document.createElement('button');bSrc.type='button';bSrc.className='preview-md-tab';bSrc.textContent='Source';
+                  tabs.append(bPrev,bSrc);bar.append(lbl,tabs);
+                  const content=document.createElement('div');content.className='preview-md-body md-body';content.textContent='Chargement…';
+                  n.append(bar,content);
+                  let rawText='',mode='preview';
+                  const paint=()=>{
+                    if(mode==='source'){content.classList.remove('md-body');content.innerHTML='<pre class="md-raw">'+esc(rawText)+'</pre>';}
+                    else{content.classList.add('md-body');content.innerHTML=renderMd(rawText);}
+                    bPrev.classList.toggle('active',mode==='preview');bSrc.classList.toggle('active',mode==='source');
+                  };
+                  bPrev.onclick=()=>{mode='preview';paint();};bSrc.onclick=()=>{mode='source';paint();};
+                  fetch(it.url,{credentials:'same-origin'}).then(r=>{if(!r.ok)throw new Error(r.status);return r.text();}).then(txt=>{
+                    if(txt.length>1048576){content.textContent='Aperçu indisponible : fichier trop volumineux.';return;}
+                    rawText=txt;paint();
+                  }).catch(()=>{content.textContent='Impossible de charger l’aperçu Markdown.';});
+                }
                 else{n=document.createElement('iframe');n.src=it.url;n.title=it.name;}
                 body.appendChild(n);title.textContent=it.name;dl.href=it.dl;lb.classList.add('open');
               }

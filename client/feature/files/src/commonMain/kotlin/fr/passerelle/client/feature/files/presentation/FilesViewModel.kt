@@ -1533,11 +1533,15 @@ class FilesViewModel(
 
     fun openTextEditor(item: FileItem) {
         val useCase = readTextFileUseCase ?: return
+        val isMarkdown = isMarkdownFile(item)
+        val initialViewMode = if (isMarkdown) TextEditorViewMode.PREVIEW else TextEditorViewMode.EDIT
         _uiState.update {
             it.copy(
                 textEditor = TextEditorState(
                     item = item,
                     isWritable = item.isWritable,
+                    isMarkdown = isMarkdown,
+                    viewMode = initialViewMode,
                     isLoading = true,
                 )
             )
@@ -1546,6 +1550,10 @@ class FilesViewModel(
             useCase(item.path)
                 .onSuccess { doc ->
                     _uiState.update { state ->
+                        val currentMode = state.textEditor
+                            ?.takeIf { it.item.path == item.path }
+                            ?.viewMode
+                            ?: initialViewMode
                         state.copy(
                             textEditor = TextEditorState(
                                 item = item,
@@ -1553,6 +1561,8 @@ class FilesViewModel(
                                 savedContent = doc.content,
                                 modifiedAt = doc.modifiedAt,
                                 isWritable = doc.isWritable,
+                                isMarkdown = isMarkdown,
+                                viewMode = currentMode,
                                 isLoading = false,
                             )
                         )
@@ -1568,6 +1578,14 @@ class FilesViewModel(
                         )
                     }
                 }
+        }
+    }
+
+    fun setTextEditorViewMode(mode: TextEditorViewMode) {
+        _uiState.update { state ->
+            val editor = state.textEditor ?: return@update state
+            if (!editor.isMarkdown) return@update state
+            state.copy(textEditor = editor.copy(viewMode = mode))
         }
     }
 

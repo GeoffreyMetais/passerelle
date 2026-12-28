@@ -121,6 +121,10 @@ impl TestEnv {
         }
     }
 
+    pub fn data_dir(&self) -> &std::path::Path {
+        self._data_dir.path()
+    }
+
     pub fn state_dir(&self) -> &std::path::Path {
         self._state_dir.path()
     }

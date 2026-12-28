@@ -122,6 +122,7 @@ pub enum PublicPreviewKind {
     Video,
     Audio,
     Pdf,
+    Markdown,
     None,
 }
 
@@ -148,6 +149,11 @@ impl PublicPreviewKind {
             Self::Audio
         } else if m == "application/pdf" || ext == "pdf" {
             Self::Pdf
+        } else if m == "text/markdown"
+            || m == "text/x-markdown"
+            || matches!(ext.as_str(), "md" | "markdown")
+        {
+            Self::Markdown
         } else {
             Self::None
         }
@@ -180,4 +186,33 @@ pub struct PublicResolvedItem {
     pub target_path: RelativeFilePath,
     pub filename: String,
     pub mime_type: Option<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::PublicPreviewKind;
+
+    #[test]
+    fn preview_kind_detects_markdown_by_extension_and_mime() {
+        assert_eq!(
+            PublicPreviewKind::from_mime_and_name(None, "README.md"),
+            PublicPreviewKind::Markdown
+        );
+        assert_eq!(
+            PublicPreviewKind::from_mime_and_name(Some("text/plain"), "notes.MARKDOWN"),
+            PublicPreviewKind::Markdown
+        );
+        assert_eq!(
+            PublicPreviewKind::from_mime_and_name(Some("text/markdown"), "doc"),
+            PublicPreviewKind::Markdown
+        );
+        assert_eq!(
+            PublicPreviewKind::from_mime_and_name(Some("text/x-markdown"), "doc"),
+            PublicPreviewKind::Markdown
+        );
+        assert_eq!(
+            PublicPreviewKind::from_mime_and_name(Some("text/plain"), "notes.txt"),
+            PublicPreviewKind::None
+        );
+    }
 }

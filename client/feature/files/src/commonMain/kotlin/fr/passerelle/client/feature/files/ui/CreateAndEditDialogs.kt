@@ -20,6 +20,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,12 +55,17 @@ import fr.passerelle.client.core.designsystem.resources.editor_conflict_banner
 import fr.passerelle.client.core.designsystem.resources.editor_discard_message
 import fr.passerelle.client.core.designsystem.resources.editor_discard_title
 import fr.passerelle.client.core.designsystem.resources.editor_loading
+import fr.passerelle.client.core.designsystem.resources.editor_mode_edit
+import fr.passerelle.client.core.designsystem.resources.editor_mode_preview
+import fr.passerelle.client.core.designsystem.resources.editor_mode_source
 import fr.passerelle.client.core.designsystem.resources.editor_readonly_badge
 import fr.passerelle.client.core.designsystem.resources.editor_unsaved_badge
 import fr.passerelle.client.core.designsystem.resources.rename_invalid_name_error
 import fr.passerelle.client.core.designsystem.theme.Spacing
 import fr.passerelle.client.feature.files.presentation.CreateFolderDialogState
 import fr.passerelle.client.feature.files.presentation.TextEditorState
+import fr.passerelle.client.feature.files.presentation.TextEditorViewMode
+import fr.passerelle.client.feature.files.ui.markdown.MarkdownPreview
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -130,6 +138,7 @@ internal fun CreateFolderDialog(
 internal fun TextEditorDialog(
     state: TextEditorState,
     onContentChange: (String) -> Unit,
+    onViewModeChange: (TextEditorViewMode) -> Unit,
     onSave: (forceOverwrite: Boolean) -> Unit,
     onReload: () -> Unit,
     onRequestClose: () -> Unit,
@@ -212,6 +221,37 @@ internal fun TextEditorDialog(
                     }
                 }
 
+                if (state.isMarkdown) {
+                    SingleChoiceSegmentedButtonRow(
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        SegmentedButton(
+                            selected = state.viewMode == TextEditorViewMode.PREVIEW,
+                            onClick = { onViewModeChange(TextEditorViewMode.PREVIEW) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                        ) {
+                            Text(stringResource(Res.string.editor_mode_preview))
+                        }
+                        SegmentedButton(
+                            selected = state.viewMode == TextEditorViewMode.EDIT,
+                            onClick = { onViewModeChange(TextEditorViewMode.EDIT) },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                            modifier = Modifier.pointerHoverIcon(PointerIcon.Hand),
+                        ) {
+                            Text(
+                                stringResource(
+                                    if (state.isWritable) {
+                                        Res.string.editor_mode_edit
+                                    } else {
+                                        Res.string.editor_mode_source
+                                    }
+                                )
+                            )
+                        }
+                    }
+                }
+
                 if (state.hasConflict) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer,
@@ -277,6 +317,14 @@ internal fun TextEditorDialog(
                             )
                         }
                     }
+                } else if (state.isMarkdown && state.viewMode == TextEditorViewMode.PREVIEW) {
+                    MarkdownPreview(
+                        markdown = state.content,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .heightIn(min = 200.dp),
+                    )
                 } else {
                     OutlinedTextField(
                         value = state.content,

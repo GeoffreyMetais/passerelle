@@ -309,3 +309,81 @@ async fn range_resume_still_exempt_when_no_quota_is_configured() {
     assert_eq!(bytes, b"4567");
     assert_eq!(share_download_count(&env, &access).await, 1);
 }
+
+#[tokio::test]
+async fn markdown_file_and_folder_share_render_markdown_preview() {
+    let env = TestEnv::new().await;
+    let (access, _) = env.login().await;
+
+    let docs_dir = env.data_dir().join("Docs");
+    std::fs::create_dir_all(&docs_dir).unwrap();
+    std::fs::write(
+        docs_dir.join("guide.md"),
+        b"# Hello Passerelle\n\n**Bold** and `code`.",
+    )
+    .unwrap();
+    std::fs::write(docs_dir.join("plain.txt"), b"Plain text").unwrap();
+
+    // 1. Single markdown file share
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/shares")
+        .header(header::AUTHORIZATION, format!("Bearer {access}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "relativePath": "Docs/guide.md",
+                "customSlug": "guide-md"
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let (status, _, _) = env.send(req).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let page_req = Request::builder()
+        .uri("/guide-md")
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, bytes) = env.send(page_req).await;
+    assert_eq!(status, StatusCode::OK);
+    let html = String::from_utf8(bytes).unwrap();
+    assert!(
+        html.contains("preview-md"),
+        "expected markdown preview container on single .md file share"
+    );
+    assert!(
+        html.contains("/d/guide-md/item?inline=true"),
+        "expected inline item URL in markdown preview"
+    );
+
+    // 2. Browsable folder share containing both .md and .txt
+    let req = Request::builder()
+        .method("POST")
+        .uri("/api/v1/shares")
+        .header(header::AUTHORIZATION, format!("Bearer {access}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            json!({
+                "relativePath": "Docs",
+                "customSlug": "docs-folder",
+                "allowFolderBrowse": true
+            })
+            .to_string(),
+        ))
+        .unwrap();
+    let (status, _, _) = env.send(req).await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let browse_req = Request::builder()
+        .uri("/docs-folder")
+        .body(Body::empty())
+        .unwrap();
+    let (status, _, bytes) = env.send(browse_req).await;
+    assert_eq!(status, StatusCode::OK);
+    let html = String::from_utf8(bytes).unwrap();
+    assert!(
+        html.contains(r#"data-kind="markdown""#),
+        "expected markdown entry to have data-kind=\"markdown\""
+    );
+}

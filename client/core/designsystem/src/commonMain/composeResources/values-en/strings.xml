@@ -392,6 +392,10 @@
     <string name="editor_discard_title">Close without saving?</string>
     <string name="editor_discard_message">Your unsaved changes will be lost.</string>
     <string name="editor_character_count">%1$d characters</string>
+    <string name="editor_mode_preview">Preview</string>
+    <string name="editor_mode_edit">Edit</string>
+    <string name="editor_mode_source">Source</string>
+    <string name="editor_markdown_empty">Empty document</string>
     <string name="snackbar_folder_created">Folder created.</string>
     <string name="snackbar_files_uploaded_single">1 file uploaded.</string>
     <string name="snackbar_files_uploaded_plural">%1$d files uploaded.</string>
