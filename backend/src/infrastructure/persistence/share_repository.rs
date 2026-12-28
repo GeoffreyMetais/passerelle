@@ -46,17 +46,22 @@ struct CollectionItemRow {
     sort_order: i64,
 }
 
-const SHARE_SELECT_SQL: &str = r#"
-    SELECT s.id, s.slug, s.relative_path, s.target_name, s.is_directory, s.kind,
-           s.allow_folder_browse,
-           s.file_size_bytes, s.mime_type, s.text_content, s.is_markdown, s.is_encrypted,
-           s.encryption_mode, s.encryption_iv, s.encryption_salt,
-           s.password_hash, s.expires_at, s.max_downloads, s.download_count,
-           s.is_revoked, s.created_at, s.last_accessed_at,
-           s.created_by_user_id, u.username AS created_by_username
-    FROM share_links s
-    LEFT JOIN users u ON u.id = s.created_by_user_id
-"#;
+macro_rules! share_select_sql {
+    ($suffix:literal) => {
+        concat!(
+            "SELECT s.id, s.slug, s.relative_path, s.target_name, s.is_directory, s.kind, \
+             s.allow_folder_browse, \
+             s.file_size_bytes, s.mime_type, s.text_content, s.is_markdown, s.is_encrypted, \
+             s.encryption_mode, s.encryption_iv, s.encryption_salt, \
+             s.password_hash, s.expires_at, s.max_downloads, s.download_count, \
+             s.is_revoked, s.created_at, s.last_accessed_at, \
+             s.created_by_user_id, u.username AS created_by_username \
+             FROM share_links s \
+             LEFT JOIN users u ON u.id = s.created_by_user_id ",
+            $suffix
+        )
+    };
+}
 
 impl TryFrom<ShareRow> for ShareLink {
     type Error = DomainError;
@@ -293,8 +298,7 @@ impl ShareRepository for SqliteShareRepository {
     }
 
     async fn find_by_id(&self, id: Uuid) -> Result<Option<ShareLink>, DomainError> {
-        let sql = format!("{SHARE_SELECT_SQL} WHERE s.id = ?");
-        let row = sqlx::query_as::<_, ShareRow>(&sql)
+        let row = sqlx::query_as::<_, ShareRow>(share_select_sql!("WHERE s.id = ?"))
             .bind(id.to_string())
             .fetch_optional(&self.pool)
             .await
@@ -308,8 +312,7 @@ impl ShareRepository for SqliteShareRepository {
     }
 
     async fn find_by_slug(&self, slug: &Slug) -> Result<Option<ShareLink>, DomainError> {
-        let sql = format!("{SHARE_SELECT_SQL} WHERE s.slug = ?");
-        let row = sqlx::query_as::<_, ShareRow>(&sql)
+        let row = sqlx::query_as::<_, ShareRow>(share_select_sql!("WHERE s.slug = ?"))
             .bind(slug.as_str())
             .fetch_optional(&self.pool)
             .await
@@ -330,40 +333,30 @@ impl ShareRepository for SqliteShareRepository {
         now: DateTime<Utc>,
     ) -> Result<Vec<ShareLink>, DomainError> {
         let rows = match (path_filter, owner_filter) {
-            (Some(path), Some(owner)) => {
-                let sql = format!(
-                    "{SHARE_SELECT_SQL} WHERE s.relative_path = ? AND s.created_by_user_id = ? ORDER BY s.created_at DESC"
-                );
-                sqlx::query_as::<_, ShareRow>(&sql)
-                    .bind(path.as_str())
-                    .bind(owner.to_string())
-                    .fetch_all(&self.pool)
-                    .await
-                    .map_err(|e| DomainError::Internal(format!("DB list shares error: {e}")))?
-            }
-            (Some(path), None) => {
-                let sql = format!(
-                    "{SHARE_SELECT_SQL} WHERE s.relative_path = ? ORDER BY s.created_at DESC"
-                );
-                sqlx::query_as::<_, ShareRow>(&sql)
-                    .bind(path.as_str())
-                    .fetch_all(&self.pool)
-                    .await
-                    .map_err(|e| DomainError::Internal(format!("DB list shares error: {e}")))?
-            }
-            (None, Some(owner)) => {
-                let sql = format!(
-                    "{SHARE_SELECT_SQL} WHERE s.created_by_user_id = ? ORDER BY s.created_at DESC"
-                );
-                sqlx::query_as::<_, ShareRow>(&sql)
-                    .bind(owner.to_string())
-                    .fetch_all(&self.pool)
-                    .await
-                    .map_err(|e| DomainError::Internal(format!("DB list shares error: {e}")))?
-            }
+            (Some(path), Some(owner)) => sqlx::query_as::<_, ShareRow>(share_select_sql!(
+                "WHERE s.relative_path = ? AND s.created_by_user_id = ? ORDER BY s.created_at DESC"
+            ))
+            .bind(path.as_str())
+            .bind(owner.to_string())
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB list shares error: {e}")))?,
+            (Some(path), None) => sqlx::query_as::<_, ShareRow>(share_select_sql!(
+                "WHERE s.relative_path = ? ORDER BY s.created_at DESC"
+            ))
+            .bind(path.as_str())
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB list shares error: {e}")))?,
+            (None, Some(owner)) => sqlx::query_as::<_, ShareRow>(share_select_sql!(
+                "WHERE s.created_by_user_id = ? ORDER BY s.created_at DESC"
+            ))
+            .bind(owner.to_string())
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB list shares error: {e}")))?,
             (None, None) => {
-                let sql = format!("{SHARE_SELECT_SQL} ORDER BY s.created_at DESC");
-                sqlx::query_as::<_, ShareRow>(&sql)
+                sqlx::query_as::<_, ShareRow>(share_select_sql!("ORDER BY s.created_at DESC"))
                     .fetch_all(&self.pool)
                     .await
                     .map_err(|e| DomainError::Internal(format!("DB list shares error: {e}")))?
@@ -392,27 +385,19 @@ impl ShareRepository for SqliteShareRepository {
         }
         let target_set: HashSet<&str> = paths.iter().map(String::as_str).collect();
         let rows = match owner_filter {
-            Some(owner) => {
-                let sql = format!(
-                    "{SHARE_SELECT_SQL} WHERE s.is_revoked = 0 AND s.created_by_user_id = ?"
-                );
-                sqlx::query_as::<_, ShareRow>(&sql)
-                    .bind(owner.to_string())
-                    .fetch_all(&self.pool)
-                    .await
-                    .map_err(|e| {
-                        DomainError::Internal(format!("DB count_active_by_paths error: {e}"))
-                    })?
-            }
-            None => {
-                let sql = format!("{SHARE_SELECT_SQL} WHERE s.is_revoked = 0");
-                sqlx::query_as::<_, ShareRow>(&sql)
-                    .fetch_all(&self.pool)
-                    .await
-                    .map_err(|e| {
-                        DomainError::Internal(format!("DB count_active_by_paths error: {e}"))
-                    })?
-            }
+            Some(owner) => sqlx::query_as::<_, ShareRow>(share_select_sql!(
+                "WHERE s.is_revoked = 0 AND s.created_by_user_id = ?"
+            ))
+            .bind(owner.to_string())
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB count_active_by_paths error: {e}")))?,
+            None => sqlx::query_as::<_, ShareRow>(share_select_sql!("WHERE s.is_revoked = 0"))
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| {
+                    DomainError::Internal(format!("DB count_active_by_paths error: {e}"))
+                })?,
         };
 
         let mut map = HashMap::new();
@@ -437,8 +422,7 @@ impl ShareRepository for SqliteShareRepository {
         if paths.is_empty() {
             return Ok(0);
         }
-        let sql = format!("{SHARE_SELECT_SQL} WHERE s.is_revoked = 0");
-        let rows = sqlx::query_as::<_, ShareRow>(&sql)
+        let rows = sqlx::query_as::<_, ShareRow>(share_select_sql!("WHERE s.is_revoked = 0"))
             .fetch_all(&self.pool)
             .await
             .map_err(|e| DomainError::Internal(format!("DB count_affected_active error: {e}")))?;
@@ -682,8 +666,7 @@ impl ShareRepository for SqliteShareRepository {
             .await
             .map_err(|e| DomainError::Internal(format!("DB begin tx error: {e}")))?;
 
-        let sql = format!("{SHARE_SELECT_SQL} WHERE s.id = ?");
-        let row = sqlx::query_as::<_, ShareRow>(&sql)
+        let row = sqlx::query_as::<_, ShareRow>(share_select_sql!("WHERE s.id = ?"))
             .bind(id.to_string())
             .fetch_optional(&mut *tx)
             .await
@@ -763,8 +746,7 @@ impl ShareRepository for SqliteShareRepository {
             .await
             .map_err(|e| DomainError::Internal(format!("DB begin tx error: {e}")))?;
 
-        let sql = format!("{SHARE_SELECT_SQL} WHERE s.id = ?");
-        let row = sqlx::query_as::<_, ShareRow>(&sql)
+        let row = sqlx::query_as::<_, ShareRow>(share_select_sql!("WHERE s.id = ?"))
             .bind(id.to_string())
             .fetch_optional(&mut *tx)
             .await

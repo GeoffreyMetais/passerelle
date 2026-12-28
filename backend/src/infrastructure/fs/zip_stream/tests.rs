@@ -35,7 +35,7 @@ async fn stream_directory_zip_produces_valid_archive_excluding_hidden_files() {
         let mut file = archive.by_index(i).unwrap();
         let mut content = String::new();
         file.read_to_string(&mut content).unwrap();
-        names.push((file.name().to_string(), content));
+        names.push((file.name().unwrap().into_owned(), content));
     }
     names.sort_by(|a, b| a.0.cmp(&b.0));
 

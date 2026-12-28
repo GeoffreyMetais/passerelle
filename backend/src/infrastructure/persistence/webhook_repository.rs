@@ -51,10 +51,16 @@ impl TryFrom<WebhookRow> for Webhook {
     }
 }
 
-const WEBHOOK_SELECT_SQL: &str = "\
-    SELECT id, name, preset, url, secret, events_json, is_enabled, \
-           last_status, last_error, last_triggered_at, created_at \
-    FROM webhooks";
+macro_rules! webhook_select_sql {
+    ($suffix:literal) => {
+        concat!(
+            "SELECT id, name, preset, url, secret, events_json, is_enabled, \
+             last_status, last_error, last_triggered_at, created_at \
+             FROM webhooks ",
+            $suffix
+        )
+    };
+}
 
 #[derive(Clone)]
 pub struct SqliteWebhookRepository {
@@ -70,19 +76,18 @@ impl SqliteWebhookRepository {
 #[async_trait]
 impl WebhookRepository for SqliteWebhookRepository {
     async fn list(&self) -> Result<Vec<Webhook>, DomainError> {
-        let rows: Vec<WebhookRow> = sqlx::query_as(&format!(
-            "{WEBHOOK_SELECT_SQL} ORDER BY created_at DESC, id DESC"
-        ))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| DomainError::Internal(format!("SQLite webhook list error: {e}")))?;
+        let rows: Vec<WebhookRow> =
+            sqlx::query_as(webhook_select_sql!("ORDER BY created_at DESC, id DESC"))
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| DomainError::Internal(format!("SQLite webhook list error: {e}")))?;
 
         rows.into_iter().map(Webhook::try_from).collect()
     }
 
     async fn list_enabled_for_event(&self, event_type: &str) -> Result<Vec<Webhook>, DomainError> {
-        let rows: Vec<WebhookRow> = sqlx::query_as(&format!(
-            "{WEBHOOK_SELECT_SQL} WHERE is_enabled = 1 ORDER BY created_at ASC"
+        let rows: Vec<WebhookRow> = sqlx::query_as(webhook_select_sql!(
+            "WHERE is_enabled = 1 ORDER BY created_at ASC"
         ))
         .fetch_all(&self.pool)
         .await
@@ -103,7 +108,7 @@ impl WebhookRepository for SqliteWebhookRepository {
     }
 
     async fn find_by_id(&self, id: Uuid) -> Result<Option<Webhook>, DomainError> {
-        let row: Option<WebhookRow> = sqlx::query_as(&format!("{WEBHOOK_SELECT_SQL} WHERE id = ?"))
+        let row: Option<WebhookRow> = sqlx::query_as(webhook_select_sql!("WHERE id = ?"))
             .bind(id.to_string())
             .fetch_optional(&self.pool)
             .await

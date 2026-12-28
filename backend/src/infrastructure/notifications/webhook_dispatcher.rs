@@ -5,7 +5,7 @@ use crate::domain::admin_ops::{
 use crate::domain::errors::DomainError;
 use async_trait::async_trait;
 use chrono::{SecondsFormat, Utc};
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use reqwest::redirect::Policy;
 use reqwest::{Client, Url};
 use serde_json::{Value, json};

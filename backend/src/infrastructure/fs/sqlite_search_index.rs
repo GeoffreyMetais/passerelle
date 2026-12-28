@@ -188,7 +188,7 @@ impl SqliteSearchBackend {
             .filter(|t| t.chars().count() >= 3)
             .collect();
 
-        let mut qb: QueryBuilder<'_, Sqlite> = if fts_tokens.is_empty() {
+        let mut qb: QueryBuilder<Sqlite> = if fts_tokens.is_empty() {
             QueryBuilder::new(
                 "SELECT e.path, e.is_directory, e.size_bytes, e.modified_at_secs, e.modified_at_nanos, e.is_writable \
                  FROM search_entries e WHERE 1=1",
