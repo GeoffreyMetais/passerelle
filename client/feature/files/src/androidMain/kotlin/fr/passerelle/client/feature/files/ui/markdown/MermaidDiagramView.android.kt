@@ -71,7 +71,7 @@ internal actual fun MermaidDiagramView(
                 .padding(Spacing.sm),
             contentAlignment = Alignment.Center,
         ) {
-            val targetHeight = if (renderedHeightDp > 0) renderedHeightDp.coerceIn(80, 720).dp else 120.dp
+            val targetHeight = if (renderedHeightDp > 0) renderedHeightDp.coerceIn(80, 2400).dp else 120.dp
             AndroidView(
                 factory = { context ->
                     WebView(context).apply {

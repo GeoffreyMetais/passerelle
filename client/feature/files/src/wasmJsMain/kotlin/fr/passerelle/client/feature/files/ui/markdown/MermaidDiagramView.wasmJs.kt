@@ -6,10 +6,8 @@
 package fr.passerelle.client.feature.files.ui.markdown
 
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -31,6 +29,12 @@ import kotlinx.coroutines.await
 import org.jetbrains.compose.resources.decodeToImageBitmap
 import kotlin.io.encoding.Base64
 import kotlin.js.Promise
+
+private data class RenderedMermaid(
+    val bitmap: ImageBitmap,
+    val naturalWidth: Float,
+    val naturalHeight: Float,
+)
 
 @JsFun(
     """
@@ -77,6 +81,7 @@ import kotlin.js.Promise
         }
         svgEl.setAttribute('width', String(w));
         svgEl.setAttribute('height', String(h));
+        svgEl.removeAttribute('style');
         const serialized = new XMLSerializer().serializeToString(svgEl);
         const svgUrl = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(serialized);
 
@@ -84,10 +89,11 @@ import kotlin.js.Promise
             const img = new Image();
             img.onload = () => {
                 try {
-                    const scale = Math.min(window.devicePixelRatio || 2, 2);
+                    const maxDim = 3200;
+                    const scale = Math.min(window.devicePixelRatio || 2, 2, maxDim / w, maxDim / h);
                     const canvas = document.createElement('canvas');
-                    canvas.width = Math.max(1, Math.min(Math.ceil(w * scale), 3200));
-                    canvas.height = Math.max(1, Math.min(Math.ceil(h * scale), 3200));
+                    canvas.width = Math.max(1, Math.ceil(w * scale));
+                    canvas.height = Math.max(1, Math.ceil(h * scale));
                     const ctx = canvas.getContext('2d');
                     if (!ctx) {
                         reject(new Error('canvas 2d context unavailable'));
@@ -101,7 +107,7 @@ import kotlin.js.Promise
                         reject(new Error('unexpected canvas output'));
                         return;
                     }
-                    resolve(dataUrl.slice(prefix.length));
+                    resolve(w + ',' + h + ',' + dataUrl.slice(prefix.length));
                 } catch (err) {
                     reject(err);
                 }
@@ -112,7 +118,7 @@ import kotlin.js.Promise
     }
     """
 )
-private external fun jsRenderMermaidPngBase64(source: String, isDark: Boolean): Promise<JsString>
+private external fun jsRenderMermaidPngWithSize(source: String, isDark: Boolean): Promise<JsString>
 
 @Composable
 internal actual fun MermaidDiagramView(
@@ -121,18 +127,29 @@ internal actual fun MermaidDiagramView(
     modifier: Modifier,
     fallback: @Composable () -> Unit,
 ) {
-    var bitmap by remember(source, isDarkTheme) { mutableStateOf<ImageBitmap?>(null) }
+    var rendered by remember(source, isDarkTheme) { mutableStateOf<RenderedMermaid?>(null) }
     var failed by remember(source, isDarkTheme) { mutableStateOf(false) }
 
     LaunchedEffect(source, isDarkTheme) {
-        bitmap = null
+        rendered = null
         failed = false
-        val decoded = runCatching {
-            val base64Png = jsRenderMermaidPngBase64(source, isDarkTheme).await<JsString>().toString()
-            Base64.decode(base64Png).decodeToImageBitmap()
+        val result = runCatching {
+            val payload = jsRenderMermaidPngWithSize(source, isDarkTheme).await<JsString>().toString()
+            val firstComma = payload.indexOf(',')
+            val secondComma = payload.indexOf(',', firstComma + 1)
+            require(firstComma > 0 && secondComma > firstComma) { "Invalid mermaid payload" }
+            val naturalW = payload.substring(0, firstComma).toFloat()
+            val naturalH = payload.substring(firstComma + 1, secondComma).toFloat()
+            val base64Png = payload.substring(secondComma + 1)
+            val bitmap = Base64.decode(base64Png).decodeToImageBitmap()
+            RenderedMermaid(
+                bitmap = bitmap,
+                naturalWidth = naturalW,
+                naturalHeight = naturalH,
+            )
         }.getOrNull()
-        if (decoded != null) {
-            bitmap = decoded
+        if (result != null) {
+            rendered = result
         } else {
             failed = true
         }
@@ -148,24 +165,27 @@ internal actual fun MermaidDiagramView(
         shape = MaterialTheme.shapes.small,
         modifier = modifier,
     ) {
-        Box(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(Spacing.sm),
             contentAlignment = Alignment.Center,
         ) {
-            val rendered = bitmap
-            if (rendered != null) {
-                val ratio = (rendered.width.toFloat() / rendered.height.toFloat().coerceAtLeast(1f))
-                    .coerceIn(0.4f, 4f)
+            val diagram = rendered
+            if (diagram != null) {
+                val displaySize = computeMermaidDisplaySize(
+                    naturalWidth = diagram.naturalWidth,
+                    naturalHeight = diagram.naturalHeight,
+                    availableWidth = maxWidth.value,
+                )
                 Image(
-                    bitmap = rendered,
+                    bitmap = diagram.bitmap,
                     contentDescription = "Mermaid diagram",
                     contentScale = ContentScale.Fit,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 520.dp)
-                        .aspectRatio(ratio, matchHeightConstraintsFirst = false),
+                    modifier = Modifier.size(
+                        width = displaySize.width.dp,
+                        height = displaySize.height.dp,
+                    ),
                 )
             } else {
                 CircularProgressIndicator(
