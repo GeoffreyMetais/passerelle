@@ -175,7 +175,7 @@ async fn folder_download_streams_valid_zip_with_nested_structure() {
     let mut file_names = Vec::new();
     for i in 0..archive.len() {
         let f = archive.by_index(i).unwrap();
-        file_names.push(f.name().to_string());
+        file_names.push(f.name().unwrap().into_owned());
     }
     file_names.sort();
     assert_eq!(

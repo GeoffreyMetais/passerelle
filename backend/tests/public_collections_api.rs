@@ -369,7 +369,7 @@ async fn collection_share_zips_with_dedup_and_scopes_items() {
         let mut entry = archive.by_index(i).unwrap();
         let mut s = String::new();
         entry.read_to_string(&mut s).unwrap();
-        contents.push((entry.name().to_string(), s));
+        contents.push((entry.name().unwrap().into_owned(), s));
     }
     assert_eq!(contents.len(), 3, "Expected 3 entries in ZIP: {contents:?}");
     let values: Vec<&str> = contents.iter().map(|(_, v)| v.as_str()).collect();

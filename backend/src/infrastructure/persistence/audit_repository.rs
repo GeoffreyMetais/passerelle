@@ -117,7 +117,7 @@ impl AuditRepository for SqliteAuditRepository {
         };
         let fetch_limit = i64::from(limit) + 1;
 
-        let mut qb: QueryBuilder<'_, Sqlite> = QueryBuilder::new(
+        let mut qb: QueryBuilder<Sqlite> = QueryBuilder::new(
             "SELECT id, created_at, event_type, actor_user_id, actor_username, \
              target_type, target_id, summary, ip_redacted, metadata_json \
              FROM audit_events WHERE 1=1",

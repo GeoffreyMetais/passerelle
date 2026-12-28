@@ -9,14 +9,14 @@ use crate::domain::ports::{
 };
 use crate::infrastructure::security::totp::TotpService;
 use argon2::Argon2;
-use argon2::password_hash::rand_core::OsRng;
-use argon2::password_hash::{PasswordHash, PasswordHasher as _, PasswordVerifier, SaltString};
+use argon2::password_hash::phc::PasswordHash;
+use argon2::password_hash::{PasswordHasher as _, PasswordVerifier};
 use chrono::Utc;
-use hmac::{Hmac, Mac};
+use hmac::{Hmac, KeyInit, Mac};
 use jsonwebtoken::{
     DecodingKey, EncodingKey, Header, Validation, decode, encode, errors::ErrorKind,
 };
-use rand::RngCore;
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -27,10 +27,9 @@ pub struct Argon2Hasher;
 
 impl PasswordHasher for Argon2Hasher {
     fn hash_password(&self, password: &str) -> Result<String, DomainError> {
-        let salt = SaltString::generate(&mut OsRng);
         let argon2 = Argon2::default();
         argon2
-            .hash_password(password.as_bytes(), &salt)
+            .hash_password(password.as_bytes())
             .map(|h| h.to_string())
             .map_err(|e| DomainError::Internal(format!("Argon2 hash error: {e}")))
     }
@@ -112,26 +111,27 @@ impl TokenService for JwtTokenService {
             exp: usize::try_from(exp).unwrap_or(0),
             iat: usize::try_from(now).unwrap_or(0),
         };
-        encode(
-            &Header::default(),
-            &claims,
-            &EncodingKey::from_secret(&self.secret),
-        )
-        .map_err(|e| DomainError::Internal(format!("JWT encode error: {e}")))
+        let key = EncodingKey::from_secret(&self.secret)
+            .map_err(|e| DomainError::Internal(format!("JWT key error: {e}")))?;
+        encode(&Header::default(), &claims, &key)
+            .map_err(|e| DomainError::Internal(format!("JWT encode error: {e}")))
     }
 
     fn verify_access_token(
         &self,
         token: &str,
     ) -> Result<crate::domain::entities::AccessTokenClaims, DomainError> {
-        let mut validation = Validation::default();
-        validation.leeway = 5;
+        let validation = Validation {
+            leeway: 5,
+            ..Default::default()
+        };
+        let key = DecodingKey::from_secret(&self.secret)
+            .map_err(|e| DomainError::Internal(format!("JWT key error: {e}")))?;
         let data =
-            decode::<AccessClaims>(token, &DecodingKey::from_secret(&self.secret), &validation)
-                .map_err(|e| match e.kind() {
-                    ErrorKind::ExpiredSignature => DomainError::TokenExpired,
-                    _ => DomainError::Unauthorized,
-                })?;
+            decode::<AccessClaims>(token, &key, &validation).map_err(|e| match e.kind() {
+                ErrorKind::ExpiredSignature => DomainError::TokenExpired,
+                _ => DomainError::Unauthorized,
+            })?;
 
         if data.claims.typ != "access" {
             return Err(DomainError::Unauthorized);
@@ -169,12 +169,10 @@ impl TokenService for JwtTokenService {
             exp: usize::try_from(exp).unwrap_or(0),
             iat: usize::try_from(now).unwrap_or(0),
         };
-        encode(
-            &Header::default(),
-            &claims,
-            &EncodingKey::from_secret(&self.secret),
-        )
-        .map_err(|e| DomainError::Internal(format!("2FA JWT encode error: {e}")))
+        let key = EncodingKey::from_secret(&self.secret)
+            .map_err(|e| DomainError::Internal(format!("2FA JWT key error: {e}")))?;
+        encode(&Header::default(), &claims, &key)
+            .map_err(|e| DomainError::Internal(format!("2FA JWT encode error: {e}")))
     }
 
     fn verify_two_factor_token(
@@ -182,11 +180,14 @@ impl TokenService for JwtTokenService {
         token: &str,
         expected_kind: TwoFactorTokenKind,
     ) -> Result<TwoFactorTokenClaims, DomainError> {
-        let mut validation = Validation::default();
-        validation.leeway = 5;
-        let data =
-            decode::<TwoFactorClaims>(token, &DecodingKey::from_secret(&self.secret), &validation)
-                .map_err(|_| DomainError::TwoFactorChallengeExpired)?;
+        let validation = Validation {
+            leeway: 5,
+            ..Default::default()
+        };
+        let key = DecodingKey::from_secret(&self.secret)
+            .map_err(|e| DomainError::Internal(format!("2FA JWT key error: {e}")))?;
+        let data = decode::<TwoFactorClaims>(token, &key, &validation)
+            .map_err(|_| DomainError::TwoFactorChallengeExpired)?;
 
         if data.claims.typ != two_factor_typ(expected_kind) {
             return Err(DomainError::TwoFactorChallengeExpired);
@@ -212,19 +213,19 @@ impl TokenService for JwtTokenService {
 
     fn generate_refresh_token(&self) -> String {
         let mut bytes = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut bytes);
+        rand::rng().fill_bytes(&mut bytes);
         format!("rt_{}", hex::encode(bytes))
     }
 
     fn generate_invite_token(&self) -> String {
         let mut bytes = [0u8; 24];
-        rand::thread_rng().fill_bytes(&mut bytes);
+        rand::rng().fill_bytes(&mut bytes);
         format!("inv_{}", hex::encode(bytes))
     }
 
     fn generate_api_token(&self) -> String {
         let mut bytes = [0u8; 32];
-        rand::thread_rng().fill_bytes(&mut bytes);
+        rand::rng().fill_bytes(&mut bytes);
         format!("pat_{}", hex::encode(bytes))
     }
 

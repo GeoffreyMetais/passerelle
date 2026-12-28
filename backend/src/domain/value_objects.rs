@@ -43,12 +43,12 @@ impl Slug {
 
     /// Generates a random 8-character alphanumeric slug.
     pub fn generate_random() -> Self {
-        use rand::Rng;
+        use rand::RngExt;
         const ALPHANUM: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let slug: String = (0..8)
             .map(|_| {
-                let idx = rng.gen_range(0..ALPHANUM.len());
+                let idx = rng.random_range(0..ALPHANUM.len());
                 ALPHANUM[idx] as char
             })
             .collect();

@@ -3,7 +3,7 @@ use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use qrcode::QrCode;
 use qrcode::render::svg;
-use rand::RngCore;
+use rand::Rng;
 use ring::aead::{AES_256_GCM, Aad, LessSafeKey, Nonce, UnboundKey};
 use ring::digest;
 use ring::hmac;
@@ -36,7 +36,7 @@ impl TotpService {
 
     pub fn generate_secret(&self) -> Result<(String, String), DomainError> {
         let mut raw = [0u8; 20];
-        rand::thread_rng().fill_bytes(&mut raw);
+        rand::rng().fill_bytes(&mut raw);
         let b32 = base32_encode(&raw);
         let encrypted = self.encrypt_secret(&raw)?;
         Ok((b32, encrypted))
@@ -48,7 +48,7 @@ impl TotpService {
         let key = LessSafeKey::new(unbound);
 
         let mut nonce_bytes = [0u8; 12];
-        rand::thread_rng().fill_bytes(&mut nonce_bytes);
+        rand::rng().fill_bytes(&mut nonce_bytes);
         let nonce = Nonce::assume_unique_for_key(nonce_bytes);
 
         let mut in_out = raw_secret.to_vec();
@@ -142,7 +142,7 @@ impl TotpService {
     }
 
     pub fn generate_recovery_codes(&self, user_id: Uuid, count: usize) -> Vec<(String, String)> {
-        let mut rng = rand::thread_rng();
+        let mut rng = rand::rng();
         let mut out = Vec::with_capacity(count);
         let mut buf = [0u8; 10];
         for _ in 0..count {

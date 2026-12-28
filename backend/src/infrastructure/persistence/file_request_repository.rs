@@ -30,15 +30,20 @@ struct FileRequestRow {
     last_upload_at: Option<String>,
 }
 
-const REQUEST_SELECT_SQL: &str = r#"
-    SELECT r.id, r.slug, r.title, r.description, r.destination_path,
-           r.password_hash, r.expires_at, r.max_files, r.uploaded_files_count,
-           r.max_file_size_bytes, r.max_total_bytes, r.uploaded_total_bytes,
-           r.allowed_extensions, r.is_revoked, r.created_by_user_id,
-           u.username AS created_by_username, r.created_at, r.last_upload_at
-    FROM file_requests r
-    LEFT JOIN users u ON u.id = r.created_by_user_id
-"#;
+macro_rules! request_select_sql {
+    ($suffix:literal) => {
+        concat!(
+            "SELECT r.id, r.slug, r.title, r.description, r.destination_path, \
+             r.password_hash, r.expires_at, r.max_files, r.uploaded_files_count, \
+             r.max_file_size_bytes, r.max_total_bytes, r.uploaded_total_bytes, \
+             r.allowed_extensions, r.is_revoked, r.created_by_user_id, \
+             u.username AS created_by_username, r.created_at, r.last_upload_at \
+             FROM file_requests r \
+             LEFT JOIN users u ON u.id = r.created_by_user_id ",
+            $suffix
+        )
+    };
+}
 
 impl TryFrom<FileRequestRow> for FileRequest {
     type Error = DomainError;
@@ -149,8 +154,7 @@ impl FileRequestRepository for SqliteFileRequestRepository {
     }
 
     async fn find_by_id(&self, id: Uuid) -> Result<Option<FileRequest>, DomainError> {
-        let sql = format!("{REQUEST_SELECT_SQL} WHERE r.id = ?");
-        let row = sqlx::query_as::<_, FileRequestRow>(&sql)
+        let row = sqlx::query_as::<_, FileRequestRow>(request_select_sql!("WHERE r.id = ?"))
             .bind(id.to_string())
             .fetch_optional(&self.pool)
             .await
@@ -159,8 +163,7 @@ impl FileRequestRepository for SqliteFileRequestRepository {
     }
 
     async fn find_by_slug(&self, slug: &Slug) -> Result<Option<FileRequest>, DomainError> {
-        let sql = format!("{REQUEST_SELECT_SQL} WHERE r.slug = ?");
-        let row = sqlx::query_as::<_, FileRequestRow>(&sql)
+        let row = sqlx::query_as::<_, FileRequestRow>(request_select_sql!("WHERE r.slug = ?"))
             .bind(slug.as_str())
             .fetch_optional(&self.pool)
             .await
@@ -172,27 +175,19 @@ impl FileRequestRepository for SqliteFileRequestRepository {
 
     async fn list(&self, owner_filter: Option<Uuid>) -> Result<Vec<FileRequest>, DomainError> {
         let rows = match owner_filter {
-            Some(owner) => {
-                let sql = format!(
-                    "{REQUEST_SELECT_SQL} WHERE r.created_by_user_id = ? ORDER BY r.created_at DESC"
-                );
-                sqlx::query_as::<_, FileRequestRow>(&sql)
-                    .bind(owner.to_string())
-                    .fetch_all(&self.pool)
-                    .await
-                    .map_err(|e| {
-                        DomainError::Internal(format!("DB list file_requests error: {e}"))
-                    })?
-            }
-            None => {
-                let sql = format!("{REQUEST_SELECT_SQL} ORDER BY r.created_at DESC");
-                sqlx::query_as::<_, FileRequestRow>(&sql)
-                    .fetch_all(&self.pool)
-                    .await
-                    .map_err(|e| {
-                        DomainError::Internal(format!("DB list file_requests error: {e}"))
-                    })?
-            }
+            Some(owner) => sqlx::query_as::<_, FileRequestRow>(request_select_sql!(
+                "WHERE r.created_by_user_id = ? ORDER BY r.created_at DESC"
+            ))
+            .bind(owner.to_string())
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB list file_requests error: {e}")))?,
+            None => sqlx::query_as::<_, FileRequestRow>(request_select_sql!(
+                "ORDER BY r.created_at DESC"
+            ))
+            .fetch_all(&self.pool)
+            .await
+            .map_err(|e| DomainError::Internal(format!("DB list file_requests error: {e}")))?,
         };
         rows.into_iter().map(FileRequest::try_from).collect()
     }
@@ -204,8 +199,7 @@ impl FileRequestRepository for SqliteFileRequestRepository {
             .await
             .map_err(|e| DomainError::Internal(format!("DB begin tx error: {e}")))?;
 
-        let sql = format!("{REQUEST_SELECT_SQL} WHERE r.id = ?");
-        let row = sqlx::query_as::<_, FileRequestRow>(&sql)
+        let row = sqlx::query_as::<_, FileRequestRow>(request_select_sql!("WHERE r.id = ?"))
             .bind(id.to_string())
             .fetch_optional(&mut *tx)
             .await

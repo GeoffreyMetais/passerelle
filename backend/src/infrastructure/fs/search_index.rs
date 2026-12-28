@@ -610,7 +610,7 @@ fn walk_and_match(
         } else {
             format!("{base_prefix}/{rel_sub}")
         };
-        let Ok(meta) = entry.metadata() else {
+        let Ok(meta) = std::fs::symlink_metadata(entry.path()) else {
             continue;
         };
         let name = entry.file_name().to_string_lossy().to_string();
