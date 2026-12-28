@@ -334,6 +334,8 @@
     .md-body hr { border: none; border-top: 1px solid var(--md-sys-color-outline-variant); margin: 1em 0; }
     .md-body a { color: var(--md-sys-color-primary); text-decoration: underline; }
     .md-raw { margin: 0; white-space: pre-wrap; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.84rem; line-height: 1.5; }
+    .mermaid-block { margin: 0.8em 0; padding: 12px; border-radius: 8px; background: var(--md-sys-color-surface-container); overflow-x: auto; text-align: center; }
+    .mermaid-block svg { max-width: 100%; height: auto; }
   </style>
 </head>
 <body>
@@ -719,7 +721,13 @@
                 function renderMd(raw){
                   const blocks=[];
                   let t=esc(raw.replace(/\r\n?/g,'\n'));
-                  t=t.replace(/```[^\n]*\n([\s\S]*?)```/g,(_,c)=>{blocks.push('<pre><code>'+c.replace(/\n$/,'')+'</code></pre>');return '\u0000B'+(blocks.length-1)+'\u0000';});
+                  t=t.replace(/```([^\n]*)\n([\s\S]*?)```/g,(_,lang,c)=>{
+                    const code=c.replace(/\n$/,'');
+                    const html=lang.trim().toLowerCase()==='mermaid'
+                      ?'<div class="mermaid-block"><pre><code>'+code+'</code></pre></div>'
+                      :'<pre><code>'+code+'</code></pre>';
+                    blocks.push(html);return '\u0000B'+(blocks.length-1)+'\u0000';
+                  });
                   const lines=t.split('\n'),out=[];let inUl=false,inOl=false;
                   const closeLists=()=>{if(inUl){out.push('</ul>');inUl=false;}if(inOl){out.push('</ol>');inOl=false;}};
                   const inline=s=>s
@@ -748,10 +756,37 @@
                   closeLists();
                   return out.join('\n');
                 }
+                let mmdSeq=0;
+                function loadMermaid(){
+                  if(window.mermaid)return Promise.resolve(window.mermaid);
+                  if(window.__pMermaid)return window.__pMermaid;
+                  window.__pMermaid=new Promise((res,rej)=>{
+                    const s=document.createElement('script');
+                    s.src='https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js';
+                    s.async=true;
+                    s.onload=()=>window.mermaid?res(window.mermaid):rej(new Error('mermaid unavailable'));
+                    s.onerror=()=>rej(new Error('mermaid load failed'));
+                    document.head.appendChild(s);
+                  });
+                  return window.__pMermaid;
+                }
+                async function renderMermaid(root){
+                  const nodes=Array.from(root.querySelectorAll('.mermaid-block'));
+                  if(!nodes.length)return;
+                  try{
+                    const m=await loadMermaid();
+                    const dark=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;
+                    m.initialize({startOnLoad:false,securityLevel:'strict',theme:dark?'dark':'default'});
+                    for(const el of nodes){
+                      const src=el.textContent||'';
+                      try{const r=await m.render('p-mmd-'+(++mmdSeq),src);el.innerHTML=r.svg;}catch(_){}
+                    }
+                  }catch(_){}
+                }
                 let rawText='';let mode='preview';
                 function paint(){
                   if(mode==='source'){body.classList.remove('md-body');body.innerHTML='<pre class="md-raw">'+esc(rawText)+'</pre>';}
-                  else{body.classList.add('md-body');body.innerHTML=renderMd(rawText);}
+                  else{body.classList.add('md-body');body.innerHTML=renderMd(rawText);renderMermaid(body);}
                   box.querySelectorAll('.preview-md-tab').forEach(b=>b.classList.toggle('active',b.dataset.mode===mode));
                 }
                 box.querySelectorAll('.preview-md-tab').forEach(b=>b.addEventListener('click',()=>{mode=b.dataset.mode;paint();}));
@@ -889,7 +924,13 @@
               function renderMd(raw){
                 const blocks=[];
                 let t=esc(raw.replace(/\r\n?/g,'\n'));
-                t=t.replace(/```[^\n]*\n([\s\S]*?)```/g,(_,c)=>{blocks.push('<pre><code>'+c.replace(/\n$/,'')+'</code></pre>');return '\u0000B'+(blocks.length-1)+'\u0000';});
+                t=t.replace(/```([^\n]*)\n([\s\S]*?)```/g,(_,lang,c)=>{
+                  const code=c.replace(/\n$/,'');
+                  const html=lang.trim().toLowerCase()==='mermaid'
+                    ?'<div class="mermaid-block"><pre><code>'+code+'</code></pre></div>'
+                    :'<pre><code>'+code+'</code></pre>';
+                  blocks.push(html);return '\u0000B'+(blocks.length-1)+'\u0000';
+                });
                 const lines=t.split('\n'),out=[];let inUl=false,inOl=false;
                 const closeLists=()=>{if(inUl){out.push('</ul>');inUl=false;}if(inOl){out.push('</ol>');inOl=false;}};
                 const inline=s=>s
@@ -918,6 +959,33 @@
                 closeLists();
                 return out.join('\n');
               }
+              let mmdSeq=0;
+              function loadMermaid(){
+                if(window.mermaid)return Promise.resolve(window.mermaid);
+                if(window.__pMermaid)return window.__pMermaid;
+                window.__pMermaid=new Promise((res,rej)=>{
+                  const s=document.createElement('script');
+                  s.src='https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.min.js';
+                  s.async=true;
+                  s.onload=()=>window.mermaid?res(window.mermaid):rej(new Error('mermaid unavailable'));
+                  s.onerror=()=>rej(new Error('mermaid load failed'));
+                  document.head.appendChild(s);
+                });
+                return window.__pMermaid;
+              }
+              async function renderMermaid(root){
+                const nodes=Array.from(root.querySelectorAll('.mermaid-block'));
+                if(!nodes.length)return;
+                try{
+                  const m=await loadMermaid();
+                  const dark=window.matchMedia&&window.matchMedia('(prefers-color-scheme: dark)').matches;
+                  m.initialize({startOnLoad:false,securityLevel:'strict',theme:dark?'dark':'default'});
+                  for(const el of nodes){
+                    const src=el.textContent||'';
+                    try{const r=await m.render('lb-mmd-'+(++mmdSeq),src);el.innerHTML=r.svg;}catch(_){}
+                  }
+                }catch(_){}
+              }
               let idx=0;
               function open(i){
                 if(!items.length)return;idx=(i+items.length)%items.length;const it=items[idx];body.innerHTML='';
@@ -938,7 +1006,7 @@
                   let rawText='',mode='preview';
                   const paint=()=>{
                     if(mode==='source'){content.classList.remove('md-body');content.innerHTML='<pre class="md-raw">'+esc(rawText)+'</pre>';}
-                    else{content.classList.add('md-body');content.innerHTML=renderMd(rawText);}
+                    else{content.classList.add('md-body');content.innerHTML=renderMd(rawText);renderMermaid(content);}
                     bPrev.classList.toggle('active',mode==='preview');bSrc.classList.toggle('active',mode==='source');
                   };
                   bPrev.onclick=()=>{mode='preview';paint();};bSrc.onclick=()=>{mode='source';paint();};

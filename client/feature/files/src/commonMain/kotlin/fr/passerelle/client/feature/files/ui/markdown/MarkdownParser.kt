@@ -4,6 +4,7 @@ sealed interface MarkdownBlock {
     data class Heading(val level: Int, val inlines: List<MarkdownInline>) : MarkdownBlock
     data class Paragraph(val inlines: List<MarkdownInline>) : MarkdownBlock
     data class CodeBlock(val language: String?, val code: String) : MarkdownBlock
+    data class MermaidDiagram(val source: String) : MarkdownBlock
     data class BlockQuote(val inlines: List<MarkdownInline>) : MarkdownBlock
     data class BulletList(val items: List<List<MarkdownInline>>) : MarkdownBlock
     data class OrderedList(val items: List<Pair<Int, List<MarkdownInline>>>) : MarkdownBlock
@@ -46,7 +47,7 @@ fun parseMarkdown(source: String): List<MarkdownBlock> {
             continue
         }
 
-        // Fenced code block
+        // Fenced code block (or Mermaid diagram)
         val fenceMatch = FENCE_START_REGEX.matchEntire(line.trimEnd())
         if (fenceMatch != null) {
             val fenceToken = fenceMatch.groupValues[1]
@@ -64,7 +65,12 @@ fun parseMarkdown(source: String): List<MarkdownBlock> {
                 codeLines.add(lines[index])
                 index++
             }
-            blocks.add(MarkdownBlock.CodeBlock(language = language, code = codeLines.joinToString("\n")))
+            val code = codeLines.joinToString("\n")
+            if (language.equals("mermaid", ignoreCase = true)) {
+                blocks.add(MarkdownBlock.MermaidDiagram(source = code))
+            } else {
+                blocks.add(MarkdownBlock.CodeBlock(language = language, code = code))
+            }
             continue
         }
 

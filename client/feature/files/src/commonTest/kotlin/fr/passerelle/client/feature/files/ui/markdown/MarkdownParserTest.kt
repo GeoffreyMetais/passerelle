@@ -154,4 +154,29 @@ class MarkdownParserTest {
             blocks,
         )
     }
+
+    @Test
+    fun `parses mermaid fenced blocks into MermaidDiagram case insensitively`() {
+        val md = """
+            ```mermaid
+            graph TD
+              A[Client] --> B[Backend]
+            ```
+
+            ```MERMAID
+            sequenceDiagram
+              Alice->>Bob: Hello
+            ```
+        """.trimIndent()
+
+        val blocks = parseMarkdown(md)
+
+        assertEquals(
+            listOf(
+                MarkdownBlock.MermaidDiagram("graph TD\n  A[Client] --> B[Backend]"),
+                MarkdownBlock.MermaidDiagram("sequenceDiagram\n  Alice->>Bob: Hello"),
+            ),
+            blocks,
+        )
+    }
 }

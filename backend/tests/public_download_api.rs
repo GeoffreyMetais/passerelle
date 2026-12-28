@@ -356,6 +356,10 @@ async fn markdown_file_and_folder_share_render_markdown_preview() {
         html.contains("/d/guide-md/item?inline=true"),
         "expected inline item URL in markdown preview"
     );
+    assert!(
+        html.contains("mermaid-block") && html.contains("mermaid@11"),
+        "expected lazy Mermaid diagram rendering support in markdown preview"
+    );
 
     // 2. Browsable folder share containing both .md and .txt
     let req = Request::builder()

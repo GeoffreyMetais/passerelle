@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -96,6 +97,38 @@ internal fun MarkdownPreview(
 }
 
 @Composable
+private fun CodeBlockView(
+    language: String?,
+    code: String,
+) {
+    val colorScheme = MaterialTheme.colorScheme
+    Surface(
+        color = colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(Spacing.sm)) {
+            if (!language.isNullOrBlank()) {
+                Text(
+                    text = language,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = Spacing.xs),
+                )
+            }
+            Text(
+                text = code,
+                style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                color = colorScheme.onSurface,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+            )
+        }
+    }
+}
+
+@Composable
 private fun MarkdownBlockView(block: MarkdownBlock) {
     val colorScheme = MaterialTheme.colorScheme
     when (block) {
@@ -127,29 +160,17 @@ private fun MarkdownBlockView(block: MarkdownBlock) {
         }
 
         is MarkdownBlock.CodeBlock -> {
-            Surface(
-                color = colorScheme.surfaceContainerHigh,
-                shape = MaterialTheme.shapes.small,
+            CodeBlockView(language = block.language, code = block.code)
+        }
+
+        is MarkdownBlock.MermaidDiagram -> {
+            val isDark = colorScheme.surface.luminance() < 0.5f
+            MermaidDiagramView(
+                source = block.source,
+                isDarkTheme = isDark,
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Column(modifier = Modifier.padding(Spacing.sm)) {
-                    if (!block.language.isNullOrBlank()) {
-                        Text(
-                            text = block.language,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(bottom = Spacing.xs),
-                        )
-                    }
-                    Text(
-                        text = block.code,
-                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
-                        color = colorScheme.onSurface,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                    )
-                }
+                CodeBlockView(language = "mermaid", code = block.source)
             }
         }
 
