@@ -32,11 +32,6 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-        with:
-          packages: platform-tools platforms;android-37.0 platforms;android-37.1 build-tools;36.0.0
-
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
@@ -50,7 +45,7 @@ jobs:
         working-directory: client
         env:
           PASSERELLE_DEMO_MODE: "true"
-        run: ./gradlew :composeApp:wasmJsBrowserDistribution -Ppasserelle.demo=true --no-daemon
+        run: ./gradlew :composeApp:wasmJsBrowserDistribution -Ppasserelle.demo=true -Ppasserelle.webOnly=true --no-daemon
 
       - name: Assemble GitHub Pages artifact (root landing + /demo/)
         run: |

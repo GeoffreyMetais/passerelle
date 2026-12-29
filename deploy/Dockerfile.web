@@ -2,28 +2,7 @@
 
 FROM eclipse-temurin:21-jdk AS builder
 
-ARG ANDROID_CMDLINE_TOOLS_URL="https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
-
-ENV ANDROID_HOME="/opt/android-sdk" \
-    ANDROID_SDK_ROOT="/opt/android-sdk" \
-    GRADLE_USER_HOME="/root/.gradle"
-
-# Install minimal Android SDK (cmdline-tools + platforms;android-37.0 + build-tools;36.0.0)
-# required by KMP Android library/application plugins during Gradle configuration.
-RUN apt-get update && \
-    apt-get install -y --no-install-recommends curl unzip && \
-    rm -rf /var/lib/apt/lists/* && \
-    mkdir -p "${ANDROID_HOME}/cmdline-tools" && \
-    curl -fsSL "${ANDROID_CMDLINE_TOOLS_URL}" -o /tmp/cmdline-tools.zip && \
-    unzip -q /tmp/cmdline-tools.zip -d "${ANDROID_HOME}/cmdline-tools" && \
-    mv "${ANDROID_HOME}/cmdline-tools/cmdline-tools" "${ANDROID_HOME}/cmdline-tools/latest" && \
-    rm -f /tmp/cmdline-tools.zip && \
-    yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --sdk_root="${ANDROID_HOME}" --licenses > /dev/null && \
-    "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --sdk_root="${ANDROID_HOME}" \
-        "platform-tools" \
-        "platforms;android-37.0" \
-        "platforms;android-37.1" \
-        "build-tools;36.0.0"
+ENV GRADLE_USER_HOME="/root/.gradle"
 
 WORKDIR /workspace/client
 
@@ -34,16 +13,14 @@ COPY client/gradle ./gradle
 # Ensure wrapper is executable
 RUN chmod +x ./gradlew
 
-# Copy all KMP module sources
+# Copy KMP module sources required for the Kotlin/Wasm PWA
 COPY client/core ./core
 COPY client/feature ./feature
 COPY client/composeApp ./composeApp
-COPY client/androidApp ./androidApp
-COPY client/baselineprofile ./baselineprofile
 COPY client/kotlin-js-store ./kotlin-js-store
 
-# Build the Kotlin/Wasm PWA production bundle
-RUN ./gradlew :composeApp:wasmJsBrowserDistribution --no-daemon \
+# Build the Kotlin/Wasm PWA production bundle without requiring the Android SDK
+RUN ./gradlew :composeApp:wasmJsBrowserDistribution -Ppasserelle.webOnly=true --no-daemon \
     -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8"
 
 FROM nginx:1.27-alpine AS runtime

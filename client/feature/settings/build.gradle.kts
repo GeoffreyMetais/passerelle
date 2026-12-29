@@ -1,13 +1,24 @@
+import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
-    alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.compose.multiplatform)
     alias(libs.plugins.compose.compiler)
 }
 
+val isWebOnly: Boolean = providers.gradleProperty("passerelle.webOnly")
+    .map { it.equals("true", ignoreCase = true) }
+    .getOrElse(false)
+
+if (!isWebOnly) {
+    apply(plugin = libs.plugins.android.kotlin.multiplatform.library.get().pluginId)
+}
+
 kotlin {
-    android {
-        namespace = "fr.passerelle.client.feature.settings"
+    if (!isWebOnly) {
+        (this as ExtensionAware).extensions.configure<KotlinMultiplatformAndroidLibraryTarget>("android") {
+            namespace = "fr.passerelle.client.feature.settings"
+        }
     }
 
     sourceSets {
