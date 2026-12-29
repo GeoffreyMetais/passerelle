@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,6 +15,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -25,14 +28,19 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.currentWindowAdaptiveInfo
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteDefaults
-import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffold
+import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffoldLayout
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -290,8 +298,7 @@ fun PasserelleAppRoot(
                 }
             }
 
-            NavigationSuiteScaffold(
-                layoutType = navigationLayoutType,
+            Surface(
                 modifier = Modifier
                     .fillMaxSize()
                     .onPreviewKeyEvent { event ->
@@ -315,135 +322,147 @@ fun PasserelleAppRoot(
                             false
                         }
                     },
-                navigationSuiteColors = NavigationSuiteDefaults.colors(
-                    navigationBarContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    navigationRailContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                    navigationDrawerContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                ),
-                navigationSuiteItems = {
-                    item(
-                        selected = isFilesSelected,
-                        onClick = { navigateTo(AppDestination.Files()) },
-                        icon = { Icon(Icons.Default.Folder, contentDescription = null) },
-                        label = {
-                            Text(
-                                text = stringResource(Res.string.nav_files),
-                                modifier = Modifier.padding(horizontal = Spacing.xs),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        modifier = Modifier
-                            .padding(horizontal = Spacing.xs)
-                            .then(if (isRailLayout) Modifier.padding(top = Spacing.sm) else Modifier)
-                            .pointerHoverIcon(PointerIcon.Hand),
-                    )
-                    item(
-                        selected = isSharesSelected,
-                        onClick = { navigateTo(AppDestination.Shares) },
-                        icon = { Icon(Icons.Default.Link, contentDescription = null) },
-                        label = {
-                            Text(
-                                text = stringResource(Res.string.nav_shares),
-                                modifier = Modifier.padding(horizontal = Spacing.xs),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        modifier = Modifier
-                            .padding(horizontal = Spacing.xs)
-                            .then(if (isRailLayout) Modifier.padding(top = Spacing.sm) else Modifier)
-                            .pointerHoverIcon(PointerIcon.Hand),
-                    )
-                    item(
-                        selected = isSettingsSelected,
-                        onClick = { navigateTo(AppDestination.Settings) },
-                        icon = { Icon(Icons.Default.Settings, contentDescription = null) },
-                        label = {
-                            Text(
-                                text = stringResource(Res.string.nav_settings),
-                                modifier = Modifier.padding(horizontal = Spacing.xs),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        },
-                        modifier = Modifier
-                            .padding(horizontal = Spacing.xs)
-                            .then(if (isRailLayout) Modifier.padding(top = Spacing.sm) else Modifier)
-                            .pointerHoverIcon(PointerIcon.Hand),
-                    )
-                },
+                color = MaterialTheme.colorScheme.surface,
             ) {
-                val topAppBarScrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
-
-                LaunchedEffect(currentDestination) {
-                    topAppBarScrollBehavior.state.heightOffset = 0f
-                    topAppBarScrollBehavior.state.contentOffset = 0f
-                }
-
-                Scaffold(
-                    modifier = Modifier.nestedScroll(topAppBarScrollBehavior.nestedScrollConnection),
-                    containerColor = MaterialTheme.colorScheme.surface,
-                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
-                    topBar = {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            TopAppBar(
-                                title = {
-                                    val sectionTitle = when (currentDestination) {
-                                        is AppDestination.Shares -> stringResource(Res.string.nav_shares)
-                                        is AppDestination.Settings -> stringResource(Res.string.nav_settings)
-                                        is AppDestination.Files, null -> stringResource(Res.string.nav_files)
-                                    }
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(Spacing.md),
-                                    ) {
-                                        PasserelleBrandMark(
-                                            title = stringResource(Res.string.app_name),
-                                            subtitle = sectionTitle,
-                                            badgeText = if (!isRailLayout && isAllRootsReadOnly) {
-                                                stringResource(Res.string.app_badge_readonly)
-                                            } else {
-                                                null
-                                            },
-                                        )
-                                        if (isRailLayout && isAllRootsReadOnly) {
-                                            PasserelleReadOnlyPill(
-                                                label = stringResource(Res.string.app_readonly_pill),
+                NavigationSuiteScaffoldLayout(
+                    layoutType = navigationLayoutType,
+                    navigationSuite = {
+                        val navItems = listOf(
+                            Triple(isFilesSelected, AppDestination.Files(), Pair(Icons.Default.Folder, Res.string.nav_files)),
+                            Triple(isSharesSelected, AppDestination.Shares, Pair(Icons.Default.Link, Res.string.nav_shares)),
+                            Triple(isSettingsSelected, AppDestination.Settings, Pair(Icons.Default.Settings, Res.string.nav_settings)),
+                        )
+                        if (isRailLayout) {
+                            NavigationRail(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                windowInsets = WindowInsets.systemBars.only(
+                                    WindowInsetsSides.Vertical + WindowInsetsSides.Start,
+                                ),
+                            ) {
+                                navItems.forEach { (selected, dest, iconAndLabel) ->
+                                    NavigationRailItem(
+                                        selected = selected,
+                                        onClick = { navigateTo(dest) },
+                                        icon = { Icon(iconAndLabel.first, contentDescription = null) },
+                                        label = {
+                                            Text(
+                                                text = stringResource(iconAndLabel.second),
+                                                modifier = Modifier.padding(horizontal = Spacing.xs),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
                                             )
-                                        }
-                                    }
-                                },
-                                windowInsets = TopAppBarDefaults.windowInsets.union(
-                                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal),
-                                ),
-                                colors = TopAppBarDefaults.topAppBarColors(
-                                    containerColor = MaterialTheme.colorScheme.surface,
-                                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
-                                ),
-                                scrollBehavior = topAppBarScrollBehavior,
-                            )
-                            val dividerAlpha = topAppBarDividerAlpha(
-                                topAppBarScrollBehavior.state.collapsedFraction,
-                            )
-                            if (dividerAlpha > 0f) {
-                                HorizontalDivider(
-                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = dividerAlpha),
-                                )
+                                        },
+                                        modifier = Modifier
+                                            .padding(horizontal = Spacing.xs)
+                                            .padding(top = Spacing.sm)
+                                            .pointerHoverIcon(PointerIcon.Hand),
+                                    )
+                                }
+                            }
+                        } else {
+                            NavigationBar(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                            ) {
+                                navItems.forEach { (selected, dest, iconAndLabel) ->
+                                    NavigationBarItem(
+                                        selected = selected,
+                                        onClick = { navigateTo(dest) },
+                                        icon = { Icon(iconAndLabel.first, contentDescription = null) },
+                                        label = {
+                                            Text(
+                                                text = stringResource(iconAndLabel.second),
+                                                modifier = Modifier.padding(horizontal = Spacing.xs),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        },
+                                        modifier = Modifier
+                                            .padding(horizontal = Spacing.xs)
+                                            .pointerHoverIcon(PointerIcon.Hand),
+                                    )
+                                }
                             }
                         }
                     },
-                ) { innerPadding ->
-                    Box(
+                ) {
+                    val consumedNavInsets = if (isRailLayout) {
+                        WindowInsets.systemBars
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Start)
+                    } else {
+                        NavigationBarDefaults.windowInsets.only(WindowInsetsSides.Bottom)
+                    }
+
+                    val topAppBarScrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+
+                    LaunchedEffect(currentDestination) {
+                        topAppBarScrollBehavior.state.heightOffset = 0f
+                        topAppBarScrollBehavior.state.contentOffset = 0f
+                    }
+
+                    Scaffold(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .padding(top = innerPadding.calculateTopPadding())
-                            .windowInsetsPadding(
-                                WindowInsets.navigationBars
-                                    .union(WindowInsets.displayCutout)
-                                    .only(WindowInsetsSides.Horizontal),
-                            ),
-                    ) {
+                            .consumeWindowInsets(consumedNavInsets)
+                            .nestedScroll(topAppBarScrollBehavior.nestedScrollConnection),
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+                        topBar = {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                TopAppBar(
+                                    title = {
+                                        val sectionTitle = when (currentDestination) {
+                                            is AppDestination.Shares -> stringResource(Res.string.nav_shares)
+                                            is AppDestination.Settings -> stringResource(Res.string.nav_settings)
+                                            is AppDestination.Files, null -> stringResource(Res.string.nav_files)
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(Spacing.md),
+                                        ) {
+                                            PasserelleBrandMark(
+                                                title = stringResource(Res.string.app_name),
+                                                subtitle = sectionTitle,
+                                                badgeText = if (!isRailLayout && isAllRootsReadOnly) {
+                                                    stringResource(Res.string.app_badge_readonly)
+                                                } else {
+                                                    null
+                                                },
+                                            )
+                                            if (isRailLayout && isAllRootsReadOnly) {
+                                                PasserelleReadOnlyPill(
+                                                    label = stringResource(Res.string.app_readonly_pill),
+                                                )
+                                            }
+                                        }
+                                    },
+                                    windowInsets = WindowInsets.statusBars.union(
+                                        WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal),
+                                    ),
+                                    colors = TopAppBarDefaults.topAppBarColors(
+                                        containerColor = MaterialTheme.colorScheme.surface,
+                                        scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                                    ),
+                                    scrollBehavior = topAppBarScrollBehavior,
+                                )
+                                val dividerAlpha = topAppBarDividerAlpha(
+                                    topAppBarScrollBehavior.state.collapsedFraction,
+                                )
+                                if (dividerAlpha > 0f) {
+                                    HorizontalDivider(
+                                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = dividerAlpha),
+                                    )
+                                }
+                            }
+                        },
+                    ) { innerPadding ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(top = innerPadding.calculateTopPadding())
+                                .windowInsetsPadding(
+                                    WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal),
+                                ),
+                        ) {
                         Box(
                             modifier = Modifier
                                 .widthIn(max = Layout.maxContentWidth)
@@ -492,6 +511,7 @@ fun PasserelleAppRoot(
                                     )
                                 }
                             }
+                        }
                         }
                     }
                 }
