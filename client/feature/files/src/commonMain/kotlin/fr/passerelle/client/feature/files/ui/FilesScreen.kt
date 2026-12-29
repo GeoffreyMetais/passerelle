@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -411,6 +414,8 @@ fun FilesScreenContent(
         onBack = onNavigateBack,
     )
 
+    val bottomNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Scaffold(
         modifier = modifier
             .fillMaxSize()
@@ -481,7 +486,12 @@ fun FilesScreenContent(
             },
         containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.navigationBarsPadding(),
+            )
+        },
     ) { innerPadding ->
         BoxWithConstraints(
             modifier = Modifier
@@ -605,7 +615,7 @@ fun FilesScreenContent(
                                         start = Spacing.md,
                                         end = Spacing.md,
                                         top = Spacing.xs,
-                                        bottom = Spacing.xl,
+                                        bottom = Spacing.xl + bottomNavBarInset,
                                     ),
                                     verticalArrangement = Arrangement.spacedBy(Spacing.xs + 2.dp),
                                 ) {
@@ -640,7 +650,12 @@ fun FilesScreenContent(
                                     state = gridState,
                                     columns = GridCells.Adaptive(minSize = 180.dp),
                                     modifier = Modifier.fillMaxSize(),
-                                    contentPadding = PaddingValues(Spacing.md),
+                                    contentPadding = PaddingValues(
+                                        start = Spacing.md,
+                                        end = Spacing.md,
+                                        top = Spacing.md,
+                                        bottom = Spacing.md + bottomNavBarInset,
+                                    ),
                                     horizontalArrangement = Arrangement.spacedBy(Spacing.sm + Spacing.xs),
                                     verticalArrangement = Arrangement.spacedBy(Spacing.sm + Spacing.xs),
                                 ) {
