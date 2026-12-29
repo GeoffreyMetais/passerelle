@@ -45,6 +45,7 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +69,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.toRoute
 import androidx.window.core.layout.WindowWidthSizeClass
+import fr.passerelle.client.config.DemoBuildConfig
+import fr.passerelle.client.core.data.demo.DemoModeController
 import fr.passerelle.client.core.designsystem.component.PasserelleBrandMark
 import fr.passerelle.client.core.designsystem.component.PasserelleReadOnlyPill
 import fr.passerelle.client.core.designsystem.component.PlatformNavBackHandler
@@ -99,6 +102,7 @@ import fr.passerelle.client.feature.shares.presentation.SharesViewModel
 import fr.passerelle.client.feature.shares.ui.SharesRoute
 import kotlinx.serialization.Serializable
 import org.jetbrains.compose.resources.stringResource
+import org.koin.compose.getKoin
 import org.koin.compose.koinInject
 import org.koin.compose.viewmodel.koinViewModel
 import org.koin.core.parameter.parametersOf
@@ -182,7 +186,14 @@ fun PasserelleAppRoot(
     incomingShare: IncomingSharePayload? = null,
     onIncomingShareConsumed: () -> Unit = {},
     onDarkThemeChanged: (Boolean) -> Unit = {},
+    isDemoMode: Boolean = DemoBuildConfig.IS_DEMO_MODE,
 ) {
+    val koin = getKoin()
+    val demoModeController = remember(isDemoMode, koin) {
+        if (isDemoMode) koin.getOrNull<DemoModeController>() else null
+    }
+    val demoResetVersion = demoModeController?.resetVersion?.collectAsStateWithLifecycle()?.value ?: 0
+
     val themePreferenceStore: ThemePreferenceStore = koinInject()
     val themeMode by themePreferenceStore.themeMode.collectAsStateWithLifecycle()
     val useDarkTheme = resolveDarkTheme(
@@ -205,7 +216,7 @@ fun PasserelleAppRoot(
     val rootFolders by rootFoldersFlow.collectAsStateWithLifecycle()
     val isAllRootsReadOnly = isAllRootsReadOnly(rootFolders)
 
-    LaunchedEffect(isAuthenticated) {
+    LaunchedEffect(isAuthenticated, demoResetVersion) {
         if (isAuthenticated) {
             val userRes = refreshCurrentUserUseCase()
             if (userRes is fr.passerelle.client.core.domain.error.Resource.Success &&
@@ -222,6 +233,8 @@ fun PasserelleAppRoot(
     val isRailLayout = navigationLayoutType == NavigationSuiteType.NavigationRail
 
     PasserelleTheme(darkTheme = useDarkTheme) {
+        val content: @Composable () -> Unit = {
+        key(demoResetVersion) {
         if (!isAuthenticated) {
             val authViewModel: AuthViewModel = koinViewModel()
             AuthRoute(
@@ -435,9 +448,13 @@ fun PasserelleAppRoot(
                                             }
                                         }
                                     },
-                                    windowInsets = WindowInsets.statusBars.union(
-                                        WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal),
-                                    ),
+                                    windowInsets = if (isDemoMode) {
+                                        WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal)
+                                    } else {
+                                        WindowInsets.statusBars.union(
+                                            WindowInsets.navigationBars.only(WindowInsetsSides.Horizontal),
+                                        )
+                                    },
                                     colors = TopAppBarDefaults.topAppBarColors(
                                         containerColor = MaterialTheme.colorScheme.surface,
                                         scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
@@ -546,6 +563,26 @@ fun PasserelleAppRoot(
                     onDismiss = onIncomingShareConsumed,
                 )
             }
+        }
+        }
+        }
+
+        if (isDemoMode) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                DemoModeBanner(
+                    isCompact = !isRailLayout,
+                    onResetDemo = { demoModeController?.resetDemo() },
+                )
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    content()
+                }
+            }
+        } else {
+            content()
         }
     }
 }
