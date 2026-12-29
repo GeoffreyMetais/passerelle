@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -474,7 +475,12 @@ fun SettingsScreenContent(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.navigationBarsPadding(),
+            )
+        },
     ) { innerPadding ->
         val renderSectionDetail: @Composable (SettingsSection) -> Unit = { section ->
             SettingsSectionDetailContent(
@@ -540,6 +546,7 @@ fun SettingsScreenContent(
                             modifier = Modifier
                                 .widthIn(max = 840.dp)
                                 .fillMaxWidth()
+                                .navigationBarsPadding()
                                 .padding(horizontal = Spacing.md, vertical = Spacing.md),
                             verticalArrangement = Arrangement.spacedBy(Spacing.lg),
                         ) {
@@ -582,6 +589,7 @@ fun SettingsScreenContent(
                                     .width(300.dp)
                                     .fillMaxHeight()
                                     .verticalScroll(rememberScrollState())
+                                    .navigationBarsPadding()
                                     .padding(bottom = Spacing.md),
                             ) {
                                 SettingsSectionList(
@@ -604,6 +612,7 @@ fun SettingsScreenContent(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .verticalScroll(rememberScrollState())
+                                            .navigationBarsPadding()
                                             .padding(bottom = Spacing.lg),
                                         verticalArrangement = Arrangement.spacedBy(Spacing.lg),
                                     ) {
@@ -635,6 +644,7 @@ fun SettingsScreenContent(
                             modifier = Modifier
                                 .widthIn(max = 840.dp)
                                 .fillMaxWidth()
+                                .navigationBarsPadding()
                                 .padding(horizontal = Spacing.md, vertical = Spacing.md),
                             verticalArrangement = Arrangement.spacedBy(Spacing.lg),
                         ) {
@@ -673,6 +683,7 @@ fun SettingsScreenContent(
                                 modifier = Modifier
                                     .widthIn(max = 840.dp)
                                     .fillMaxWidth()
+                                    .navigationBarsPadding()
                                     .padding(horizontal = Spacing.md, vertical = Spacing.md),
                                 verticalArrangement = Arrangement.spacedBy(Spacing.lg),
                             ) {

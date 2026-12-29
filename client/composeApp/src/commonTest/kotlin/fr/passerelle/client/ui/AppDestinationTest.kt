@@ -175,5 +175,14 @@ class AppDestinationTest {
         assertTrue(resolveDarkTheme(ThemeMode.DARK, systemDark = false))
         assertTrue(resolveDarkTheme(ThemeMode.DARK, systemDark = true))
     }
+
+    @Test
+    fun topAppBarDividerAlphaFadesOutAsTopBarCollapsesAndClampsBounds() {
+        assertEquals(0.45f, topAppBarDividerAlpha(0f), absoluteTolerance = 0.0001f)
+        assertEquals(0.225f, topAppBarDividerAlpha(0.5f), absoluteTolerance = 0.0001f)
+        assertEquals(0f, topAppBarDividerAlpha(1f), absoluteTolerance = 0.0001f)
+        assertEquals(0.45f, topAppBarDividerAlpha(-0.25f), absoluteTolerance = 0.0001f)
+        assertEquals(0f, topAppBarDividerAlpha(1.5f), absoluteTolerance = 0.0001f)
+    }
 }
 

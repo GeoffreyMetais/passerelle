@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -277,13 +280,20 @@ fun SharesScreenContent(
         }
     }
 
+    val bottomNavBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Scaffold(
         modifier = modifier.fillMaxSize(),
         containerColor = MaterialTheme.colorScheme.surface,
         contentWindowInsets = WindowInsets(0, 0, 0, 0),
-        snackbarHost = { SnackbarHost(snackbarHostState) },
+        snackbarHost = {
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.navigationBarsPadding(),
+            )
+        },
         floatingActionButton = {
-            Box {
+            Box(modifier = Modifier.navigationBarsPadding()) {
                 FloatingActionButton(
                     onClick = { showFabMenu = true },
                     containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -465,7 +475,12 @@ fun SharesScreenContent(
                             LazyVerticalGrid(
                                 columns = GridCells.Adaptive(minSize = 340.dp),
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(Spacing.md),
+                                contentPadding = PaddingValues(
+                                    start = Spacing.md,
+                                    end = Spacing.md,
+                                    top = Spacing.md,
+                                    bottom = Spacing.md + bottomNavBarInset,
+                                ),
                                 horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
                             ) {
@@ -512,7 +527,12 @@ fun SharesScreenContent(
                                 state = gridState,
                                 columns = GridCells.Adaptive(minSize = 340.dp),
                                 modifier = Modifier.fillMaxSize(),
-                                contentPadding = PaddingValues(Spacing.md),
+                                contentPadding = PaddingValues(
+                                    start = Spacing.md,
+                                    end = Spacing.md,
+                                    top = Spacing.md,
+                                    bottom = Spacing.md + bottomNavBarInset,
+                                ),
                                 horizontalArrangement = Arrangement.spacedBy(Spacing.md),
                                 verticalArrangement = Arrangement.spacedBy(Spacing.md),
                             ) {

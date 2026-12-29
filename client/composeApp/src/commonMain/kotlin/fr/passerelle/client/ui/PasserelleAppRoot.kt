@@ -5,11 +5,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Link
@@ -40,6 +47,7 @@ import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.style.TextOverflow
@@ -157,11 +165,15 @@ internal fun resolveDarkTheme(
     ThemeMode.DARK -> true
 }
 
+internal fun topAppBarDividerAlpha(collapsedFraction: Float): Float =
+    0.45f * (1f - collapsedFraction.coerceIn(0f, 1f))
+
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun PasserelleAppRoot(
     incomingShare: IncomingSharePayload? = null,
     onIncomingShareConsumed: () -> Unit = {},
+    onDarkThemeChanged: (Boolean) -> Unit = {},
 ) {
     val themePreferenceStore: ThemePreferenceStore = koinInject()
     val themeMode by themePreferenceStore.themeMode.collectAsStateWithLifecycle()
@@ -169,6 +181,10 @@ fun PasserelleAppRoot(
         themeMode = themeMode,
         systemDark = isSystemInDarkTheme(),
     )
+
+    LaunchedEffect(useDarkTheme) {
+        onDarkThemeChanged(useDarkTheme)
+    }
 
     val observeAuthStateUseCase: ObserveAuthStateUseCase = koinInject()
     val refreshCurrentUserUseCase: fr.passerelle.client.core.domain.usecase.RefreshCurrentUserUseCase = koinInject()
@@ -358,8 +374,17 @@ fun PasserelleAppRoot(
                     )
                 },
             ) {
+                val topAppBarScrollBehavior = TopAppBarDefaults.enterAlwaysScrollBehavior()
+
+                LaunchedEffect(currentDestination) {
+                    topAppBarScrollBehavior.state.heightOffset = 0f
+                    topAppBarScrollBehavior.state.contentOffset = 0f
+                }
+
                 Scaffold(
+                    modifier = Modifier.nestedScroll(topAppBarScrollBehavior.nestedScrollConnection),
                     containerColor = MaterialTheme.colorScheme.surface,
+                    contentWindowInsets = WindowInsets(0, 0, 0, 0),
                     topBar = {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             TopAppBar(
@@ -389,21 +414,35 @@ fun PasserelleAppRoot(
                                         }
                                     }
                                 },
+                                windowInsets = TopAppBarDefaults.windowInsets.union(
+                                    WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal),
+                                ),
                                 colors = TopAppBarDefaults.topAppBarColors(
                                     containerColor = MaterialTheme.colorScheme.surface,
                                     scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
                                 ),
+                                scrollBehavior = topAppBarScrollBehavior,
                             )
-                            HorizontalDivider(
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            val dividerAlpha = topAppBarDividerAlpha(
+                                topAppBarScrollBehavior.state.collapsedFraction,
                             )
+                            if (dividerAlpha > 0f) {
+                                HorizontalDivider(
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = dividerAlpha),
+                                )
+                            }
                         }
                     },
                 ) { innerPadding ->
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(innerPadding),
+                            .padding(top = innerPadding.calculateTopPadding())
+                            .windowInsetsPadding(
+                                WindowInsets.navigationBars
+                                    .union(WindowInsets.displayCutout)
+                                    .only(WindowInsetsSides.Horizontal),
+                            ),
                     ) {
                         Box(
                             modifier = Modifier

@@ -2,10 +2,13 @@ package fr.passerelle.client
 
 import android.content.ContentResolver
 import android.content.Intent
+import android.graphics.Color
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.provider.OpenableColumns
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.getValue
@@ -26,6 +29,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        disableNavigationBarContrastScrim()
         handleIntent(intent)
         setContent {
             val incomingShare by incomingShareFlow.collectAsStateWithLifecycle()
@@ -34,7 +38,27 @@ class MainActivity : ComponentActivity() {
                 onIncomingShareConsumed = {
                     incomingShareFlow.value = null
                 },
+                onDarkThemeChanged = ::applySystemBarStyle,
             )
+        }
+    }
+
+    private fun applySystemBarStyle(darkTheme: Boolean) {
+        val barStyle = if (darkTheme) {
+            SystemBarStyle.dark(Color.TRANSPARENT)
+        } else {
+            SystemBarStyle.light(Color.TRANSPARENT, Color.TRANSPARENT)
+        }
+        enableEdgeToEdge(
+            statusBarStyle = barStyle,
+            navigationBarStyle = barStyle,
+        )
+        disableNavigationBarContrastScrim()
+    }
+
+    private fun disableNavigationBarContrastScrim() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            window.isNavigationBarContrastEnforced = false
         }
     }
 
