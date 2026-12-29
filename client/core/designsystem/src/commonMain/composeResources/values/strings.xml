@@ -392,6 +392,10 @@
     <string name="editor_discard_title">Fermer sans enregistrer ?</string>
     <string name="editor_discard_message">Vos modifications non enregistrées seront perdues.</string>
     <string name="editor_character_count">%1$d caractères</string>
+    <string name="editor_mode_preview">Aperçu</string>
+    <string name="editor_mode_edit">Éditer</string>
+    <string name="editor_mode_source">Source</string>
+    <string name="editor_markdown_empty">Document vide</string>
     <string name="snackbar_folder_created">Dossier créé.</string>
     <string name="snackbar_files_uploaded_single">1 fichier importé.</string>
     <string name="snackbar_files_uploaded_plural">%1$d fichiers importés.</string>

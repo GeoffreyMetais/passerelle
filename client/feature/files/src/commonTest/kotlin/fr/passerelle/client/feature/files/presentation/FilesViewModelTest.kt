@@ -1465,6 +1465,37 @@ class FilesViewModelTest {
     }
 
     @Test
+    fun `markdown files open in preview mode by default and toggle to edit while plain text stays in edit mode`() = runTest {
+        val mdItem = FileItem("notes.md", "notes.md", false, 12L, SAMPLE_DATE, "text/markdown", false, 0, isWritable = true)
+        val txtItem = FileItem("notes.txt", "notes.txt", false, 12L, SAMPLE_DATE, "text/plain", false, 0, isWritable = true)
+
+        assertTrue(isMarkdownFile(mdItem))
+        assertFalse(isMarkdownFile(txtItem))
+
+        viewModel.openTextEditor(mdItem)
+        val mdEditor = viewModel.uiState.value.textEditor
+        assertNotNull(mdEditor)
+        assertTrue(mdEditor.isMarkdown)
+        assertEquals(TextEditorViewMode.PREVIEW, mdEditor.viewMode)
+
+        viewModel.setTextEditorViewMode(TextEditorViewMode.EDIT)
+        assertEquals(TextEditorViewMode.EDIT, viewModel.uiState.value.textEditor?.viewMode)
+
+        viewModel.setTextEditorViewMode(TextEditorViewMode.PREVIEW)
+        assertEquals(TextEditorViewMode.PREVIEW, viewModel.uiState.value.textEditor?.viewMode)
+
+        viewModel.openTextEditor(txtItem)
+        val txtEditor = viewModel.uiState.value.textEditor
+        assertNotNull(txtEditor)
+        assertFalse(txtEditor.isMarkdown)
+        assertEquals(TextEditorViewMode.EDIT, txtEditor.viewMode)
+
+        // Non-markdown files ignore switching to preview mode
+        viewModel.setTextEditorViewMode(TextEditorViewMode.PREVIEW)
+        assertEquals(TextEditorViewMode.EDIT, viewModel.uiState.value.textEditor?.viewMode)
+    }
+
+    @Test
     fun `confirmCollectionShare creates collection from multi-selection and clears selection`() = runTest {
         val shareRepo = FakeShareRepositoryForFilesVm()
         val fileRepo = FakeFileRepositoryForVm()

@@ -105,12 +105,19 @@ data class UploadProgressState(
     val fraction: Float = 0f,
 )
 
+enum class TextEditorViewMode {
+    PREVIEW,
+    EDIT,
+}
+
 data class TextEditorState(
     val item: FileItem,
     val content: String = "",
     val savedContent: String = "",
     val modifiedAt: kotlin.time.Instant? = null,
     val isWritable: Boolean = true,
+    val isMarkdown: Boolean = false,
+    val viewMode: TextEditorViewMode = TextEditorViewMode.EDIT,
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,
     val hasConflict: Boolean = false,
@@ -297,6 +304,16 @@ fun isEditableTextFile(item: FileItem): Boolean {
     val lowerName = item.name.lowercase()
     val ext = lowerName.substringAfterLast('.', missingDelimiterValue = "")
     return ext in EDITABLE_TEXT_EXTENSIONS || lowerName in setOf("readme", "license", "makefile", "dockerfile")
+}
+
+fun isMarkdownFile(item: FileItem): Boolean {
+    if (item.isDirectory) return false
+    val mime = item.mimeType?.lowercase()?.substringBefore(';')?.trim()
+    if (mime == "text/markdown" || mime == "text/x-markdown") {
+        return true
+    }
+    val ext = item.name.substringAfterLast('.', missingDelimiterValue = "").lowercase()
+    return ext == "md" || ext == "markdown"
 }
 
 fun resolveParentPath(

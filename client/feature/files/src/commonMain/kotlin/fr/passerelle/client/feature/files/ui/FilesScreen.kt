@@ -271,6 +271,7 @@ fun FilesRoute(
         onDragOverChanged = viewModel::onDragOverChanged,
         onOpenEditor = viewModel::openTextEditor,
         onEditorContentChanged = viewModel::onTextEditorContentChanged,
+        onEditorViewModeChanged = viewModel::setTextEditorViewMode,
         onSaveEditor = viewModel::saveTextEditor,
         onReloadEditor = viewModel::reloadTextEditor,
         onRequestCloseEditor = viewModel::requestCloseTextEditor,
@@ -358,6 +359,7 @@ fun FilesScreenContent(
     onDragOverChanged: (Boolean) -> Unit = {},
     onOpenEditor: (FileItem) -> Unit = {},
     onEditorContentChanged: (String) -> Unit = {},
+    onEditorViewModeChanged: (fr.passerelle.client.feature.files.presentation.TextEditorViewMode) -> Unit = {},
     onSaveEditor: (Boolean) -> Unit = {},
     onReloadEditor: () -> Unit = {},
     onRequestCloseEditor: () -> Unit = {},
@@ -893,6 +895,7 @@ fun FilesScreenContent(
         TextEditorDialog(
             state = editorState,
             onContentChange = onEditorContentChanged,
+            onViewModeChange = onEditorViewModeChanged,
             onSave = onSaveEditor,
             onReload = onReloadEditor,
             onRequestClose = onRequestCloseEditor,
