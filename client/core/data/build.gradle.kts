@@ -1,12 +1,23 @@
+import com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget
+
 plugins {
     alias(libs.plugins.kotlin.multiplatform)
-    alias(libs.plugins.android.kotlin.multiplatform.library)
     alias(libs.plugins.kotlin.serialization)
 }
 
+val isWebOnly: Boolean = providers.gradleProperty("passerelle.webOnly")
+    .map { it.equals("true", ignoreCase = true) }
+    .getOrElse(false)
+
+if (!isWebOnly) {
+    apply(plugin = libs.plugins.android.kotlin.multiplatform.library.get().pluginId)
+}
+
 kotlin {
-    android {
-        namespace = "fr.passerelle.client.core.data"
+    if (!isWebOnly) {
+        (this as ExtensionAware).extensions.configure<KotlinMultiplatformAndroidLibraryTarget>("android") {
+            namespace = "fr.passerelle.client.core.data"
+        }
     }
 
     sourceSets {
@@ -22,8 +33,10 @@ kotlin {
             implementation(libs.ktor.client.auth)
             implementation(libs.koin.core)
         }
-        androidMain.dependencies {
-            implementation(libs.ktor.client.okhttp)
+        if (!isWebOnly) {
+            named("androidMain").dependencies {
+                implementation(libs.ktor.client.okhttp)
+            }
         }
         wasmJsMain.dependencies {
             implementation(libs.ktor.client.js)

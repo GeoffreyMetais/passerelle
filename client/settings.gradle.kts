@@ -39,5 +39,12 @@ include(":feature:files")
 include(":feature:shares")
 include(":feature:settings")
 include(":composeApp")
-include(":androidApp")
-include(":baselineprofile")
+
+val isWebOnly: Boolean = providers.gradleProperty("passerelle.webOnly")
+    .map { it.equals("true", ignoreCase = true) }
+    .getOrElse(false)
+
+if (!isWebOnly) {
+    include(":androidApp")
+    include(":baselineprofile")
+}

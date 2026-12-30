@@ -6,6 +6,9 @@
 
 **Passerelle** is a self-hosted secure file and folder sharing solution, built around per-root access control (`:ro` read-only mounts/suffixes or `:rw` writable directories), a high-performance **Rust** backend, a **Kotlin Multiplatform** client (native Android app + **Progressive Web App** `wasmJs` Material Design 3 Adaptive), and an official **Rust CLI** (`passerelle`).
 
+> **Try it live:** **[Interactive Web Demo](https://geoffreymetais.github.io/passerelle/demo/)** — runs the real Kotlin/Wasm PWA directly in your browser with simulated local data (no backend required) and a one-click **Reset demo** button.  
+> Also see the **[Project Showcase & Screenshots](https://geoffreymetais.github.io/passerelle/)**.
+
 ---
 
 ## Architecture: Single Domain in Subdirectories (or 2 Domains / Root)

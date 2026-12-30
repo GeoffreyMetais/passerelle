@@ -60,6 +60,109 @@ class PlatformContractsTest {
         backingStore.putString("theme_mode", "UNKNOWN_VALUE")
         assertEquals(ThemeMode.SYSTEM, KeyValueThemePreferenceStore(backingStore).themeMode.value)
     }
+
+    @Test
+    fun `browser clipboard uses execCommand fallback when async clipboard is unavailable`() {
+        var syncCopied: String? = null
+        var asyncCalled = false
+        val coordinator = BrowserClipboardCoordinator(
+            canUseAsyncClipboard = { false },
+            writeAsyncClipboard = { _, _ -> asyncCalled = true },
+            copyViaExecCommand = { text ->
+                syncCopied = text
+                true
+            },
+            canNativeShare = { false },
+            nativeShare = { _, _ -> false },
+        )
+
+        coordinator.copyToClipboard("https://demo.passerelle.app/architecture-notes")
+
+        assertEquals("https://demo.passerelle.app/architecture-notes", syncCopied)
+        assertEquals(false, asyncCalled)
+    }
+
+    @Test
+    fun `browser clipboard falls back to execCommand when async clipboard rejects`() {
+        var syncCopyCalls = 0
+        var lastSyncText: String? = null
+        val coordinator = BrowserClipboardCoordinator(
+            canUseAsyncClipboard = { true },
+            writeAsyncClipboard = { _, onFailure -> onFailure() },
+            copyViaExecCommand = { text ->
+                syncCopyCalls += 1
+                lastSyncText = text
+                true
+            },
+            canNativeShare = { false },
+            nativeShare = { _, _ -> false },
+        )
+
+        coordinator.copyToClipboard("https://demo.passerelle.app/rapports-q4")
+
+        assertEquals(1, syncCopyCalls)
+        assertEquals("https://demo.passerelle.app/rapports-q4", lastSyncText)
+    }
+
+    @Test
+    fun `browser share skips native share when unsupported and copies immediately`() = runTest {
+        var nativeShareCalls = 0
+        var copiedText: String? = null
+        val coordinator = BrowserClipboardCoordinator(
+            canUseAsyncClipboard = { false },
+            writeAsyncClipboard = { _, _ -> },
+            copyViaExecCommand = { text ->
+                copiedText = text
+                true
+            },
+            canNativeShare = { false },
+            nativeShare = { _, _ ->
+                nativeShareCalls += 1
+                false
+            },
+        )
+
+        val outcome = coordinator.shareLink("https://demo.passerelle.app/kit-demo", "Kit de démonstration")
+
+        assertEquals(ShareOutcome.COPIED_TO_CLIPBOARD, outcome)
+        assertEquals(0, nativeShareCalls)
+        assertEquals("https://demo.passerelle.app/kit-demo", copiedText)
+    }
+
+    @Test
+    fun `browser share falls back to clipboard when native share rejects and skips clipboard when it succeeds`() = runTest {
+        var copiedText: String? = null
+        val failingCoordinator = BrowserClipboardCoordinator(
+            canUseAsyncClipboard = { false },
+            writeAsyncClipboard = { _, _ -> },
+            copyViaExecCommand = { text ->
+                copiedText = text
+                true
+            },
+            canNativeShare = { true },
+            nativeShare = { _, _ -> false },
+        )
+
+        val fallbackOutcome = failingCoordinator.shareLink("https://demo.passerelle.app/a", "A")
+        assertEquals(ShareOutcome.COPIED_TO_CLIPBOARD, fallbackOutcome)
+        assertEquals("https://demo.passerelle.app/a", copiedText)
+
+        copiedText = null
+        val succeedingCoordinator = BrowserClipboardCoordinator(
+            canUseAsyncClipboard = { false },
+            writeAsyncClipboard = { _, _ -> },
+            copyViaExecCommand = { text ->
+                copiedText = text
+                true
+            },
+            canNativeShare = { true },
+            nativeShare = { _, _ -> true },
+        )
+
+        val nativeOutcome = succeedingCoordinator.shareLink("https://demo.passerelle.app/b", "B")
+        assertEquals(ShareOutcome.OPENED_NATIVE_SHEET, nativeOutcome)
+        assertEquals(null, copiedText)
+    }
 }
 
 private class InMemoryKeyValueStore : LocalKeyValueStore {

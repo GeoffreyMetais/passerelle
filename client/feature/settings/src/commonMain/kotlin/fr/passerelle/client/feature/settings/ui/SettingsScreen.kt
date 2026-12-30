@@ -170,33 +170,7 @@ fun SettingsRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val rootAddedMsg = stringResource(Res.string.snackbar_root_added)
-    val rootUpdatedMsg = stringResource(Res.string.snackbar_root_updated)
-    val rootDeletedMsg = stringResource(Res.string.snackbar_root_deleted)
-    val passwordChangedMsg = stringResource(Res.string.settings_password_changed)
-    val sessionRevokedMsg = stringResource(Res.string.settings_session_revoked)
-    val otherSessionsRevokedMsg = stringResource(Res.string.settings_sessions_others_revoked)
-    val totpEnabledMsg = stringResource(Res.string.settings_2fa_totp_enabled_snackbar)
-    val totpDisabledMsg = stringResource(Res.string.settings_2fa_totp_disabled_snackbar)
-    val totpSecretCopiedMsg = stringResource(Res.string.settings_2fa_totp_key_copied)
-    val recoveryCodesCopiedMsg = stringResource(Res.string.settings_2fa_recovery_copied)
-    val securityKeyAddedMsg = stringResource(Res.string.settings_2fa_key_added_snackbar)
-    val securityKeyDeletedMsg = stringResource(Res.string.settings_2fa_key_deleted_snackbar)
-    val securityPolicyUpdatedMsg = stringResource(Res.string.settings_2fa_policy_updated_snackbar)
-    val userCreatedMsg = stringResource(Res.string.settings_user_created)
-    val userUpdatedMsg = stringResource(Res.string.settings_user_updated)
-    val userDeletedMsg = stringResource(Res.string.settings_user_deleted)
-    val userPasswordResetMsg = stringResource(Res.string.settings_user_password_reset)
-    val userTwoFactorResetMsg = stringResource(Res.string.settings_user_2fa_reset_snackbar)
-    val inviteRevokedMsg = stringResource(Res.string.settings_invite_revoked)
-    val inviteCopiedMsg = stringResource(Res.string.settings_invite_copied)
     val inviteTitle = stringResource(Res.string.settings_invite_created_title)
-    val webhookCreatedMsg = stringResource(Res.string.settings_webhooks_snackbar_created)
-    val webhookUpdatedMsg = stringResource(Res.string.settings_webhooks_snackbar_updated)
-    val webhookDeletedMsg = stringResource(Res.string.settings_webhooks_snackbar_deleted)
-    val apiTokenCreatedMsg = stringResource(Res.string.settings_api_tokens_snackbar_created)
-    val apiTokenRevokedMsg = stringResource(Res.string.settings_api_tokens_snackbar_revoked)
-    val apiTokenSecretCopiedMsg = stringResource(Res.string.settings_api_tokens_snackbar_copied)
 
     val lifecycleOwner = LocalLifecycleOwner.current
     val hasPendingInvites = uiState.invites.isNotEmpty()
@@ -219,32 +193,32 @@ fun SettingsRoute(
     LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             val msg = when (event) {
-                SettingsUiEvent.RootAdded -> rootAddedMsg
-                SettingsUiEvent.RootUpdated -> rootUpdatedMsg
-                SettingsUiEvent.RootDeleted -> rootDeletedMsg
-                SettingsUiEvent.PasswordChanged -> passwordChangedMsg
-                SettingsUiEvent.SessionRevoked -> sessionRevokedMsg
-                SettingsUiEvent.OtherSessionsRevoked -> otherSessionsRevokedMsg
-                SettingsUiEvent.TotpEnabled -> totpEnabledMsg
-                SettingsUiEvent.TotpDisabled -> totpDisabledMsg
-                SettingsUiEvent.TotpSecretCopied -> totpSecretCopiedMsg
-                SettingsUiEvent.RecoveryCodesCopied -> recoveryCodesCopiedMsg
-                SettingsUiEvent.SecurityKeyAdded -> securityKeyAddedMsg
-                SettingsUiEvent.SecurityKeyDeleted -> securityKeyDeletedMsg
-                SettingsUiEvent.SecurityPolicyUpdated -> securityPolicyUpdatedMsg
-                SettingsUiEvent.UserCreated -> userCreatedMsg
-                SettingsUiEvent.UserUpdated -> userUpdatedMsg
-                SettingsUiEvent.UserDeleted -> userDeletedMsg
-                SettingsUiEvent.UserPasswordReset -> userPasswordResetMsg
-                SettingsUiEvent.UserTwoFactorReset -> userTwoFactorResetMsg
-                SettingsUiEvent.InviteRevoked -> inviteRevokedMsg
-                SettingsUiEvent.InviteCopied -> inviteCopiedMsg
-                SettingsUiEvent.WebhookCreated -> webhookCreatedMsg
-                SettingsUiEvent.WebhookUpdated -> webhookUpdatedMsg
-                SettingsUiEvent.WebhookDeleted -> webhookDeletedMsg
-                SettingsUiEvent.ApiTokenCreated -> apiTokenCreatedMsg
-                SettingsUiEvent.ApiTokenRevoked -> apiTokenRevokedMsg
-                SettingsUiEvent.ApiTokenSecretCopied -> apiTokenSecretCopiedMsg
+                SettingsUiEvent.RootAdded -> getString(Res.string.snackbar_root_added)
+                SettingsUiEvent.RootUpdated -> getString(Res.string.snackbar_root_updated)
+                SettingsUiEvent.RootDeleted -> getString(Res.string.snackbar_root_deleted)
+                SettingsUiEvent.PasswordChanged -> getString(Res.string.settings_password_changed)
+                SettingsUiEvent.SessionRevoked -> getString(Res.string.settings_session_revoked)
+                SettingsUiEvent.OtherSessionsRevoked -> getString(Res.string.settings_sessions_others_revoked)
+                SettingsUiEvent.TotpEnabled -> getString(Res.string.settings_2fa_totp_enabled_snackbar)
+                SettingsUiEvent.TotpDisabled -> getString(Res.string.settings_2fa_totp_disabled_snackbar)
+                SettingsUiEvent.TotpSecretCopied -> getString(Res.string.settings_2fa_totp_key_copied)
+                SettingsUiEvent.RecoveryCodesCopied -> getString(Res.string.settings_2fa_recovery_copied)
+                SettingsUiEvent.SecurityKeyAdded -> getString(Res.string.settings_2fa_key_added_snackbar)
+                SettingsUiEvent.SecurityKeyDeleted -> getString(Res.string.settings_2fa_key_deleted_snackbar)
+                SettingsUiEvent.SecurityPolicyUpdated -> getString(Res.string.settings_2fa_policy_updated_snackbar)
+                SettingsUiEvent.UserCreated -> getString(Res.string.settings_user_created)
+                SettingsUiEvent.UserUpdated -> getString(Res.string.settings_user_updated)
+                SettingsUiEvent.UserDeleted -> getString(Res.string.settings_user_deleted)
+                SettingsUiEvent.UserPasswordReset -> getString(Res.string.settings_user_password_reset)
+                SettingsUiEvent.UserTwoFactorReset -> getString(Res.string.settings_user_2fa_reset_snackbar)
+                SettingsUiEvent.InviteRevoked -> getString(Res.string.settings_invite_revoked)
+                SettingsUiEvent.InviteCopied -> getString(Res.string.settings_invite_copied)
+                SettingsUiEvent.WebhookCreated -> getString(Res.string.settings_webhooks_snackbar_created)
+                SettingsUiEvent.WebhookUpdated -> getString(Res.string.settings_webhooks_snackbar_updated)
+                SettingsUiEvent.WebhookDeleted -> getString(Res.string.settings_webhooks_snackbar_deleted)
+                SettingsUiEvent.ApiTokenCreated -> getString(Res.string.settings_api_tokens_snackbar_created)
+                SettingsUiEvent.ApiTokenRevoked -> getString(Res.string.settings_api_tokens_snackbar_revoked)
+                SettingsUiEvent.ApiTokenSecretCopied -> getString(Res.string.settings_api_tokens_snackbar_copied)
                 is SettingsUiEvent.WebhookTestSucceeded -> {
                     if (event.statusCode != null) {
                         getString(Res.string.settings_webhooks_snackbar_test_ok, event.statusCode)

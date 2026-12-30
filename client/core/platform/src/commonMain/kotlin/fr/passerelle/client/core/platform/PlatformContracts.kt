@@ -100,3 +100,41 @@ interface PlatformActions {
     suspend fun shareLink(url: String, title: String): ShareOutcome
     fun openExternalUrl(url: String)
 }
+
+/**
+ * Coordinates browser clipboard writes and Web Share API fallback so copying remains
+ * reliable across secure/non-secure origins and canvas-dispatched pointer gestures.
+ */
+internal class BrowserClipboardCoordinator(
+    private val canUseAsyncClipboard: () -> Boolean,
+    private val writeAsyncClipboard: (text: String, onFailure: () -> Unit) -> Unit,
+    private val copyViaExecCommand: (text: String) -> Boolean,
+    private val canNativeShare: () -> Boolean,
+    private val nativeShare: suspend (title: String, url: String) -> Boolean,
+) {
+    fun copyToClipboard(text: String) {
+        val copiedSynchronously = copyViaExecCommand(text)
+        if (canUseAsyncClipboard()) {
+            writeAsyncClipboard(text) {
+                if (!copiedSynchronously) {
+                    copyViaExecCommand(text)
+                }
+            }
+        }
+    }
+
+    suspend fun shareLink(url: String, title: String): ShareOutcome {
+        if (canNativeShare()) {
+            val sharedNatively = try {
+                nativeShare(title, url)
+            } catch (_: Throwable) {
+                false
+            }
+            if (sharedNatively) {
+                return ShareOutcome.OPENED_NATIVE_SHEET
+            }
+        }
+        copyToClipboard(url)
+        return ShareOutcome.COPIED_TO_CLIPBOARD
+    }
+}

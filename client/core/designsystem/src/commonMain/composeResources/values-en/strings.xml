@@ -554,4 +554,9 @@
     <string name="settings_theme_system">System</string>
     <string name="settings_theme_light">Light</string>
     <string name="settings_theme_dark">Dark</string>
+
+    <string name="demo_mode_badge">Demo</string>
+    <string name="demo_mode_banner_message">Demo mode — simulated local data (no backend)</string>
+    <string name="demo_mode_banner_message_compact">Demo mode (mocked data)</string>
+    <string name="demo_mode_reset_action">Reset demo</string>
 </resources>
