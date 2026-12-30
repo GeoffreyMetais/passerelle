@@ -101,6 +101,7 @@ import fr.passerelle.client.feature.shares.presentation.SharesEvent
 import fr.passerelle.client.feature.shares.presentation.SharesTab
 import fr.passerelle.client.feature.shares.presentation.SharesUiState
 import fr.passerelle.client.feature.shares.presentation.SharesViewModel
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
@@ -112,12 +113,6 @@ fun SharesRoute(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
-    val copiedMsg = stringResource(Res.string.snackbar_link_copied)
-    val createdMsg = stringResource(Res.string.snackbar_share_created)
-    val updatedMsg = stringResource(Res.string.snackbar_share_updated)
-    val deletedMsg = stringResource(Res.string.snackbar_share_deleted)
-    val reqUpdatedMsg = stringResource(Res.string.snackbar_request_updated)
-    val reqDeletedMsg = stringResource(Res.string.snackbar_request_deleted)
 
     LaunchedEffect(incomingShare) {
         if (incomingShare != null) {
@@ -131,12 +126,12 @@ fun SharesRoute(
             when (event) {
                 is SharesEvent.ShowMessage -> {
                     val msg = when (event.type) {
-                        SharesEvent.ShowMessage.MessageType.LINK_COPIED -> copiedMsg
-                        SharesEvent.ShowMessage.MessageType.SHARE_CREATED -> createdMsg
-                        SharesEvent.ShowMessage.MessageType.SHARE_UPDATED -> updatedMsg
-                        SharesEvent.ShowMessage.MessageType.SHARE_DELETED -> deletedMsg
-                        SharesEvent.ShowMessage.MessageType.REQUEST_UPDATED -> reqUpdatedMsg
-                        SharesEvent.ShowMessage.MessageType.REQUEST_DELETED -> reqDeletedMsg
+                        SharesEvent.ShowMessage.MessageType.LINK_COPIED -> getString(Res.string.snackbar_link_copied)
+                        SharesEvent.ShowMessage.MessageType.SHARE_CREATED -> getString(Res.string.snackbar_share_created)
+                        SharesEvent.ShowMessage.MessageType.SHARE_UPDATED -> getString(Res.string.snackbar_share_updated)
+                        SharesEvent.ShowMessage.MessageType.SHARE_DELETED -> getString(Res.string.snackbar_share_deleted)
+                        SharesEvent.ShowMessage.MessageType.REQUEST_UPDATED -> getString(Res.string.snackbar_request_updated)
+                        SharesEvent.ShowMessage.MessageType.REQUEST_DELETED -> getString(Res.string.snackbar_request_deleted)
                     }
                     snackbarHostState.showSnackbar(msg)
                 }
