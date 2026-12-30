@@ -116,11 +116,50 @@ class WebLocalKeyValueStore : LocalKeyValueStore {
     }
 }
 
-@JsFun("(title, url) => { if (navigator.share) { return navigator.share({ title: title, url: url }).then(() => true).catch(() => false); } return Promise.resolve(false); }")
+@JsFun("() => typeof navigator !== 'undefined' && typeof navigator.share === 'function'")
+private external fun jsCanNativeShare(): Boolean
+
+@JsFun("(title, url) => { if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') { return navigator.share({ title: title, url: url }).then(() => true).catch(() => false); } return Promise.resolve(false); }")
 private external fun jsNavigatorShare(title: String, url: String): Promise<JsBoolean>
 
-@JsFun("(text) => { if (navigator.clipboard && navigator.clipboard.writeText) { return navigator.clipboard.writeText(text).then(() => true).catch(() => false); } return Promise.resolve(false); }")
-private external fun jsCopyClipboard(text: String): Promise<JsBoolean>
+@JsFun("() => typeof window !== 'undefined' && window.isSecureContext === true && typeof navigator !== 'undefined' && !!navigator.clipboard && typeof navigator.clipboard.writeText === 'function'")
+private external fun jsCanUseAsyncClipboard(): Boolean
+
+@JsFun("(text, onFailure) => { try { navigator.clipboard.writeText(text).catch(() => { onFailure(); }); } catch (_) { onFailure(); } }")
+private external fun jsWriteAsyncClipboard(text: String, onFailure: () -> Unit)
+
+@JsFun("""
+    (text) => {
+        try {
+            if (typeof document === 'undefined' || !document.body) return false;
+            const activeEl = document.activeElement;
+            const textarea = document.createElement('textarea');
+            textarea.value = text;
+            textarea.setAttribute('readonly', '');
+            textarea.setAttribute('aria-hidden', 'true');
+            textarea.inputMode = 'none';
+            textarea.style.position = 'fixed';
+            textarea.style.top = '0';
+            textarea.style.left = '-9999px';
+            textarea.style.opacity = '0';
+            textarea.style.fontSize = '16px';
+            textarea.style.pointerEvents = 'none';
+            document.body.appendChild(textarea);
+            textarea.focus({ preventScroll: true });
+            textarea.select();
+            textarea.setSelectionRange(0, text.length);
+            const copied = document.execCommand('copy');
+            document.body.removeChild(textarea);
+            if (activeEl && typeof activeEl.focus === 'function') {
+                activeEl.focus({ preventScroll: true });
+            }
+            return Boolean(copied);
+        } catch (_) {
+            return false;
+        }
+    }
+""")
+private external fun jsCopyViaExecCommand(text: String): Boolean
 
 @JsFun("() => { try { const params = new URLSearchParams(window.location.search); return params.get('invite') || null; } catch (_) { return null; } }")
 private external fun jsReadInviteQueryParam(): JsString?
@@ -129,6 +168,16 @@ private external fun jsReadInviteQueryParam(): JsString?
 private external fun jsBuildInviteUrl(token: String): JsString
 
 class WebPlatformActions : PlatformActions {
+    private val clipboardCoordinator = BrowserClipboardCoordinator(
+        canUseAsyncClipboard = ::jsCanUseAsyncClipboard,
+        writeAsyncClipboard = ::jsWriteAsyncClipboard,
+        copyViaExecCommand = ::jsCopyViaExecCommand,
+        canNativeShare = ::jsCanNativeShare,
+        nativeShare = { title, url ->
+            jsNavigatorShare(title, url).await<JsBoolean>().toBoolean()
+        },
+    )
+
     override val deviceName: String = "PWA Web"
 
     override val initialInviteToken: String?
@@ -138,22 +187,11 @@ class WebPlatformActions : PlatformActions {
         runCatching { jsBuildInviteUrl(token).toString() }.getOrDefault(token)
 
     override fun copyToClipboard(text: String) {
-        jsCopyClipboard(text)
+        clipboardCoordinator.copyToClipboard(text)
     }
 
-    override suspend fun shareLink(url: String, title: String): ShareOutcome {
-        val sharedNatively = try {
-            jsNavigatorShare(title, url).await<JsBoolean>().toBoolean()
-        } catch (_: Throwable) {
-            false
-        }
-        return if (sharedNatively) {
-            ShareOutcome.OPENED_NATIVE_SHEET
-        } else {
-            copyToClipboard(url)
-            ShareOutcome.COPIED_TO_CLIPBOARD
-        }
-    }
+    override suspend fun shareLink(url: String, title: String): ShareOutcome =
+        clipboardCoordinator.shareLink(url = url, title = title)
 
     override fun openExternalUrl(url: String) {
         window.open(url, "_blank")
