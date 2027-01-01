@@ -86,7 +86,7 @@ final class IOSPlatformActions: PlatformActions, @unchecked Sendable {
         guard let parsed = URL(string: url) else { return }
         #if canImport(UIKit)
         Task { @MainActor in
-            await UIApplication.shared.open(parsed)
+            _ = await UIApplication.shared.open(parsed)
         }
         #else
         _ = parsed

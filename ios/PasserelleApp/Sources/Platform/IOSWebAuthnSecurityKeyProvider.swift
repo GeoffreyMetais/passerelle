@@ -28,13 +28,11 @@ final class IOSWebAuthnSecurityKeyProvider: SecurityKeyProvider, @unchecked Send
             )
         }
 
-        return await MainActor.run {
-            performCreation(
-                challenge: challenge,
-                challengeData: challengeData,
-                userIdData: userIdData
-            )
-        }
+        return await performCreation(
+            challenge: challenge,
+            challengeData: challengeData,
+            userIdData: userIdData
+        )
         #else
         _ = challenge
         return .failure(
@@ -53,9 +51,7 @@ final class IOSWebAuthnSecurityKeyProvider: SecurityKeyProvider, @unchecked Send
             )
         }
 
-        return await MainActor.run {
-            performAssertion(challenge: challenge, challengeData: challengeData)
-        }
+        return await performAssertion(challenge: challenge, challengeData: challengeData)
         #else
         _ = challenge
         return .failure(
@@ -238,7 +234,10 @@ final class IOSWebAuthnSecurityKeyProvider: SecurityKeyProvider, @unchecked Send
 
 #if canImport(AuthenticationServices)
 @MainActor
-private final class WebAuthnCoordinator: NSObject, ASAuthorizationControllerDelegate, ASAuthorizationControllerPresentationContextProviding {
+private final class WebAuthnCoordinator:
+    NSObject,
+    ASAuthorizationControllerDelegate,
+    ASAuthorizationControllerPresentationContextProviding {
     private var continuation: CheckedContinuation<Result<ASAuthorization, SecurityKeyError>, Never>?
     private var controller: ASAuthorizationController?
 

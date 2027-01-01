@@ -70,5 +70,15 @@ let package = Package(
             name: "PasserelleDesignSystemTests",
             dependencies: ["PasserelleDesignSystem", "PasserelleDesignTokens"]
         ),
+        .testTarget(
+            name: "PasserelleParityTests",
+            dependencies: [
+                "PasserelleDesignTokens",
+                "PasserelleDomain",
+                "PasserelleData",
+                "PasserellePresentation",
+                "PasserelleDesignSystem",
+            ]
+        ),
     ]
 )

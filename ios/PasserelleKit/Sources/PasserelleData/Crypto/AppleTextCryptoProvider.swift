@@ -1,10 +1,13 @@
-import Foundation
-import PasserelleDomain
+#if canImport(CommonCrypto)
+import CommonCrypto
+#endif
 #if canImport(CryptoKit)
 import CryptoKit
 #endif
-#if canImport(CommonCrypto)
-import CommonCrypto
+import Foundation
+import PasserelleDomain
+#if canImport(Security)
+import Security
 #endif
 
 /// `TextCryptoProvider` implementation using Apple `CryptoKit` (`AES-256-GCM`) and PBKDF2-SHA256.
@@ -159,7 +162,12 @@ public final class AppleTextCryptoProvider: TextCryptoProvider, Sendable {
         }
         return derived
         #else
-        return pbkdf2HmacSha256(password: passwordData, salt: salt, iterations: pbkdf2Iterations, keyLength: derivedKeyByteCount)
+        return pbkdf2HmacSha256(
+            password: passwordData,
+            salt: salt,
+            iterations: pbkdf2Iterations,
+            keyLength: derivedKeyByteCount
+        )
         #endif
     }
 

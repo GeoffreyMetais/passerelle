@@ -578,6 +578,57 @@ class ClientParityTests(unittest.TestCase):
             joined = "\n".join(results[0].errors)
             self.assertIn("compiler(>=6.2)", joined)
 
+    def _copy_ci_workflow_repo(self, tmp_dir: Path) -> Path:
+        root = self._copy_minimal_repo(tmp_dir)
+        ci_rel = Path(".github/workflows/ci.yml")
+        src = REPO_ROOT / ci_rel
+        if src.is_file():
+            dest = root / ci_rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dest)
+        return root
+
+    def test_cli_filters_ci_workflow_parity_check(self) -> None:
+        exit_code = check_client_parity.main(
+            ["--repo-root", str(REPO_ROOT), "--checks", "ci_workflow_parity"]
+        )
+        self.assertEqual(exit_code, 0)
+
+    def test_missing_client_ios_job_fails_ci_workflow_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_ci_workflow_repo(Path(tmp))
+            ci_file = root / ".github/workflows/ci.yml"
+            self.assertTrue(ci_file.is_file())
+            original = ci_file.read_text(encoding="utf-8")
+            ci_file.write_text(
+                original.replace("client-ios:", "client-removed:"), encoding="utf-8"
+            )
+
+            results = check_client_parity.run_checks(root, ["ci_workflow_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("client-ios:", joined)
+
+    def test_missing_swift_test_step_fails_ci_workflow_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_ci_workflow_repo(Path(tmp))
+            ci_file = root / ".github/workflows/ci.yml"
+            self.assertTrue(ci_file.is_file())
+            original = ci_file.read_text(encoding="utf-8")
+            ci_file.write_text(
+                original.replace(
+                    "swift test --package-path ios/PasserelleKit", "echo skipped"
+                ),
+                encoding="utf-8",
+            )
+
+            results = check_client_parity.run_checks(root, ["ci_workflow_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("swift test --package-path ios/PasserelleKit", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

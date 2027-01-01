@@ -104,7 +104,7 @@ struct FilesView: View {
                 case .openUrl(let url):
                     #if canImport(UIKit)
                     if let parsed = URL(string: url) {
-                        await UIApplication.shared.open(parsed)
+                        _ = await UIApplication.shared.open(parsed)
                     }
                     #else
                     _ = url
@@ -631,7 +631,10 @@ struct FilesView: View {
                 : PasserelleL10n.string(forKey: "snackbar_file_renamed")
         case .filesDeleted:
             if secondaryCount > 0 {
-                return PasserelleL10n.string(forKey: "snackbar_files_deleted_shares_revoked", arguments: [Int64(count), Int64(secondaryCount)])
+                return PasserelleL10n.string(
+                    forKey: "snackbar_files_deleted_shares_revoked",
+                    arguments: [Int64(count), Int64(secondaryCount)]
+                )
             }
             return count == 1
                 ? PasserelleL10n.string(forKey: "snackbar_files_deleted_single")
@@ -642,7 +645,10 @@ struct FilesView: View {
                 : PasserelleL10n.string(forKey: "snackbar_files_copied_plural", arguments: [Int64(count)])
         case .filesMoved:
             if secondaryCount > 0 {
-                return PasserelleL10n.string(forKey: "snackbar_files_moved_shares_updated", arguments: [Int64(count), Int64(secondaryCount)])
+                return PasserelleL10n.string(
+                    forKey: "snackbar_files_moved_shares_updated",
+                    arguments: [Int64(count), Int64(secondaryCount)]
+                )
             }
             return count == 1
                 ? PasserelleL10n.string(forKey: "snackbar_files_moved_single")

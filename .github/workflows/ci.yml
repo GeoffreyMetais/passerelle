@@ -126,3 +126,43 @@ jobs:
         run: |
           chmod +x deploy/40-generate-config.sh deploy/tests/test_generate_config.sh
           ./deploy/tests/test_generate_config.sh
+
+  client-parity:
+    name: Client Parity (KMP <-> iOS Swift)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run parity unit tests
+        run: python3 -m unittest discover -s tools/parity -p "test_*.py" -v
+
+      - name: Run cross-client parity check
+        run: python3 tools/parity/check_client_parity.py
+
+  client-ios:
+    name: Client iOS (SwiftLint, Swift Testing, Xcode iOS Simulator)
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen and SwiftLint
+        run: brew install xcodegen swiftlint
+
+      - name: Run SwiftLint (strict)
+        run: swiftlint lint --strict --config ios/.swiftlint.yml
+
+      - name: Run PasserelleKit Swift tests
+        run: swift test --package-path ios/PasserelleKit
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec ios/project.yml --project ios
+
+      - name: Build PasserelleApp for iOS Simulator
+        run: xcodebuild build -project ios/Passerelle.xcodeproj -scheme PasserelleApp -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO

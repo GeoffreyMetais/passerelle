@@ -465,17 +465,41 @@ public actor PasserelleAPIClient {
                         bodyData: bodyData,
                         contentType: contentType
                     )
-                    return processAttempt(retryResult, isProtected: isProtected, isCredentialCheck: isCredentialCheck, sentAccessToken: updated.accessToken, decode: decode)
+                    return processAttempt(
+                        retryResult,
+                        isProtected: isProtected,
+                        isCredentialCheck: isCredentialCheck,
+                        sentAccessToken: updated.accessToken,
+                        decode: decode
+                    )
                 case .permanentFailure(let refreshError):
                     if let refreshError {
                         return .error(refreshError)
                     }
-                    return processAttempt(firstResult, isProtected: isProtected, isCredentialCheck: isCredentialCheck, sentAccessToken: sentAccessToken, decode: decode)
+                    return processAttempt(
+                        firstResult,
+                        isProtected: isProtected,
+                        isCredentialCheck: isCredentialCheck,
+                        sentAccessToken: sentAccessToken,
+                        decode: decode
+                    )
                 case .transientFailure:
-                    return processAttempt(firstResult, isProtected: isProtected, isCredentialCheck: isCredentialCheck, sentAccessToken: sentAccessToken, decode: decode)
+                    return processAttempt(
+                        firstResult,
+                        isProtected: isProtected,
+                        isCredentialCheck: isCredentialCheck,
+                        sentAccessToken: sentAccessToken,
+                        decode: decode
+                    )
                 }
             }
-            return processAttempt(firstResult, isProtected: isProtected, isCredentialCheck: isCredentialCheck, sentAccessToken: sentAccessToken, decode: decode)
+            return processAttempt(
+                firstResult,
+                isProtected: isProtected,
+                isCredentialCheck: isCredentialCheck,
+                sentAccessToken: sentAccessToken,
+                decode: decode
+            )
 
         case .failure(let appError):
             return .error(appError)

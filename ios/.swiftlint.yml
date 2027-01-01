@@ -16,6 +16,38 @@ opt_in_rules:
   - closure_spacing
   - overridden_super_call
 
+disabled_rules:
+  - redundant_string_enum_value
+  - multiple_closures_with_trailing_closure
+  - function_parameter_count
+  - cyclomatic_complexity
+
+line_length:
+  warning: 140
+  error: 180
+  ignores_urls: true
+
+file_length:
+  warning: 2500
+  error: 3000
+
+type_body_length:
+  warning: 2000
+  error: 2500
+
+function_body_length:
+  warning: 750
+  error: 1000
+
+nesting:
+  type_level: 2
+  function_level: 3
+
+identifier_name:
+  min_length:
+    warning: 1
+    error: 1
+
 force_cast: error
 force_try: error
 force_unwrapping: error

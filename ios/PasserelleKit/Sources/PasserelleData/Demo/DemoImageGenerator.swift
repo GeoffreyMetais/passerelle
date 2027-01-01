@@ -9,6 +9,18 @@ internal enum DemoImageGenerator {
         case architectureBoard = "ARCHITECTURE_BOARD"
     }
 
+    private struct RgbPixel {
+        let red: UInt8
+        let green: UInt8
+        let blue: UInt8
+
+        init(_ red: UInt8, _ green: UInt8, _ blue: UInt8) {
+            self.red = red
+            self.green = green
+            self.blue = blue
+        }
+    }
+
     static func generatePng(
         scene: Scene,
         width: Int = 160,
@@ -22,37 +34,39 @@ internal enum DemoImageGenerator {
             let ny = Double(y) / Double(max(height - 1, 1))
             for x in 0..<width {
                 let nx = Double(x) / Double(max(width - 1, 1))
-                let (r, g, b) = pixelColor(scene: scene, nx: nx, ny: ny)
-                raw[offset] = r
-                raw[offset + 1] = g
-                raw[offset + 2] = b
+                let pixel = pixelColor(scene: scene, nx: nx, ny: ny)
+                raw[offset] = pixel.red
+                raw[offset + 1] = pixel.green
+                raw[offset + 2] = pixel.blue
                 offset += 3
             }
         }
         return encodePngRgb(width: width, height: height, rawScanlines: raw)
     }
 
-    private static func pixelColor(scene: Scene, nx: Double, ny: Double) -> (UInt8, UInt8, UInt8) {
+    private static func pixelColor(scene: Scene, nx: Double, ny: Double) -> RgbPixel {
         switch scene {
         case .alps:
             let ridge1 = 0.52 + 0.16 * sin(nx * 6.5)
             let ridge2 = 0.66 + 0.11 * cos(nx * 9.0 + 1.2)
             let sunDist = hypot(nx - 0.78, ny - 0.24)
             if sunDist < 0.085 {
-                return (255, 241, 186)
+                return RgbPixel(255, 241, 186)
             } else if ny < ridge1 {
                 let t = min(max(ny / 0.65, 0), 1)
-                return lerpRgb((30, 86, 174), (162, 206, 248), t)
+                return lerpRgb(RgbPixel(30, 86, 174), RgbPixel(162, 206, 248), t)
             } else if ny < ridge2 {
                 let snow = (ny - ridge1) < 0.055 && (0.12...0.88).contains(nx)
-                return snow ? (236, 244, 255) : lerpRgb((64, 96, 138), (41, 66, 98), ny)
+                return snow
+                    ? RgbPixel(236, 244, 255)
+                    : lerpRgb(RgbPixel(64, 96, 138), RgbPixel(41, 66, 98), ny)
             } else {
                 let t = min(max((ny - ridge2) / 0.35, 0), 1)
-                return lerpRgb((34, 88, 76), (18, 49, 48), t)
+                return lerpRgb(RgbPixel(34, 88, 76), RgbPixel(18, 49, 48), t)
             }
 
         case .serverRack:
-            let bg = lerpRgb((15, 23, 42), (28, 39, 64), ny)
+            let bg = lerpRgb(RgbPixel(15, 23, 42), RgbPixel(28, 39, 64), ny)
             let inCabinet = (0.16...0.84).contains(nx) && (0.12...0.88).contains(ny)
             if !inCabinet {
                 return bg
@@ -60,13 +74,13 @@ internal enum DemoImageGenerator {
             let slot = Int((ny - 0.12) / 0.15)
             let slotLocalY = ((ny - 0.12).truncatingRemainder(dividingBy: 0.15)) / 0.15
             if slotLocalY < 0.15 || slotLocalY > 0.85 {
-                return (12, 18, 32)
+                return RgbPixel(12, 18, 32)
             } else if (0.22...0.25).contains(nx) && (0.35...0.65).contains(slotLocalY) {
-                return slot.isMultiple(of: 2) ? (52, 211, 153) : (56, 189, 248)
+                return slot.isMultiple(of: 2) ? RgbPixel(52, 211, 153) : RgbPixel(56, 189, 248)
             } else if (0.28...0.30).contains(nx) && (0.35...0.65).contains(slotLocalY) {
-                return (96, 165, 250)
+                return RgbPixel(96, 165, 250)
             } else {
-                return (43, 56, 82)
+                return RgbPixel(43, 56, 82)
             }
 
         case .architectureBoard:
@@ -78,31 +92,31 @@ internal enum DemoImageGenerator {
             let inRightBox = (0.68...0.90).contains(nx) && (0.30...0.66).contains(ny)
             let onConnector = (0.47...0.51).contains(ny) && ((0.34...0.40).contains(nx) || (0.62...0.68).contains(nx))
             if inLeftBox {
-                return (29, 78, 216)
+                return RgbPixel(29, 78, 216)
             } else if inCenterBox {
-                return (15, 118, 110)
+                return RgbPixel(15, 118, 110)
             } else if inRightBox {
-                return (124, 58, 237)
+                return RgbPixel(124, 58, 237)
             } else if onConnector {
-                return (100, 116, 139)
+                return RgbPixel(100, 116, 139)
             } else if grid {
-                return (226, 234, 248)
+                return RgbPixel(226, 234, 248)
             } else {
-                return (245, 248, 255)
+                return RgbPixel(245, 248, 255)
             }
         }
     }
 
     private static func lerpRgb(
-        _ a: (UInt8, UInt8, UInt8),
-        _ b: (UInt8, UInt8, UInt8),
-        _ t: Double
-    ) -> (UInt8, UInt8, UInt8) {
-        let clamped = min(max(t, 0), 1)
-        let r = UInt8(Double(a.0) + (Double(b.0) - Double(a.0)) * clamped)
-        let g = UInt8(Double(a.1) + (Double(b.1) - Double(a.1)) * clamped)
-        let bl = UInt8(Double(a.2) + (Double(b.2) - Double(a.2)) * clamped)
-        return (r, g, bl)
+        _ first: RgbPixel,
+        _ second: RgbPixel,
+        _ factor: Double
+    ) -> RgbPixel {
+        let clamped = min(max(factor, 0), 1)
+        let red = UInt8(Double(first.red) + (Double(second.red) - Double(first.red)) * clamped)
+        let green = UInt8(Double(first.green) + (Double(second.green) - Double(first.green)) * clamped)
+        let blue = UInt8(Double(first.blue) + (Double(second.blue) - Double(first.blue)) * clamped)
+        return RgbPixel(red, green, blue)
     }
 
     private static func encodePngRgb(width: Int, height: Int, rawScanlines: Data) -> Data {

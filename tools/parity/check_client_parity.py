@@ -1275,6 +1275,37 @@ def check_app_screens_parity(repo_root: Path) -> CheckResult:
     return CheckResult("app_screens_parity", not errors, errors)
 
 
+CI_WORKFLOW_REL = Path(".github/workflows/ci.yml")
+
+
+def check_ci_workflow_parity(repo_root: Path) -> CheckResult:
+    ci_path = repo_root / CI_WORKFLOW_REL
+    if not ci_path.is_file():
+        return CheckResult(
+            "ci_workflow_parity", False, [f"Missing GitHub Actions CI workflow: {ci_path}"]
+        )
+
+    text = ci_path.read_text(encoding="utf-8")
+    errors: list[str] = []
+
+    required_tokens = (
+        ("client-parity:", "missing 'client-parity' job"),
+        ("python3 -m unittest discover -s tools/parity", "missing parity unit test step"),
+        ("python3 tools/parity/check_client_parity.py", "missing check_client_parity.py step"),
+        ("client-ios:", "missing 'client-ios' job"),
+        ("macos-15", "client-ios job must target macos-15"),
+        ("swiftlint lint --strict --config ios/.swiftlint.yml", "missing SwiftLint strict check"),
+        ("swift test --package-path ios/PasserelleKit", "missing swift test step"),
+        ("xcodegen generate --spec ios/project.yml --project ios", "missing xcodegen generate step"),
+        ("xcodebuild build -project ios/Passerelle.xcodeproj -scheme PasserelleApp", "missing xcodebuild iOS Simulator step"),
+    )
+    for token, message in required_tokens:
+        if token not in text:
+            errors.append(f".github/workflows/ci.yml: {message} ('{token}')")
+
+    return CheckResult("ci_workflow_parity", not errors, errors)
+
+
 CHECKS: dict[str, Callable[[Path], CheckResult]] = {
     "design_tokens": check_design_tokens,
     "swift_architecture": check_swift_architecture,
@@ -1285,6 +1316,7 @@ CHECKS: dict[str, Callable[[Path], CheckResult]] = {
     "feature_contracts_parity": check_feature_contracts_parity,
     "design_system_parity": check_design_system_parity,
     "app_screens_parity": check_app_screens_parity,
+    "ci_workflow_parity": check_ci_workflow_parity,
 }
 
 

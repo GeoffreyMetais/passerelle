@@ -112,16 +112,29 @@ struct FileInspectorPanel: View {
                     actionChip(title: PasserelleL10n.string(forKey: "action_open_editor"), systemName: "doc.text", action: onOpenEditor)
                 }
                 if state.isSearchActive {
-                    actionChip(title: PasserelleL10n.string(forKey: "files_open_parent_folder"), systemName: "folder", action: onOpenParentFolder)
+                    actionChip(
+                        title: PasserelleL10n.string(forKey: "files_open_parent_folder"),
+                        systemName: "folder",
+                        action: onOpenParentFolder
+                    )
                 }
                 if item.isDirectory && item.isWritable {
-                    actionChip(title: PasserelleL10n.string(forKey: "requests_create_action"), systemName: "tray.and.arrow.down", action: onCreateFileRequest)
+                    actionChip(
+                        title: PasserelleL10n.string(forKey: "requests_create_action"),
+                        systemName: "tray.and.arrow.down",
+                        action: onCreateFileRequest
+                    )
                 }
                 if state.canRenameItem(item) {
                     actionChip(title: PasserelleL10n.string(forKey: "action_rename"), systemName: "pencil", action: onRename)
                 }
                 if state.canDeleteItem(item) {
-                    actionChip(title: PasserelleL10n.string(forKey: "action_delete"), systemName: "trash", isDestructive: true, action: onDelete)
+                    actionChip(
+                        title: PasserelleL10n.string(forKey: "action_delete"),
+                        systemName: "trash",
+                        isDestructive: true,
+                        action: onDelete
+                    )
                 }
             }
         }

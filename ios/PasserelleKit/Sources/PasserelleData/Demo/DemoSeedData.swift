@@ -190,7 +190,8 @@ internal enum DemoSeedData {
         Passerelle splits responsibilities across three clean layers:
 
         1. **Rust Backend (`axum` + `sqlx`)** — Read-only path guards, on-the-fly ZIP64 streaming, Argon2id auth, TOTP & WebAuthn 2FA.
-        2. **Native Mobile & Web Clients** — Shared clean domain contracts, reactive repositories, and Material 3 / Liquid Glass adaptive UI.
+        2. **Native Mobile & Web Clients** — Shared clean domain contracts, reactive repositories,
+           and Material 3 / Liquid Glass adaptive UI.
         3. **Official CLI (`passerelle-cli`)** — Scriptable uploads and shares using scoped Personal Access Tokens.
 
         | Root | Mode | Typical Use |

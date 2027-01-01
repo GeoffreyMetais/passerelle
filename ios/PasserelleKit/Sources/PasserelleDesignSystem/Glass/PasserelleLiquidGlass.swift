@@ -49,6 +49,7 @@ public struct PasserelleGlassSurfaceModifier: ViewModifier {
         self.interactive = interactive
     }
 
+    @ViewBuilder
     public func body(content: Content) -> some View {
         let isDark = colorScheme == .dark
         let spec = PasserelleGlassAppearanceSpec.resolve(
@@ -127,6 +128,7 @@ public struct PasserelleGlassCapsuleModifier: ViewModifier {
         self.interactive = interactive
     }
 
+    @ViewBuilder
     public func body(content: Content) -> some View {
         let isDark = colorScheme == .dark
         let spec = PasserelleGlassAppearanceSpec.resolve(
@@ -198,6 +200,7 @@ public struct PasserelleGlassButtonStyle: ButtonStyle {
         self.prominence = prominence
     }
 
+    @ViewBuilder
     public func makeBody(configuration: Configuration) -> some View {
         let base = configuration.label
             .passerelleGlassCapsule(prominence: prominence, interactive: true)
