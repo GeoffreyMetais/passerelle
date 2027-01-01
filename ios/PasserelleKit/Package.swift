@@ -25,6 +25,10 @@ let package = Package(
             name: "PasserellePresentation",
             targets: ["PasserellePresentation"]
         ),
+        .library(
+            name: "PasserelleDesignSystem",
+            targets: ["PasserelleDesignSystem"]
+        ),
     ],
     targets: [
         .target(
@@ -42,6 +46,10 @@ let package = Package(
             dependencies: ["PasserelleDomain", "PasserelleDesignTokens"],
             resources: [.process("Resources")]
         ),
+        .target(
+            name: "PasserelleDesignSystem",
+            dependencies: ["PasserelleDesignTokens", "PasserellePresentation"]
+        ),
         .testTarget(
             name: "PasserelleDesignTokensTests",
             dependencies: ["PasserelleDesignTokens"]
@@ -57,6 +65,10 @@ let package = Package(
         .testTarget(
             name: "PasserellePresentationTests",
             dependencies: ["PasserellePresentation", "PasserelleDomain", "PasserelleDesignTokens"]
+        ),
+        .testTarget(
+            name: "PasserelleDesignSystemTests",
+            dependencies: ["PasserelleDesignSystem", "PasserelleDesignTokens"]
         ),
     ]
 )

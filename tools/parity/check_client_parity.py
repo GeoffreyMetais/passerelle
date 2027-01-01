@@ -1069,6 +1069,97 @@ def check_feature_contracts_parity(repo_root: Path) -> CheckResult:
     return CheckResult("feature_contracts_parity", not errors, errors)
 
 
+KOTLIN_PILLS_REL = Path(
+    "client/core/designsystem/src/commonMain/kotlin/fr/passerelle/client/core/designsystem/component/PasserellePills.kt"
+)
+SWIFT_DESIGN_SYSTEM_DIR_REL = Path(
+    "ios/PasserelleKit/Sources/PasserelleDesignSystem"
+)
+SWIFT_STYLE_SPECS_REL = Path(
+    "ios/PasserelleKit/Sources/PasserelleDesignSystem/Tokens/PasserelleStyleSpecs.swift"
+)
+SWIFT_LIQUID_GLASS_REL = Path(
+    "ios/PasserelleKit/Sources/PasserelleDesignSystem/Glass/PasserelleLiquidGlass.swift"
+)
+REQUIRED_DESIGN_SYSTEM_COMPONENTS = (
+    "PasserelleBrandMark",
+    "PasserelleReadOnlyPill",
+    "PasserelleIconBadge",
+    "PasserelleStatusPill",
+    "PasserelleFilterPill",
+    "PasserelleToolbarButton",
+    "PasserelleSurfaceCard",
+    "PasserelleActionStrip",
+    "PasserelleSearchBar",
+    "PasserellePasswordField",
+    "PasserelleQrCodeView",
+)
+
+
+def check_design_system_parity(repo_root: Path) -> CheckResult:
+    k_pills_path = repo_root / KOTLIN_PILLS_REL
+    s_ds_dir = repo_root / SWIFT_DESIGN_SYSTEM_DIR_REL
+    s_specs_path = repo_root / SWIFT_STYLE_SPECS_REL
+    s_glass_path = repo_root / SWIFT_LIQUID_GLASS_REL
+    errors: list[str] = []
+
+    if not k_pills_path.is_file():
+        return CheckResult(
+            "design_system_parity", False, [f"Missing Kotlin PasserellePills.kt: {k_pills_path}"]
+        )
+    if not s_ds_dir.is_dir():
+        return CheckResult(
+            "design_system_parity", False, [f"Missing Swift PasserelleDesignSystem dir: {s_ds_dir}"]
+        )
+    if not s_specs_path.is_file():
+        errors.append(f"Missing Swift PasserelleStyleSpecs.swift: {s_specs_path}")
+    else:
+        k_tones = _parse_kotlin_bare_enum_names(
+            k_pills_path.read_text(encoding="utf-8"), "PasserelleStatusTone"
+        )
+        s_tones = _parse_swift_bare_enum_names(
+            s_specs_path.read_text(encoding="utf-8"), "PasserelleStatusTone"
+        )
+        errors.extend(_compare_dicts("PasserelleStatusTone", k_tones, s_tones))
+
+    swift_files = sorted(s_ds_dir.rglob("*.swift"))
+    combined_swift_source = "\n".join(
+        path.read_text(encoding="utf-8") for path in swift_files
+    )
+    for component in REQUIRED_DESIGN_SYSTEM_COMPONENTS:
+        if not re.search(rf"\bpublic\s+(?:struct|enum)\s+{component}\b", combined_swift_source):
+            errors.append(
+                f"DesignSystem component '{component}' is missing in {SWIFT_DESIGN_SYSTEM_DIR_REL}"
+            )
+
+    if not s_glass_path.is_file():
+        errors.append(f"Missing Swift PasserelleLiquidGlass.swift: {s_glass_path}")
+    else:
+        glass_text = s_glass_path.read_text(encoding="utf-8")
+        if "#if canImport(SwiftUI)" not in glass_text:
+            errors.append(
+                "PasserelleLiquidGlass.swift: missing '#if canImport(SwiftUI)' guard for cross-platform SPM"
+            )
+        if ".glassEffect(" not in glass_text:
+            errors.append(
+                "PasserelleLiquidGlass.swift: missing iOS 26 '.glassEffect(' primitive"
+            )
+        if "GlassEffectContainer(" not in glass_text:
+            errors.append(
+                "PasserelleLiquidGlass.swift: missing iOS 26 'GlassEffectContainer(' primitive"
+            )
+        if "#if compiler(>=6.2)" not in glass_text:
+            errors.append(
+                "PasserelleLiquidGlass.swift: Liquid Glass APIs must be guarded with '#if compiler(>=6.2)'"
+            )
+        if not re.search(r"[#@]available\s*\(\s*iOS\s+26\.0", glass_text):
+            errors.append(
+                "PasserelleLiquidGlass.swift: Liquid Glass APIs must be availability-gated with 'iOS 26.0'"
+            )
+
+    return CheckResult("design_system_parity", not errors, errors)
+
+
 CHECKS: dict[str, Callable[[Path], CheckResult]] = {
     "design_tokens": check_design_tokens,
     "swift_architecture": check_swift_architecture,
@@ -1077,6 +1168,7 @@ CHECKS: dict[str, Callable[[Path], CheckResult]] = {
     "localization_parity": check_localization_parity,
     "ui_error_parity": check_ui_error_parity,
     "feature_contracts_parity": check_feature_contracts_parity,
+    "design_system_parity": check_design_system_parity,
 }
 
 

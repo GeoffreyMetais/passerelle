@@ -419,6 +419,81 @@ class ClientParityTests(unittest.TestCase):
             self.assertIn("ExpiryPreset", joined)
             self.assertIn("oneHour", joined)
 
+    def _copy_design_system_repo(self, tmp_dir: Path) -> Path:
+        root = self._copy_minimal_repo(tmp_dir)
+        k_pills = Path(
+            "client/core/designsystem/src/commonMain/kotlin/fr/passerelle/client/core/designsystem/component/PasserellePills.kt"
+        )
+        dest_k = root / k_pills
+        dest_k.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(REPO_ROOT / k_pills, dest_k)
+
+        s_ds_dir = REPO_ROOT / "ios/PasserelleKit/Sources/PasserelleDesignSystem"
+        if s_ds_dir.is_dir():
+            for src_file in s_ds_dir.rglob("*.swift"):
+                dest = root / src_file.relative_to(REPO_ROOT)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_file, dest)
+        return root
+
+    def test_cli_filters_design_system_parity_check(self) -> None:
+        exit_code = check_client_parity.main(
+            ["--repo-root", str(REPO_ROOT), "--checks", "design_system_parity"]
+        )
+        self.assertEqual(exit_code, 0)
+
+    def test_missing_status_tone_fails_design_system_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_design_system_repo(Path(tmp))
+            specs_swift = (
+                root / "ios/PasserelleKit/Sources/PasserelleDesignSystem/Tokens/PasserelleStyleSpecs.swift"
+            )
+            self.assertTrue(specs_swift.is_file())
+            lines = specs_swift.read_text(encoding="utf-8").splitlines()
+            filtered = [line for line in lines if "case danger" not in line]
+            self.assertNotEqual(len(lines), len(filtered))
+            specs_swift.write_text("\n".join(filtered) + "\n", encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["design_system_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("PasserelleStatusTone", joined)
+            self.assertIn("danger", joined)
+
+    def test_missing_design_system_component_fails_design_system_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_design_system_repo(Path(tmp))
+            qr_swift = (
+                root / "ios/PasserelleKit/Sources/PasserelleDesignSystem/Components/PasserelleQrCodeView.swift"
+            )
+            self.assertTrue(qr_swift.is_file())
+            qr_swift.unlink()
+
+            results = check_client_parity.run_checks(root, ["design_system_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("PasserelleQrCodeView", joined)
+
+    def test_unguarded_liquid_glass_fails_design_system_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_design_system_repo(Path(tmp))
+            glass_swift = (
+                root / "ios/PasserelleKit/Sources/PasserelleDesignSystem/Glass/PasserelleLiquidGlass.swift"
+            )
+            self.assertTrue(glass_swift.is_file())
+            original = glass_swift.read_text(encoding="utf-8")
+            mutated = original.replace("#if compiler(>=6.2)", "#if true")
+            self.assertNotEqual(original, mutated)
+            glass_swift.write_text(mutated, encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["design_system_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("compiler(>=6.2)", joined)
+
 
 if __name__ == "__main__":
     unittest.main()
