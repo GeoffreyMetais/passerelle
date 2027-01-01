@@ -43,10 +43,10 @@ enum FileItemVisuals {
     static func thumbnailOrBadge(
         item: FileItem,
         thumbnailData: Data?,
-        size: CGFloat = 40,
+        size: CGFloat = 44,
         colors: PasserelleThemeColors
     ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: CGFloat(PasserelleShapes.small), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         #if canImport(UIKit)
         if let thumbnailData, let uiImage = UIImage(data: thumbnailData) {
             Image(uiImage: uiImage)
@@ -54,9 +54,6 @@ enum FileItemVisuals {
                 .scaledToFill()
                 .frame(width: size, height: size)
                 .clipShape(shape)
-                .overlay {
-                    shape.strokeBorder(colors.outlineVariant.opacity(0.6), lineWidth: 0.5)
-                }
         } else {
             defaultBadge(item: item, size: size, colors: colors)
         }
@@ -76,7 +73,7 @@ enum FileItemVisuals {
             containerColor: item.isDirectory ? colors.primaryContainer : colors.surfaceContainer,
             contentColor: item.isDirectory ? colors.primary : colors.onSurfaceVariant,
             size: size,
-            iconSize: size * 0.45
+            iconSize: size * 0.44
         )
     }
 
@@ -90,7 +87,7 @@ enum FileItemVisuals {
     }
 }
 
-/// Compact list row for files and folders with selection, active share badge, and context menu.
+/// Native iOS inset-grouped list row for files and folders with swipe actions and context menu.
 struct FileListRowView: View {
     let item: FileItem
     let thumbnailData: Data?
@@ -117,7 +114,7 @@ struct FileListRowView: View {
     @Environment(\.passerelleColors) private var colors
 
     var body: some View {
-        PasserelleSurfaceCard(selected: isSelected || isMultiSelected, onTap: onTap) {
+        Button(action: onTap) {
             HStack(spacing: PasserelleSpacing.md) {
                 if isSelectionMode {
                     Image(systemName: isMultiSelected ? "checkmark.circle.fill" : "circle")
@@ -128,13 +125,14 @@ struct FileListRowView: View {
                 FileItemVisuals.thumbnailOrBadge(
                     item: item,
                     thumbnailData: thumbnailData,
-                    size: 42,
+                    size: 44,
                     colors: colors
                 )
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.name)
-                        .passerelleTypography(PasserelleTypography.titleSmall)
+                        .passerelleTypography(PasserelleTypography.bodyLarge)
+                        .fontWeight(.semibold)
                         .foregroundStyle(colors.onSurface)
                         .lineLimit(1)
 
@@ -170,23 +168,37 @@ struct FileListRowView: View {
                         Image(systemName: "ellipsis.circle")
                             .font(.system(size: 18))
                             .foregroundStyle(colors.onSurfaceVariant)
-                            .frame(width: 32, height: 32)
+                            .frame(width: 30, height: 30)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(PasserelleL10n.string(forKey: "action_more_options"))
                 }
             }
-            .padding(.horizontal, PasserelleSpacing.md)
-            .padding(.vertical, PasserelleSpacing.sm + 2)
+            .contentShape(Rectangle())
+            .padding(.vertical, 2)
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(
+            (isSelected || isMultiSelected)
+                ? colors.primaryContainer.opacity(0.38)
+                : colors.secondarySystemGroupedBackground
+        )
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            Button(action: onQuickShare) {
+                Label(PasserelleL10n.string(forKey: "action_share"), systemImage: "link.badge.plus")
+            }
+            .tint(colors.primary)
+        }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if canDelete {
+                Button(role: .destructive, action: onDelete) {
+                    Label(PasserelleL10n.string(forKey: "action_delete"), systemImage: "trash")
+                }
+            }
         }
         .contextMenu {
             fileContextMenuItems
         }
-        .simultaneousGesture(
-            LongPressGesture(minimumDuration: 0.45).onEnded { _ in
-                onLongPressSelect()
-            }
-        )
     }
 
     @ViewBuilder
@@ -217,6 +229,9 @@ struct FileListRowView: View {
                 Label(PasserelleL10n.string(forKey: "requests_create_action"), systemImage: "tray.and.arrow.down")
             }
         }
+        Button(action: onLongPressSelect) {
+            Label(PasserelleL10n.string(forKey: "action_select"), systemImage: "checkmark.circle")
+        }
         Divider()
         if canRename {
             Button(action: onRename) {
@@ -242,7 +257,7 @@ struct FileListRowView: View {
     }
 }
 
-/// Adaptive grid card for files and folders displaying thumbnail previews and active share pills.
+/// Clean Apple Files icon grid card displaying thumbnail previews and active share pills.
 struct FileGridCardView: View {
     let item: FileItem
     let thumbnailData: Data?
@@ -269,21 +284,23 @@ struct FileGridCardView: View {
     @Environment(\.passerelleColors) private var colors
 
     var body: some View {
-        PasserelleSurfaceCard(selected: isSelected || isMultiSelected, onTap: onTap) {
-            VStack(alignment: .leading, spacing: PasserelleSpacing.sm) {
-                HStack(alignment: .top) {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        let highlighted = isSelected || isMultiSelected
+
+        Button(action: onTap) {
+            VStack(spacing: PasserelleSpacing.sm) {
+                ZStack(alignment: .topTrailing) {
                     FileItemVisuals.thumbnailOrBadge(
                         item: item,
                         thumbnailData: thumbnailData,
-                        size: 56,
+                        size: 64,
                         colors: colors
                     )
-
-                    Spacer(minLength: 0)
+                    .frame(maxWidth: .infinity, minHeight: 78)
 
                     if isSelectionMode {
                         Image(systemName: isMultiSelected ? "checkmark.circle.fill" : "circle")
-                            .font(.system(size: 20))
+                            .font(.system(size: 18))
                             .foregroundStyle(isMultiSelected ? colors.primary : colors.outline)
                     } else if item.activeShareCount > 0 {
                         PasserelleStatusPill(
@@ -294,10 +311,11 @@ struct FileGridCardView: View {
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(spacing: 2) {
                     Text(item.name)
                         .passerelleTypography(PasserelleTypography.titleSmall)
                         .foregroundStyle(colors.onSurface)
+                        .multilineTextAlignment(.center)
                         .lineLimit(2)
 
                     Text(FileItemVisuals.metadataLine(for: item))
@@ -306,9 +324,22 @@ struct FileGridCardView: View {
                         .lineLimit(1)
                 }
             }
-            .padding(PasserelleSpacing.md)
-            .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+            .padding(PasserelleSpacing.sm + 4)
+            .frame(maxWidth: .infinity, minHeight: 146, alignment: .top)
+            .background(
+                highlighted
+                    ? colors.primaryContainer.opacity(0.32)
+                    : colors.secondarySystemGroupedBackground,
+                in: shape
+            )
+            .overlay {
+                if highlighted {
+                    shape.strokeBorder(colors.primary, lineWidth: 1.5)
+                }
+            }
+            .shadow(color: colors.onSurface.opacity(0.05), radius: 6, x: 0, y: 2)
         }
+        .buttonStyle(.plain)
         .contextMenu {
             Button(action: onInspect) {
                 Label(PasserelleL10n.string(forKey: "action_more_options"), systemImage: "info.circle")
@@ -335,6 +366,9 @@ struct FileGridCardView: View {
                 Button(action: onCreateFileRequest) {
                     Label(PasserelleL10n.string(forKey: "requests_create_action"), systemImage: "tray.and.arrow.down")
                 }
+            }
+            Button(action: onLongPressSelect) {
+                Label(PasserelleL10n.string(forKey: "action_select"), systemImage: "checkmark.circle")
             }
             if canRename {
                 Button(action: onRename) {

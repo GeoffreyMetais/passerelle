@@ -5,8 +5,8 @@ import PasserelleDomain
 import PasserellePresentation
 import SwiftUI
 
-/// Adaptive Shares & File Requests management screen with segmented tab switcher,
-/// Liquid Glass filter pills, search bar, and floating create actions.
+/// Adaptive iOS 26 Shares & File Requests management screen with native `.navigationTitle`,
+/// `.searchable`, Liquid Glass toolbar `+` menu, segmented switcher, and clean grouped cards.
 struct SharesView: View {
     @Bindable var viewModel: SharesViewModel
     let layout: PasserelleAdaptiveLayout
@@ -19,36 +19,29 @@ struct SharesView: View {
         let totalCount = state.allShares.count
         let activeCount = state.allShares.filter(\.isActive).count
         let inactiveCount = totalCount - activeCount
+        let searchBinding = Binding<String>(
+            get: { state.searchQuery },
+            set: { viewModel.onSearchQueryChanged($0) }
+        )
 
-        ZStack(alignment: .bottomTrailing) {
-            VStack(spacing: PasserelleSpacing.sm) {
-                headerSection(activeCount: activeCount)
-
-                Picker(
-                    PasserelleL10n.string(forKey: "shares_title"),
-                    selection: Binding(
-                        get: { state.activeTab },
-                        set: { viewModel.onTabSelected($0) }
-                    )
-                ) {
-                    Text(PasserelleL10n.string(forKey: "shares_tab_shares")).tag(SharesTab.shares)
-                    Text(PasserelleL10n.string(forKey: "shares_tab_requests")).tag(SharesTab.requests)
-                }
-                .pickerStyle(.segmented)
-                .padding(.horizontal, PasserelleSpacing.md)
-
-                PasserelleSearchBar(
-                    query: Binding(
-                        get: { state.searchQuery },
-                        set: { viewModel.onSearchQueryChanged($0) }
-                    ),
-                    placeholder: PasserelleL10n.string(forKey: "shares_search_placeholder"),
-                    clearAccessibilityLabel: PasserelleL10n.string(forKey: "files_clear_search")
+        VStack(spacing: PasserelleSpacing.sm) {
+            Picker(
+                PasserelleL10n.string(forKey: "shares_title"),
+                selection: Binding(
+                    get: { state.activeTab },
+                    set: { viewModel.onTabSelected($0) }
                 )
-                .padding(.horizontal, PasserelleSpacing.md)
+            ) {
+                Text(PasserelleL10n.string(forKey: "shares_tab_shares")).tag(SharesTab.shares)
+                Text(PasserelleL10n.string(forKey: "shares_tab_requests")).tag(SharesTab.requests)
+            }
+            .pickerStyle(.segmented)
+            .padding(.horizontal, PasserelleSpacing.md)
+            .padding(.top, PasserelleSpacing.xs)
 
-                if state.activeTab == .shares {
-                    ScrollView(.horizontal, showsIndicators: false) {
+            if state.activeTab == .shares {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    PasserelleGlassContainer(spacing: PasserelleSpacing.sm) {
                         HStack(spacing: PasserelleSpacing.sm) {
                             PasserelleFilterPill(
                                 label: PasserelleL10n.string(forKey: "shares_filter_all"),
@@ -76,27 +69,37 @@ struct SharesView: View {
                             }
                         }
                         .padding(.horizontal, PasserelleSpacing.md)
+                        .padding(.vertical, 2)
                     }
                 }
-
-                if let eventBannerMessage {
-                    PasserelleStatusPill(label: eventBannerMessage, tone: .active, leadingDot: true)
-                        .padding(.horizontal, PasserelleSpacing.md)
-                }
-
-                if (state.isLoading || state.isLoadingRequests) && !state.isPullToRefreshVisible {
-                    ProgressView()
-                }
-
-                contentArea(state: state)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
 
-            floatingCreateMenu
-                .padding(.trailing, PasserelleSpacing.md)
-                .padding(.bottom, PasserelleSpacing.md)
+            if let eventBannerMessage {
+                PasserelleStatusPill(label: eventBannerMessage, tone: .active, leadingDot: true)
+                    .padding(.horizontal, PasserelleSpacing.md)
+            }
+
+            if (state.isLoading || state.isLoadingRequests) && !state.isPullToRefreshVisible {
+                ProgressView()
+            }
+
+            contentArea(state: state)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(colors.background.ignoresSafeArea())
+        .background(colors.systemGroupedBackground.ignoresSafeArea())
+        .navigationTitle(PasserelleL10n.string(forKey: "shares_title"))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(layout.deviceClass == .iPhoneCompact ? .large : .inline)
+        #endif
+        .searchable(
+            text: searchBinding,
+            prompt: PasserelleL10n.string(forKey: "shares_search_placeholder")
+        )
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                createShareMenu
+            }
+        }
         .modifier(ShareDialogsModifier(viewModel: viewModel))
         .task(id: ObjectIdentifier(viewModel)) {
             for await event in viewModel.events {
@@ -111,29 +114,29 @@ struct SharesView: View {
         }
     }
 
-    private func headerSection(activeCount: Int) -> some View {
-        VStack(alignment: .leading, spacing: PasserelleSpacing.xs) {
-            HStack(spacing: PasserelleSpacing.sm) {
-                Text(PasserelleL10n.string(forKey: "shares_title"))
-                    .passerelleTypography(PasserelleTypography.headlineMedium)
-                    .foregroundStyle(colors.onSurface)
-
-                PasserelleStatusPill(
-                    label: activeCount == 1
-                        ? PasserelleL10n.string(forKey: "shares_active_count_single")
-                        : PasserelleL10n.string(forKey: "shares_active_count", arguments: [Int64(activeCount)]),
-                    tone: .primary
+    private var createShareMenu: some View {
+        Menu {
+            Button {
+                viewModel.openCreateTextDialog()
+            } label: {
+                Label(
+                    "\(PasserelleL10n.string(forKey: "action_share")) · UTF-8 / Markdown",
+                    systemImage: "doc.text"
                 )
-
-                Spacer()
             }
 
-            Text(PasserelleL10n.string(forKey: "shares_subtitle"))
-                .passerelleTypography(PasserelleTypography.bodyMedium)
-                .foregroundStyle(colors.onSurfaceVariant)
+            Button {
+                viewModel.openUploadFileDialog()
+            } label: {
+                Label(
+                    PasserelleL10n.string(forKey: "action_upload_files"),
+                    systemImage: "icloud.and.arrow.up"
+                )
+            }
+        } label: {
+            Image(systemName: "plus")
         }
-        .padding(.horizontal, PasserelleSpacing.md)
-        .padding(.top, PasserelleSpacing.sm)
+        .accessibilityLabel(PasserelleL10n.string(forKey: "action_share"))
     }
 
     @ViewBuilder
@@ -176,7 +179,8 @@ struct SharesView: View {
                         }
                     }
                     .padding(.horizontal, PasserelleSpacing.md)
-                    .padding(.bottom, 84)
+                    .padding(.vertical, PasserelleSpacing.sm)
+                    .padding(.bottom, PasserelleSpacing.lg)
                 }
                 .refreshable {
                     viewModel.refresh(fromPullToRefresh: true)
@@ -188,7 +192,7 @@ struct SharesView: View {
                 Button(PasserelleL10n.string(forKey: "action_retry")) {
                     viewModel.refresh()
                 }
-                .buttonStyle(PasserelleGlassButtonStyle(prominence: .tintedPrimary))
+                .passerelleProminentGlassButton(tint: colors.primary)
             }
             .padding(PasserelleSpacing.lg)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -213,42 +217,12 @@ struct SharesView: View {
                     }
                 }
                 .padding(.horizontal, PasserelleSpacing.md)
-                .padding(.bottom, 84)
+                .padding(.vertical, PasserelleSpacing.sm)
+                .padding(.bottom, PasserelleSpacing.lg)
             }
             .refreshable {
                 viewModel.refresh(fromPullToRefresh: true)
             }
-        }
-    }
-
-    private var floatingCreateMenu: some View {
-        PasserelleGlassContainer(spacing: PasserelleSpacing.sm) {
-            Menu {
-                Button {
-                    viewModel.openCreateTextDialog()
-                } label: {
-                    Label(
-                        "\(PasserelleL10n.string(forKey: "action_share")) · UTF-8 / Markdown",
-                        systemImage: "doc.text"
-                    )
-                }
-
-                Button {
-                    viewModel.openUploadFileDialog()
-                } label: {
-                    Label(
-                        PasserelleL10n.string(forKey: "action_upload_files"),
-                        systemImage: "icloud.and.arrow.up"
-                    )
-                }
-            } label: {
-                Image(systemName: "plus")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(colors.onPrimaryContainer)
-                    .frame(width: 56, height: 56)
-                    .passerelleGlassCapsule(prominence: .tintedPrimary, interactive: true)
-            }
-            .accessibilityLabel(PasserelleL10n.string(forKey: "action_share"))
         }
     }
 

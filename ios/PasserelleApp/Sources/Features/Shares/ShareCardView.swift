@@ -5,7 +5,7 @@ import PasserelleDomain
 import PasserellePresentation
 import SwiftUI
 
-/// Card presenting a single `ShareLink` with status pill, quota/expiry metadata, and Liquid Glass action strip.
+/// Clean iOS 26 card presenting a `ShareLink` with status pill, metadata, and Liquid Glass action strip.
 struct ShareCardView: View {
     let share: PasserelleDomain.ShareLink
     let onCopyLink: () -> Void
@@ -17,120 +17,136 @@ struct ShareCardView: View {
     @Environment(\.passerelleColors) private var colors
 
     var body: some View {
-        PasserelleSurfaceCard(useGlass: false) {
-            VStack(alignment: .leading, spacing: PasserelleSpacing.sm) {
-                HStack(alignment: .top, spacing: PasserelleSpacing.sm) {
-                    PasserelleIconBadge(
-                        systemName: iconName,
-                        containerColor: colors.primaryContainer,
-                        contentColor: colors.primary
-                    )
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(share.targetName)
-                            .passerelleTypography(PasserelleTypography.titleSmall)
-                            .foregroundStyle(colors.onSurface)
-                            .lineLimit(1)
+        VStack(alignment: .leading, spacing: PasserelleSpacing.sm) {
+            HStack(alignment: .top, spacing: PasserelleSpacing.sm) {
+                PasserelleIconBadge(
+                    systemName: iconName,
+                    containerColor: colors.primaryContainer,
+                    contentColor: colors.primary,
+                    size: 42,
+                    iconSize: 18
+                )
 
-                        Text("/d/\(share.slug)")
-                            .font(.system(.caption, design: .monospaced))
-                            .foregroundStyle(colors.primary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer(minLength: 0)
-
-                    statusPill
-                }
-
-                HStack(spacing: PasserelleSpacing.sm) {
-                    Text(downloadsLabel)
-                        .passerelleTypography(PasserelleTypography.bodySmall)
-                        .foregroundStyle(colors.onSurfaceVariant)
-
-                    if let expiresAt = share.expiresAt {
-                        Text("·")
-                            .foregroundStyle(colors.outline)
-                        Text(
-                            PasserelleL10n.string(
-                                forKey: "shares_expires_prefix",
-                                arguments: [PasserelleFormat.relativeDate(expiresAt)]
-                            )
-                        )
-                        .passerelleTypography(PasserelleTypography.bodySmall)
-                        .foregroundStyle(colors.onSurfaceVariant)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(share.targetName)
+                        .passerelleTypography(PasserelleTypography.titleSmall)
+                        .foregroundStyle(colors.onSurface)
                         .lineLimit(1)
-                    }
+
+                    Text("/d/\(share.slug)")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(colors.primary)
+                        .lineLimit(1)
                 }
 
-                HStack(spacing: PasserelleSpacing.xs) {
-                    if share.hasPassword {
-                        PasserelleStatusPill(
-                            label: PasserelleL10n.string(forKey: "shares_protected_password"),
-                            tone: .neutral
-                        )
-                    }
-                    if share.isDirectory {
-                        PasserelleStatusPill(
-                            label: PasserelleL10n.string(forKey: "shares_zip_archive"),
-                            tone: .neutral
-                        )
-                    }
-                    if share.kind == .collection {
-                        PasserelleStatusPill(
-                            label: PasserelleL10n.string(
-                                forKey: "collection_badge",
-                                arguments: [Int64(share.collectionItemCount)]
-                            ),
-                            tone: .primary
-                        )
-                    }
-                    if share.isEncrypted {
-                        PasserelleStatusPill(label: "E2EE", tone: .primary)
-                    }
-                    if let creator = share.createdByUsername, !creator.isEmpty {
-                        PasserelleStatusPill(
-                            label: PasserelleL10n.string(forKey: "share_created_by", arguments: [creator]),
-                            tone: .neutral
-                        )
-                    }
-                }
+                Spacer(minLength: 0)
 
-                PasserelleActionStrip {
-                    stripButton(
-                        title: PasserelleL10n.string(forKey: "action_copy_link"),
-                        systemName: "doc.on.doc",
-                        action: onCopyLink
+                statusPill
+            }
+
+            HStack(spacing: PasserelleSpacing.sm) {
+                Text(downloadsLabel)
+                    .passerelleTypography(PasserelleTypography.bodySmall)
+                    .foregroundStyle(colors.onSurfaceVariant)
+
+                if let expiresAt = share.expiresAt {
+                    Text("·")
+                        .foregroundStyle(colors.outline)
+                    Text(
+                        PasserelleL10n.string(
+                            forKey: "shares_expires_prefix",
+                            arguments: [PasserelleFormat.relativeDate(expiresAt)]
+                        )
                     )
-                    Spacer(minLength: 0)
-                    stripButton(
-                        title: PasserelleL10n.string(forKey: "action_share"),
-                        systemName: "square.and.arrow.up",
-                        action: onShareLink
-                    )
-                    Spacer(minLength: 0)
-                    stripButton(
-                        title: PasserelleL10n.string(forKey: "action_qr_code"),
-                        systemName: "qrcode",
-                        action: onOpenQr
-                    )
-                    Spacer(minLength: 0)
-                    stripButton(
-                        title: PasserelleL10n.string(forKey: "action_edit"),
-                        systemName: "pencil",
-                        action: onEdit
-                    )
-                    Spacer(minLength: 0)
-                    stripButton(
-                        title: PasserelleL10n.string(forKey: "action_delete"),
-                        systemName: "trash",
-                        tint: colors.error,
-                        action: onDelete
-                    )
+                    .passerelleTypography(PasserelleTypography.bodySmall)
+                    .foregroundStyle(colors.onSurfaceVariant)
+                    .lineLimit(1)
                 }
             }
-            .padding(PasserelleSpacing.md)
+
+            if hasMetaBadges {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: PasserelleSpacing.xs) {
+                        if share.hasPassword {
+                            PasserelleStatusPill(
+                                label: PasserelleL10n.string(forKey: "shares_protected_password"),
+                                tone: .neutral
+                            )
+                        }
+                        if share.isDirectory {
+                            PasserelleStatusPill(
+                                label: PasserelleL10n.string(forKey: "shares_zip_archive"),
+                                tone: .neutral
+                            )
+                        }
+                        if share.kind == .collection {
+                            PasserelleStatusPill(
+                                label: PasserelleL10n.string(
+                                    forKey: "collection_badge",
+                                    arguments: [Int64(share.collectionItemCount)]
+                                ),
+                                tone: .primary
+                            )
+                        }
+                        if share.isEncrypted {
+                            PasserelleStatusPill(label: "E2EE", tone: .primary)
+                        }
+                        if let creator = share.createdByUsername, !creator.isEmpty {
+                            PasserelleStatusPill(
+                                label: PasserelleL10n.string(forKey: "share_created_by", arguments: [creator]),
+                                tone: .neutral
+                            )
+                        }
+                    }
+                }
+            }
+
+            PasserelleActionStrip {
+                stripButton(
+                    title: PasserelleL10n.string(forKey: "action_copy_link"),
+                    systemName: "doc.on.doc",
+                    action: onCopyLink
+                )
+                Spacer(minLength: 0)
+                stripButton(
+                    title: PasserelleL10n.string(forKey: "action_share"),
+                    systemName: "square.and.arrow.up",
+                    action: onShareLink
+                )
+                Spacer(minLength: 0)
+                stripButton(
+                    title: PasserelleL10n.string(forKey: "action_qr_code"),
+                    systemName: "qrcode",
+                    action: onOpenQr
+                )
+                Spacer(minLength: 0)
+                stripButton(
+                    title: PasserelleL10n.string(forKey: "action_edit"),
+                    systemName: "pencil",
+                    action: onEdit
+                )
+                Spacer(minLength: 0)
+                stripButton(
+                    title: PasserelleL10n.string(forKey: "action_delete"),
+                    systemName: "trash",
+                    tint: colors.error,
+                    action: onDelete
+                )
+            }
         }
+        .padding(PasserelleSpacing.md)
+        .background(colors.secondarySystemGroupedBackground, in: shape)
+        .shadow(color: colors.onSurface.opacity(0.05), radius: 8, x: 0, y: 2)
+    }
+
+    private var hasMetaBadges: Bool {
+        share.hasPassword ||
+            share.isDirectory ||
+            share.kind == .collection ||
+            share.isEncrypted ||
+            (share.createdByUsername?.isEmpty == false)
     }
 
     private var iconName: String {
@@ -193,7 +209,7 @@ struct ShareCardView: View {
     }
 }
 
-/// Card presenting a single `FileRequest` with status pill, destination folder, quota, and action strip.
+/// Clean iOS 26 card presenting a `FileRequest` with status pill, destination folder, and action strip.
 struct FileRequestCardView: View {
     let request: FileRequest
     let onCopyLink: () -> Void
@@ -205,82 +221,86 @@ struct FileRequestCardView: View {
     @Environment(\.passerelleColors) private var colors
 
     var body: some View {
-        PasserelleSurfaceCard(useGlass: false) {
-            VStack(alignment: .leading, spacing: PasserelleSpacing.sm) {
-                HStack(alignment: .top, spacing: PasserelleSpacing.sm) {
-                    PasserelleIconBadge(
-                        systemName: "tray.and.arrow.down.fill",
-                        containerColor: colors.primaryContainer,
-                        contentColor: colors.primary
-                    )
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(request.title)
-                            .passerelleTypography(PasserelleTypography.titleSmall)
-                            .foregroundStyle(colors.onSurface)
-                            .lineLimit(1)
+        VStack(alignment: .leading, spacing: PasserelleSpacing.sm) {
+            HStack(alignment: .top, spacing: PasserelleSpacing.sm) {
+                PasserelleIconBadge(
+                    systemName: "tray.and.arrow.down.fill",
+                    containerColor: colors.primaryContainer,
+                    contentColor: colors.primary,
+                    size: 42,
+                    iconSize: 18
+                )
 
-                        Text(
-                            PasserelleL10n.string(
-                                forKey: "requests_destination_label",
-                                arguments: [request.destinationPath]
-                            )
-                        )
-                        .passerelleTypography(PasserelleTypography.bodySmall)
-                        .foregroundStyle(colors.onSurfaceVariant)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(request.title)
+                        .passerelleTypography(PasserelleTypography.titleSmall)
+                        .foregroundStyle(colors.onSurface)
                         .lineLimit(1)
-                    }
 
-                    Spacer(minLength: 0)
-
-                    statusPill
-                }
-
-                Text(filesCountLabel)
+                    Text(
+                        PasserelleL10n.string(
+                            forKey: "requests_destination_label",
+                            arguments: [request.destinationPath]
+                        )
+                    )
                     .passerelleTypography(PasserelleTypography.bodySmall)
                     .foregroundStyle(colors.onSurfaceVariant)
-
-                if !request.allowedExtensions.isEmpty {
-                    Text(request.allowedExtensions.joined(separator: ", "))
-                        .font(.system(.caption2, design: .monospaced))
-                        .foregroundStyle(colors.onSurfaceVariant)
+                    .lineLimit(1)
                 }
 
-                PasserelleActionStrip {
-                    stripButton(
-                        title: PasserelleL10n.string(forKey: "action_copy_link"),
-                        systemName: "doc.on.doc",
-                        action: onCopyLink
-                    )
-                    Spacer(minLength: 0)
-                    stripButton(
-                        title: PasserelleL10n.string(forKey: "action_share"),
-                        systemName: "square.and.arrow.up",
-                        action: onShareLink
-                    )
-                    Spacer(minLength: 0)
-                    stripButton(
-                        title: PasserelleL10n.string(forKey: "action_qr_code"),
-                        systemName: "qrcode",
-                        action: onOpenQr
-                    )
-                    Spacer(minLength: 0)
-                    stripButton(
-                        title: PasserelleL10n.string(forKey: "action_edit"),
-                        systemName: "pencil",
-                        action: onEdit
-                    )
-                    Spacer(minLength: 0)
-                    stripButton(
-                        title: PasserelleL10n.string(forKey: "action_delete"),
-                        systemName: "trash",
-                        tint: colors.error,
-                        action: onDelete
-                    )
-                }
+                Spacer(minLength: 0)
+
+                statusPill
             }
-            .padding(PasserelleSpacing.md)
+
+            Text(filesCountLabel)
+                .passerelleTypography(PasserelleTypography.bodySmall)
+                .foregroundStyle(colors.onSurfaceVariant)
+
+            if !request.allowedExtensions.isEmpty {
+                Text(request.allowedExtensions.joined(separator: ", "))
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(colors.onSurfaceVariant)
+            }
+
+            PasserelleActionStrip {
+                stripButton(
+                    title: PasserelleL10n.string(forKey: "action_copy_link"),
+                    systemName: "doc.on.doc",
+                    action: onCopyLink
+                )
+                Spacer(minLength: 0)
+                stripButton(
+                    title: PasserelleL10n.string(forKey: "action_share"),
+                    systemName: "square.and.arrow.up",
+                    action: onShareLink
+                )
+                Spacer(minLength: 0)
+                stripButton(
+                    title: PasserelleL10n.string(forKey: "action_qr_code"),
+                    systemName: "qrcode",
+                    action: onOpenQr
+                )
+                Spacer(minLength: 0)
+                stripButton(
+                    title: PasserelleL10n.string(forKey: "action_edit"),
+                    systemName: "pencil",
+                    action: onEdit
+                )
+                Spacer(minLength: 0)
+                stripButton(
+                    title: PasserelleL10n.string(forKey: "action_delete"),
+                    systemName: "trash",
+                    tint: colors.error,
+                    action: onDelete
+                )
+            }
         }
+        .padding(PasserelleSpacing.md)
+        .background(colors.secondarySystemGroupedBackground, in: shape)
+        .shadow(color: colors.onSurface.opacity(0.05), radius: 8, x: 0, y: 2)
     }
 
     private var statusPill: some View {

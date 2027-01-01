@@ -5,7 +5,7 @@ import PasserelleDomain
 import PasserellePresentation
 import SwiftUI
 
-/// File/folder inspector and custom share creation drawer.
+/// Native iOS inset-grouped file/folder inspector and custom share creation panel.
 struct FileInspectorPanel: View {
     let item: FileItem
     let state: FilesUiState
@@ -30,34 +30,34 @@ struct FileInspectorPanel: View {
     let onCreateFileRequest: () -> Void
 
     @Environment(\.passerelleColors) private var colors
+    @State private var isPasswordRevealed = false
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: PasserelleSpacing.md) {
-                headerSection
+        List {
+            headerAndQuickActionsSection
 
-                quickActionsSection
-
-                if let created = state.lastCreatedShare, created.relativePath == item.path {
-                    createdShareSection(created)
-                }
-
-                existingSharesSection
-
-                createShareFormSection
+            if let created = state.lastCreatedShare, created.relativePath == item.path {
+                createdShareSection(created)
             }
-            .padding(PasserelleSpacing.md)
+
+            if state.isLoadingSelectedShares || !state.selectedItemShares.isEmpty {
+                existingSharesSection
+            }
+
+            createShareFormSection
         }
-        .background(colors.background)
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(colors.systemGroupedBackground)
     }
 
-    private var headerSection: some View {
-        PasserelleSurfaceCard(useGlass: true) {
+    private var headerAndQuickActionsSection: some View {
+        Section {
             HStack(spacing: PasserelleSpacing.sm) {
                 FileItemVisuals.thumbnailOrBadge(
                     item: item,
                     thumbnailData: state.thumbnails[item.path],
-                    size: 48,
+                    size: 52,
                     colors: colors
                 )
 
@@ -82,326 +82,274 @@ struct FileInspectorPanel: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(PasserelleL10n.string(forKey: "action_close"))
             }
-            .padding(PasserelleSpacing.md)
-        }
-    }
+            .padding(.vertical, 4)
 
-    private var quickActionsSection: some View {
-        VStack(alignment: .leading, spacing: PasserelleSpacing.sm) {
-            Button(action: onQuickShare) {
-                Label(PasserelleL10n.string(forKey: "files_share_action_quick"), systemImage: "link.badge.plus")
+            VStack(spacing: PasserelleSpacing.sm) {
+                Button(action: onQuickShare) {
+                    Label(
+                        PasserelleL10n.string(forKey: "files_share_action_quick"),
+                        systemImage: "link.badge.plus"
+                    )
                     .passerelleTypography(PasserelleTypography.labelLarge)
-                    .foregroundStyle(colors.onPrimary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .background(colors.primary, in: Capsule(style: .continuous))
-            }
-            .buttonStyle(.plain)
+                    .padding(.vertical, 4)
+                }
+                .passerelleProminentGlassButton(tint: colors.primary)
+                .controlSize(.large)
 
-            LazyVGrid(
-                columns: [GridItem(.adaptive(minimum: 120), spacing: PasserelleSpacing.xs)],
-                spacing: PasserelleSpacing.xs
-            ) {
-                if !item.isDirectory {
-                    actionChip(title: PasserelleL10n.string(forKey: "action_download"), systemName: "arrow.down.circle", action: onDownload)
+                if !item.isDirectory || isPreviewableFile(item) {
+                    PasserelleGlassContainer(spacing: 8) {
+                        HStack(spacing: PasserelleSpacing.sm) {
+                            if !item.isDirectory {
+                                Button(action: onDownload) {
+                                    Label(
+                                        PasserelleL10n.string(forKey: "action_download"),
+                                        systemImage: "arrow.down.circle"
+                                    )
+                                    .passerelleTypography(PasserelleTypography.labelMedium)
+                                    .frame(maxWidth: .infinity)
+                                }
+                                .passerelleGlassButton()
+                            }
+
+                            if isPreviewableFile(item) {
+                                Button(action: onPreview) {
+                                    Label(
+                                        PasserelleL10n.string(forKey: "action_preview"),
+                                        systemImage: "eye"
+                                    )
+                                    .passerelleTypography(PasserelleTypography.labelMedium)
+                                    .frame(maxWidth: .infinity)
+                                }
+                                .passerelleGlassButton()
+                            }
+                        }
+                    }
                 }
-                if isPreviewableFile(item) {
-                    actionChip(title: PasserelleL10n.string(forKey: "action_preview"), systemName: "eye", action: onPreview)
+            }
+            .padding(.vertical, 4)
+
+            if isEditableTextFile(item) {
+                Button(action: onOpenEditor) {
+                    Label(PasserelleL10n.string(forKey: "action_open_editor"), systemImage: "doc.text")
                 }
-                if isEditableTextFile(item) {
-                    actionChip(title: PasserelleL10n.string(forKey: "action_open_editor"), systemName: "doc.text", action: onOpenEditor)
+            }
+            if state.isSearchActive {
+                Button(action: onOpenParentFolder) {
+                    Label(PasserelleL10n.string(forKey: "files_open_parent_folder"), systemImage: "folder")
                 }
-                if state.isSearchActive {
-                    actionChip(
-                        title: PasserelleL10n.string(forKey: "files_open_parent_folder"),
-                        systemName: "folder",
-                        action: onOpenParentFolder
+            }
+            if item.isDirectory && item.isWritable {
+                Button(action: onCreateFileRequest) {
+                    Label(
+                        PasserelleL10n.string(forKey: "requests_create_action"),
+                        systemImage: "tray.and.arrow.down"
                     )
                 }
-                if item.isDirectory && item.isWritable {
-                    actionChip(
-                        title: PasserelleL10n.string(forKey: "requests_create_action"),
-                        systemName: "tray.and.arrow.down",
-                        action: onCreateFileRequest
-                    )
+            }
+            if state.canRenameItem(item) {
+                Button(action: onRename) {
+                    Label(PasserelleL10n.string(forKey: "action_rename"), systemImage: "pencil")
                 }
-                if state.canRenameItem(item) {
-                    actionChip(title: PasserelleL10n.string(forKey: "action_rename"), systemName: "pencil", action: onRename)
-                }
-                if state.canDeleteItem(item) {
-                    actionChip(
-                        title: PasserelleL10n.string(forKey: "action_delete"),
-                        systemName: "trash",
-                        isDestructive: true,
-                        action: onDelete
-                    )
+            }
+            if state.canDeleteItem(item) {
+                Button(role: .destructive, action: onDelete) {
+                    Label(PasserelleL10n.string(forKey: "action_delete"), systemImage: "trash")
                 }
             }
         }
-    }
-
-    private func actionChip(
-        title: String,
-        systemName: String,
-        isDestructive: Bool = false,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: systemName)
-                .passerelleTypography(PasserelleTypography.labelMedium)
-                .foregroundStyle(isDestructive ? colors.error : colors.onSurface)
-                .lineLimit(1)
-                .padding(.horizontal, PasserelleSpacing.sm)
-                .padding(.vertical, PasserelleSpacing.xs + 2)
-                .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(PasserelleGlassButtonStyle(prominence: isDestructive ? .tintedDanger : .regular))
     }
 
     private func createdShareSection(_ share: PasserelleDomain.ShareLink) -> some View {
-        PasserelleSurfaceCard(selected: true, useGlass: true) {
+        Section(PasserelleL10n.string(forKey: "files_share_created_title")) {
             VStack(alignment: .leading, spacing: PasserelleSpacing.sm) {
-                Text(PasserelleL10n.string(forKey: "files_share_created_title"))
-                    .passerelleTypography(PasserelleTypography.titleSmall)
-                    .foregroundStyle(colors.primary)
-
                 Text(share.publicUrl)
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(colors.onSurface)
+                    .foregroundStyle(colors.primary)
                     .textSelection(.enabled)
 
-                PasserelleActionStrip {
-                    Button {
-                        onCopyLink(share.publicUrl)
-                    } label: {
-                        Label(PasserelleL10n.string(forKey: "action_copy_link"), systemImage: "doc.on.doc")
-                            .passerelleTypography(PasserelleTypography.labelMedium)
-                    }
-                    .buttonStyle(.plain)
-
-                    Spacer()
-
-                    Button {
-                        onShareLink(share)
-                    } label: {
-                        Label(PasserelleL10n.string(forKey: "action_share"), systemImage: "square.and.arrow.up")
-                            .passerelleTypography(PasserelleTypography.labelMedium)
-                    }
-                    .buttonStyle(.plain)
-
-                    Spacer()
-
-                    Button {
-                        onOpenQr(share)
-                    } label: {
-                        Label(PasserelleL10n.string(forKey: "action_qr_code"), systemImage: "qrcode")
-                            .passerelleTypography(PasserelleTypography.labelMedium)
-                    }
-                    .buttonStyle(.plain)
-                }
+                shareActionStrip(for: share)
             }
-            .padding(PasserelleSpacing.md)
+            .padding(.vertical, 4)
         }
     }
 
     @ViewBuilder
     private var existingSharesSection: some View {
-        if state.isLoadingSelectedShares {
-            ProgressView()
-                .frame(maxWidth: .infinity)
-        } else if !state.selectedItemShares.isEmpty {
-            VStack(alignment: .leading, spacing: PasserelleSpacing.sm) {
-                Text(
-                    PasserelleL10n.string(
-                        forKey: "files_existing_shares",
-                        arguments: [Int64(state.selectedItemShares.count)]
-                    )
-                )
-                .passerelleTypography(PasserelleTypography.titleSmall)
-                .foregroundStyle(colors.onSurface)
-
+        Section(
+            PasserelleL10n.string(
+                forKey: "files_existing_shares",
+                arguments: [Int64(state.selectedItemShares.count)]
+            )
+        ) {
+            if state.isLoadingSelectedShares {
+                HStack {
+                    Spacer()
+                    ProgressView()
+                    Spacer()
+                }
+            } else {
                 ForEach(state.selectedItemShares) { share in
-                    PasserelleSurfaceCard(useGlass: false) {
-                        VStack(alignment: .leading, spacing: PasserelleSpacing.xs) {
-                            HStack {
-                                Text("/d/\(share.slug)")
-                                    .passerelleTypography(PasserelleTypography.labelLarge)
-                                    .foregroundStyle(colors.primary)
-                                Spacer()
-                                if share.hasPassword {
-                                    Image(systemName: "lock.fill")
-                                        .font(.system(size: 12))
-                                        .foregroundStyle(colors.onSurfaceVariant)
-                                }
-                            }
-
-                            PasserelleActionStrip {
-                                Button {
-                                    onCopyLink(share.publicUrl)
-                                } label: {
-                                    Label(PasserelleL10n.string(forKey: "action_copy_link"), systemImage: "doc.on.doc")
-                                        .passerelleTypography(PasserelleTypography.labelSmall)
-                                }
-                                .buttonStyle(.plain)
-                                Spacer()
-                                Button {
-                                    onShareLink(share)
-                                } label: {
-                                    Label(PasserelleL10n.string(forKey: "action_share"), systemImage: "square.and.arrow.up")
-                                        .passerelleTypography(PasserelleTypography.labelSmall)
-                                }
-                                .buttonStyle(.plain)
-                                Spacer()
-                                Button {
-                                    onOpenQr(share)
-                                } label: {
-                                    Label(PasserelleL10n.string(forKey: "action_qr_code"), systemImage: "qrcode")
-                                        .passerelleTypography(PasserelleTypography.labelSmall)
-                                }
-                                .buttonStyle(.plain)
+                    VStack(alignment: .leading, spacing: PasserelleSpacing.xs) {
+                        HStack {
+                            Text("/d/\(share.slug)")
+                                .font(.system(.subheadline, design: .monospaced, weight: .semibold))
+                                .foregroundStyle(colors.primary)
+                            Spacer()
+                            if share.hasPassword {
+                                Image(systemName: "lock.fill")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(colors.onSurfaceVariant)
                             }
                         }
-                        .padding(PasserelleSpacing.sm)
+
+                        shareActionStrip(for: share)
                     }
+                    .padding(.vertical, 4)
                 }
             }
         }
     }
 
+    private func shareActionStrip(for share: PasserelleDomain.ShareLink) -> some View {
+        PasserelleActionStrip {
+            Button {
+                onCopyLink(share.publicUrl)
+            } label: {
+                Label(PasserelleL10n.string(forKey: "action_copy_link"), systemImage: "doc.on.doc")
+                    .passerelleTypography(PasserelleTypography.labelSmall)
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 0)
+
+            Button {
+                onShareLink(share)
+            } label: {
+                Label(PasserelleL10n.string(forKey: "action_share"), systemImage: "square.and.arrow.up")
+                    .passerelleTypography(PasserelleTypography.labelSmall)
+            }
+            .buttonStyle(.plain)
+
+            Spacer(minLength: 0)
+
+            Button {
+                onOpenQr(share)
+            } label: {
+                Label(PasserelleL10n.string(forKey: "action_qr_code"), systemImage: "qrcode")
+                    .passerelleTypography(PasserelleTypography.labelSmall)
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
     private var createShareFormSection: some View {
         let form = state.createShareForm
-        let shape = RoundedRectangle(cornerRadius: CGFloat(PasserelleShapes.small), style: .continuous)
 
-        return PasserelleSurfaceCard(useGlass: false) {
-            VStack(alignment: .leading, spacing: PasserelleSpacing.sm) {
-                Text(
-                    PasserelleL10n.string(
-                        forKey: "files_create_share_title",
-                        arguments: [item.name]
-                    )
-                )
-                .passerelleTypography(PasserelleTypography.titleSmall)
-                .foregroundStyle(colors.onSurface)
+        return Section(
+            PasserelleL10n.string(
+                forKey: "files_create_share_title",
+                arguments: [item.name]
+            )
+        ) {
+            Picker(
+                PasserelleL10n.string(forKey: "files_expiry_label"),
+                selection: Binding(get: { form.expiryPreset }, set: onExpiryChanged)
+            ) {
+                ForEach(ExpiryPreset.allCases, id: \.self) { preset in
+                    Text(expiryLabel(preset)).tag(preset)
+                }
+            }
+            .pickerStyle(.menu)
 
-                Text(PasserelleL10n.string(forKey: "files_expiry_label"))
-                    .passerelleTypography(PasserelleTypography.labelMedium)
-                    .foregroundStyle(colors.onSurfaceVariant)
+            Picker(
+                PasserelleL10n.string(forKey: "files_quota_label"),
+                selection: Binding(get: { form.quotaPreset }, set: onQuotaChanged)
+            ) {
+                ForEach(QuotaPreset.allCases, id: \.self) { preset in
+                    Text(quotaLabel(preset)).tag(preset)
+                }
+            }
+            .pickerStyle(.menu)
 
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: PasserelleSpacing.xs) {
-                        ForEach(ExpiryPreset.allCases, id: \.self) { preset in
-                            PasserelleFilterPill(
-                                label: expiryLabel(preset),
-                                selected: form.expiryPreset == preset,
-                                showCheckOnSelected: true
-                            ) {
-                                onExpiryChanged(preset)
-                            }
-                        }
+            TextField(
+                PasserelleL10n.string(forKey: "files_quota_custom"),
+                text: Binding(get: { form.customQuotaText }, set: onCustomQuotaChanged)
+            )
+            #if os(iOS)
+            .keyboardType(.numberPad)
+            #endif
+
+            HStack(spacing: PasserelleSpacing.sm) {
+                Group {
+                    if isPasswordRevealed {
+                        TextField(
+                            PasserelleL10n.string(forKey: "files_password_optional"),
+                            text: Binding(get: { form.password }, set: onPasswordChanged)
+                        )
+                    } else {
+                        SecureField(
+                            PasserelleL10n.string(forKey: "files_password_optional"),
+                            text: Binding(get: { form.password }, set: onPasswordChanged)
+                        )
                     }
                 }
-
-                Text(PasserelleL10n.string(forKey: "files_quota_label"))
-                    .passerelleTypography(PasserelleTypography.labelMedium)
-                    .foregroundStyle(colors.onSurfaceVariant)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: PasserelleSpacing.xs) {
-                        ForEach(QuotaPreset.allCases, id: \.self) { preset in
-                            PasserelleFilterPill(
-                                label: quotaLabel(preset),
-                                selected: form.customQuotaText.isEmpty && form.quotaPreset == preset,
-                                showCheckOnSelected: true
-                            ) {
-                                onQuotaChanged(preset)
-                            }
-                        }
-                    }
-                }
-
-                TextField(
-                    PasserelleL10n.string(forKey: "files_quota_custom"),
-                    text: Binding(
-                        get: { form.customQuotaText },
-                        set: onCustomQuotaChanged
-                    )
-                )
-                .passerelleTypography(PasserelleTypography.bodyMedium)
-                .textFieldStyle(.plain)
-                #if os(iOS)
-                .keyboardType(.numberPad)
-                #endif
-                .padding(.horizontal, PasserelleSpacing.sm)
-                .frame(height: 40)
-                .background(colors.surfaceContainerLowest, in: shape)
-                .overlay {
-                    shape.strokeBorder(colors.outlineVariant, lineWidth: 1)
-                }
-
-                PasserellePasswordField(
-                    title: PasserelleL10n.string(forKey: "files_password_optional"),
-                    text: Binding(
-                        get: { form.password },
-                        set: onPasswordChanged
-                    )
-                )
-
-                TextField(
-                    PasserelleL10n.string(forKey: "files_custom_slug_optional"),
-                    text: Binding(
-                        get: { form.customSlug },
-                        set: onCustomSlugChanged
-                    )
-                )
-                .passerelleTypography(PasserelleTypography.bodyMedium)
-                .textFieldStyle(.plain)
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 #endif
                 .autocorrectionDisabled()
-                .padding(.horizontal, PasserelleSpacing.sm)
-                .frame(height: 42)
-                .background(colors.surfaceContainerLowest, in: shape)
-                .overlay {
-                    shape.strokeBorder(colors.outlineVariant, lineWidth: 1)
-                }
 
-                if item.isDirectory {
-                    Toggle(
-                        PasserelleL10n.string(forKey: "share_allow_folder_browse"),
-                        isOn: Binding(
-                            get: { form.allowFolderBrowse },
-                            set: onAllowFolderBrowseChanged
-                        )
-                    )
-                    .passerelleTypography(PasserelleTypography.bodyMedium)
-                    .tint(colors.primary)
-                }
-
-                if let error = form.error {
-                    PasserelleErrorBanner(message: error.resolveMessage())
-                }
-
-                Button(action: onCreateShare) {
-                    Group {
-                        if form.isSubmitting {
-                            ProgressView()
-                                .controlSize(.small)
-                                .tint(colors.onPrimary)
-                        } else {
-                            Text(PasserelleL10n.string(forKey: "files_create_share_button"))
-                        }
-                    }
-                    .passerelleTypography(PasserelleTypography.labelLarge)
-                    .foregroundStyle(colors.onPrimary)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 44)
-                    .background(colors.primary, in: Capsule(style: .continuous))
+                Button {
+                    isPasswordRevealed.toggle()
+                } label: {
+                    Image(systemName: isPasswordRevealed ? "eye.slash" : "eye")
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(colors.onSurfaceVariant)
                 }
                 .buttonStyle(.plain)
-                .disabled(form.isSubmitting)
+                .accessibilityLabel(
+                    PasserelleL10n.string(forKey: isPasswordRevealed ? "auth_hide_password" : "auth_show_password")
+                )
             }
-            .padding(PasserelleSpacing.md)
+
+            TextField(
+                PasserelleL10n.string(forKey: "files_custom_slug_optional"),
+                text: Binding(get: { form.customSlug }, set: onCustomSlugChanged)
+            )
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+            .autocorrectionDisabled()
+
+            if item.isDirectory {
+                Toggle(
+                    PasserelleL10n.string(forKey: "share_allow_folder_browse"),
+                    isOn: Binding(get: { form.allowFolderBrowse }, set: onAllowFolderBrowseChanged)
+                )
+                .tint(colors.primary)
+            }
+
+            if let error = form.error {
+                PasserelleErrorBanner(message: error.resolveMessage())
+            }
+
+            Button(action: onCreateShare) {
+                Group {
+                    if form.isSubmitting {
+                        ProgressView()
+                            .controlSize(.small)
+                    } else {
+                        Text(PasserelleL10n.string(forKey: "files_create_share_button"))
+                    }
+                }
+                .passerelleTypography(PasserelleTypography.labelLarge)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 4)
+            }
+            .passerelleProminentGlassButton(tint: colors.primary)
+            .controlSize(.large)
+            .disabled(form.isSubmitting)
+            .padding(.vertical, 4)
         }
     }
 

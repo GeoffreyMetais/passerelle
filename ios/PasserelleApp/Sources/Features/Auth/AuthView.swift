@@ -5,144 +5,124 @@ import PasserelleDomain
 import PasserellePresentation
 import SwiftUI
 
-/// Centered Liquid Glass authentication view supporting Login, Initial Admin Setup,
-/// Invite acceptance, and 2FA verification/onboarding.
+/// Centered iOS 26 Liquid Glass authentication sheet over `PasserelleAtmosphericBackdrop`,
+/// supporting Login, Initial Admin Setup, Invite acceptance, and 2FA verification/onboarding.
 struct AuthView: View {
     @Bindable var viewModel: AuthViewModel
     let isDemoMode: Bool
     let onEnterDemoMode: () -> Void
 
     @Environment(\.passerelleColors) private var colors
+    @State private var isPasswordRevealed = false
+    @State private var isConfirmPasswordRevealed = false
 
     var body: some View {
         let state = viewModel.state
 
-        ScrollView {
-            VStack(spacing: PasserelleSpacing.lg) {
-                Spacer(minLength: PasserelleSpacing.lg)
+        ZStack {
+            PasserelleAtmosphericBackdrop()
 
-                VStack(alignment: .leading, spacing: PasserelleSpacing.md) {
-                    headerSection(state: state)
+            ScrollView {
+                VStack(spacing: PasserelleSpacing.lg) {
+                    Spacer(minLength: PasserelleSpacing.lg)
 
-                    if state.mode == .twoFactorVerify {
-                        AuthTwoFactorVerifyView(
-                            state: state,
-                            onCodeChanged: { viewModel.onTwoFactorCodeChanged($0) },
-                            onToggleRecoveryCode: { viewModel.onToggleRecoveryCodeMode() },
-                            onAuthenticateWithSecurityKey: { viewModel.authenticateWithSecurityKey() },
-                            onSubmit: { viewModel.submit() },
-                            onCancel: { viewModel.cancelTwoFactor() }
-                        )
-                    } else if state.mode == .twoFactorSetupRequired {
-                        AuthTwoFactorOnboardingView(
-                            state: state,
-                            onTabChanged: { viewModel.onOnboardingTabChanged(useSecurityKey: $0) },
-                            onCodeChanged: { viewModel.onTwoFactorCodeChanged($0) },
-                            onKeyNameChanged: { viewModel.onOnboardingKeyNameChanged($0) },
-                            onCopySecret: { viewModel.copyOnboardingSecret() },
-                            onCopyRecoveryCodes: { viewModel.copyOnboardingRecoveryCodes() },
-                            onRegisterSecurityKey: { viewModel.registerOnboardingSecurityKey() },
-                            onSubmit: { viewModel.submit() },
-                            onFinishOnboarding: { viewModel.finishOnboarding() },
-                            onCancel: { viewModel.cancelTwoFactor() }
-                        )
-                    } else {
-                        credentialsForm(state: state)
-                    }
-                }
-                .padding(PasserelleSpacing.lg)
-                .frame(maxWidth: CGFloat(PasserelleLayout.maxFormWidth))
-                .passerelleGlassSurface(
-                    prominence: .regular,
-                    cornerRadius: CGFloat(PasserelleShapes.extraLarge)
-                )
+                    VStack(spacing: PasserelleSpacing.lg) {
+                        headerSection(state: state)
 
-                if !isDemoMode && (state.mode == .login || state.mode == .setup) {
-                    Button(action: onEnterDemoMode) {
-                        HStack(spacing: PasserelleSpacing.xs) {
-                            Image(systemName: "sparkles")
-                                .font(.system(size: 14, weight: .medium))
-                            Text(PasserelleL10n.string(forKey: "demo_mode_badge"))
-                                .passerelleTypography(PasserelleTypography.labelLarge)
+                        if state.mode == .twoFactorVerify {
+                            AuthTwoFactorVerifyView(
+                                state: state,
+                                onCodeChanged: { viewModel.onTwoFactorCodeChanged($0) },
+                                onToggleRecoveryCode: { viewModel.onToggleRecoveryCodeMode() },
+                                onAuthenticateWithSecurityKey: { viewModel.authenticateWithSecurityKey() },
+                                onSubmit: { viewModel.submit() },
+                                onCancel: { viewModel.cancelTwoFactor() }
+                            )
+                        } else if state.mode == .twoFactorSetupRequired {
+                            AuthTwoFactorOnboardingView(
+                                state: state,
+                                onTabChanged: { viewModel.onOnboardingTabChanged(useSecurityKey: $0) },
+                                onCodeChanged: { viewModel.onTwoFactorCodeChanged($0) },
+                                onKeyNameChanged: { viewModel.onOnboardingKeyNameChanged($0) },
+                                onCopySecret: { viewModel.copyOnboardingSecret() },
+                                onCopyRecoveryCodes: { viewModel.copyOnboardingRecoveryCodes() },
+                                onRegisterSecurityKey: { viewModel.registerOnboardingSecurityKey() },
+                                onSubmit: { viewModel.submit() },
+                                onFinishOnboarding: { viewModel.finishOnboarding() },
+                                onCancel: { viewModel.cancelTwoFactor() }
+                            )
+                        } else {
+                            credentialsForm(state: state)
                         }
-                        .foregroundStyle(colors.primary)
-                        .padding(.horizontal, PasserelleSpacing.md)
-                        .padding(.vertical, PasserelleSpacing.sm)
                     }
-                    .buttonStyle(PasserelleGlassButtonStyle(prominence: .clear))
-                }
+                    .padding(PasserelleSpacing.lg)
+                    .frame(maxWidth: 420)
+                    .passerelleGlassSurface(prominence: .regular, cornerRadius: 28)
 
-                Spacer(minLength: PasserelleSpacing.lg)
+                    if !isDemoMode && (state.mode == .login || state.mode == .setup) {
+                        Button(action: onEnterDemoMode) {
+                            Label(
+                                PasserelleL10n.string(forKey: "demo_mode_badge"),
+                                systemImage: "sparkles"
+                            )
+                            .passerelleTypography(PasserelleTypography.labelLarge)
+                            .padding(.horizontal, PasserelleSpacing.sm)
+                            .padding(.vertical, 4)
+                        }
+                        .passerelleGlassButton(tint: colors.primary)
+                        .controlSize(.regular)
+                    }
+
+                    Spacer(minLength: PasserelleSpacing.lg)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.horizontal, PasserelleSpacing.md)
             }
-            .frame(maxWidth: .infinity)
-            .padding(.horizontal, PasserelleSpacing.md)
         }
-        .background(colors.background.ignoresSafeArea())
     }
 
     @ViewBuilder
     private func headerSection(state: AuthUiState) -> some View {
-        VStack(alignment: .leading, spacing: PasserelleSpacing.xs) {
-            PasserelleBrandMark(
-                title: headerTitle(for: state.mode),
-                subtitle: PasserelleL10n.string(forKey: "app_tagline"),
-                iconSize: 40,
-                useGlassBadge: true
-            )
+        let iconShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
-            Text(headerSubtitle(for: state.mode))
-                .passerelleTypography(PasserelleTypography.bodyMedium)
-                .foregroundStyle(colors.onSurfaceVariant)
-                .padding(.top, PasserelleSpacing.xs)
+        VStack(alignment: .center, spacing: PasserelleSpacing.sm) {
+            Image("passerelle_logo")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 60, height: 60)
+                .clipShape(iconShape)
+                .shadow(color: colors.onSurface.opacity(0.14), radius: 12, x: 0, y: 6)
+                .accessibilityHidden(true)
+
+            VStack(spacing: PasserelleSpacing.xs) {
+                Text(headerTitle(for: state.mode))
+                    .font(.system(.title, design: .rounded, weight: .bold))
+                    .foregroundStyle(colors.onSurface)
+                    .multilineTextAlignment(.center)
+
+                Text(headerSubtitle(for: state.mode))
+                    .passerelleTypography(PasserelleTypography.bodyMedium)
+                    .foregroundStyle(colors.onSurfaceVariant)
+                    .multilineTextAlignment(.center)
+            }
         }
+        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
     private func credentialsForm(state: AuthUiState) -> some View {
+        let showCredentialRows = state.mode != .invite || state.invitePreview != nil
+        let showConfirmPassword = state.mode == .setup || state.mode == .invite
+
         VStack(alignment: .leading, spacing: PasserelleSpacing.md) {
-            if state.isServerUrlEditable {
-                serverUrlField(state: state)
-            }
+            groupedInputWell(
+                state: state,
+                showCredentialRows: showCredentialRows,
+                showConfirmPassword: showConfirmPassword
+            )
 
-            if state.mode == .invite {
-                inviteSection(state: state)
-            }
-
-            if state.mode != .invite || state.invitePreview != nil {
-                styledTextField(
-                    title: PasserelleL10n.string(forKey: "auth_username_label"),
-                    systemImage: "person",
-                    text: Binding(
-                        get: { state.username },
-                        set: { viewModel.onUsernameChanged($0) }
-                    ),
-                    isEnabled: !state.isLoading
-                )
-                #if os(iOS)
-                .textContentType(.username)
-                #endif
-
-                PasserellePasswordField(
-                    title: PasserelleL10n.string(forKey: "auth_password_label"),
-                    text: Binding(
-                        get: { state.password },
-                        set: { viewModel.onPasswordChanged($0) }
-                    ),
-                    isEnabled: !state.isLoading,
-                    leadingSystemImage: "lock"
-                )
-
-                if state.mode == .setup || state.mode == .invite {
-                    PasserellePasswordField(
-                        title: PasserelleL10n.string(forKey: "auth_confirm_password_label"),
-                        text: Binding(
-                            get: { state.confirmPassword },
-                            set: { viewModel.onConfirmPasswordChanged($0) }
-                        ),
-                        isEnabled: !state.isLoading,
-                        leadingSystemImage: "lock.shield"
-                    )
-                }
+            if state.mode == .invite, let preview = state.invitePreview {
+                invitePreviewBanner(preview: preview)
             }
 
             if let error = state.error {
@@ -156,19 +136,17 @@ struct AuthView: View {
                     if state.isLoading {
                         ProgressView()
                             .controlSize(.small)
-                            .tint(colors.onPrimary)
                         Text(PasserelleL10n.string(forKey: "auth_connecting"))
                     } else {
                         Text(submitButtonTitle(for: state))
                     }
                 }
                 .passerelleTypography(PasserelleTypography.labelLarge)
-                .foregroundStyle(colors.onPrimary)
                 .frame(maxWidth: .infinity)
-                .frame(height: 48)
-                .background(colors.primary, in: Capsule(style: .continuous))
+                .padding(.vertical, 4)
             }
-            .buttonStyle(.plain)
+            .passerelleProminentGlassButton(tint: colors.primary)
+            .controlSize(.large)
             .disabled(state.isLoading)
 
             if state.mode == .login {
@@ -177,10 +155,10 @@ struct AuthView: View {
                 } label: {
                     Text(PasserelleL10n.string(forKey: "auth_have_invite"))
                         .passerelleTypography(PasserelleTypography.labelLarge)
-                        .foregroundStyle(colors.primary)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
+                .tint(colors.primary)
                 .disabled(state.isLoading)
             } else if state.mode == .invite {
                 Button {
@@ -188,137 +166,252 @@ struct AuthView: View {
                 } label: {
                     Text(PasserelleL10n.string(forKey: "auth_back_to_login"))
                         .passerelleTypography(PasserelleTypography.labelLarge)
-                        .foregroundStyle(colors.primary)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
+                .tint(colors.primary)
                 .disabled(state.isLoading)
             }
         }
     }
 
-    @ViewBuilder
-    private func serverUrlField(state: AuthUiState) -> some View {
-        let shape = RoundedRectangle(cornerRadius: CGFloat(PasserelleShapes.small), style: .continuous)
-        VStack(alignment: .leading, spacing: PasserelleSpacing.xs) {
-            Text(PasserelleL10n.string(forKey: "auth_server_url_label"))
-                .passerelleTypography(PasserelleTypography.labelMedium)
-                .foregroundStyle(colors.onSurfaceVariant)
+    private func groupedInputWell(
+        state: AuthUiState,
+        showCredentialRows: Bool,
+        showConfirmPassword: Bool
+    ) -> some View {
+        let wellShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
-            HStack(spacing: PasserelleSpacing.sm) {
-                Image(systemName: "cloud")
-                    .font(.system(size: 16, weight: .medium))
-                    .foregroundStyle(colors.onSurfaceVariant)
-                    .accessibilityHidden(true)
+        return VStack(spacing: 0) {
+            if state.isServerUrlEditable {
+                serverUrlWellRow(state: state)
 
-                TextField(
-                    PasserelleL10n.string(forKey: "auth_server_url_placeholder"),
+                if state.mode == .invite || showCredentialRows {
+                    insetRowDivider
+                }
+            }
+
+            if state.mode == .invite {
+                inviteTokenWellRow(state: state)
+
+                if showCredentialRows {
+                    insetRowDivider
+                }
+            }
+
+            if showCredentialRows {
+                usernameWellRow(state: state)
+                insetRowDivider
+                passwordWellRow(
+                    title: PasserelleL10n.string(forKey: "auth_password_label"),
+                    systemImage: "lock",
                     text: Binding(
-                        get: { state.serverUrl },
-                        set: { viewModel.onServerUrlChanged($0) }
-                    )
+                        get: { state.password },
+                        set: { viewModel.onPasswordChanged($0) }
+                    ),
+                    isRevealed: $isPasswordRevealed,
+                    isEnabled: !state.isLoading
                 )
-                .passerelleTypography(PasserelleTypography.bodyLarge)
-                .foregroundStyle(colors.onSurface)
-                .textFieldStyle(.plain)
-                #if os(iOS)
-                .keyboardType(.URL)
-                .textInputAutocapitalization(.never)
-                #endif
-                .autocorrectionDisabled()
-                .disabled(state.isLoading)
-                .onSubmit {
+
+                if showConfirmPassword {
+                    insetRowDivider
+                    passwordWellRow(
+                        title: PasserelleL10n.string(forKey: "auth_confirm_password_label"),
+                        systemImage: "lock.shield",
+                        text: Binding(
+                            get: { state.confirmPassword },
+                            set: { viewModel.onConfirmPasswordChanged($0) }
+                        ),
+                        isRevealed: $isConfirmPasswordRevealed,
+                        isEnabled: !state.isLoading
+                    )
+                }
+            }
+        }
+        .background(colors.secondarySystemGroupedBackground.opacity(0.85), in: wellShape)
+        .clipShape(wellShape)
+    }
+
+    private var insetRowDivider: some View {
+        Divider()
+            .padding(.leading, 44)
+    }
+
+    private func serverUrlWellRow(state: AuthUiState) -> some View {
+        HStack(spacing: PasserelleSpacing.sm) {
+            Image(systemName: "globe")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(colors.onSurfaceVariant)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+
+            TextField(
+                PasserelleL10n.string(forKey: "auth_server_url_placeholder"),
+                text: Binding(
+                    get: { state.serverUrl },
+                    set: { viewModel.onServerUrlChanged($0) }
+                )
+            )
+            .passerelleTypography(PasserelleTypography.bodyLarge)
+            .foregroundStyle(colors.onSurface)
+            .textFieldStyle(.plain)
+            #if os(iOS)
+            .keyboardType(.URL)
+            .textInputAutocapitalization(.never)
+            #endif
+            .autocorrectionDisabled()
+            .disabled(state.isLoading)
+            .onSubmit {
+                viewModel.checkServerStatus()
+            }
+
+            if state.isCheckingStatus {
+                ProgressView()
+                    .controlSize(.small)
+            } else if !state.serverUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Button {
                     viewModel.checkServerStatus()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(colors.primary)
+                        .frame(width: 28, height: 28)
                 }
-
-                if state.isCheckingStatus {
-                    ProgressView()
-                        .controlSize(.small)
-                } else if !state.serverUrl.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    Button {
-                        viewModel.checkServerStatus()
-                    } label: {
-                        Image(systemName: "arrow.clockwise.circle")
-                            .font(.system(size: 16))
-                            .foregroundStyle(colors.primary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(PasserelleL10n.string(forKey: "auth_edit_server_url"))
-                }
-            }
-            .padding(.horizontal, PasserelleSpacing.md)
-            .frame(minHeight: 48)
-            .background(colors.surfaceContainerLowest, in: shape)
-            .overlay {
-                shape.strokeBorder(colors.outlineVariant, lineWidth: 1)
+                .buttonStyle(.plain)
+                .accessibilityLabel(PasserelleL10n.string(forKey: "auth_edit_server_url"))
             }
         }
+        .padding(.horizontal, PasserelleSpacing.md)
+        .frame(minHeight: 50)
     }
 
-    @ViewBuilder
-    private func inviteSection(state: AuthUiState) -> some View {
-        styledTextField(
-            title: PasserelleL10n.string(forKey: "auth_invite_token_label"),
-            systemImage: "ticket",
-            text: Binding(
-                get: { state.inviteTokenInput },
-                set: { viewModel.onInviteTokenChanged($0) }
-            ),
-            isEnabled: !state.isLoading
-        )
+    private func inviteTokenWellRow(state: AuthUiState) -> some View {
+        HStack(spacing: PasserelleSpacing.sm) {
+            Image(systemName: "ticket")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(colors.onSurfaceVariant)
+                .frame(width: 24)
+                .accessibilityHidden(true)
 
-        if let preview = state.invitePreview {
-            let roleLabel = preview.role == .admin
-                ? PasserelleL10n.string(forKey: "settings_role_admin")
-                : PasserelleL10n.string(forKey: "settings_role_user")
-            let foldersLabel = preview.rootPermissions.isEmpty
-                ? PasserelleL10n.string(forKey: "settings_user_no_folders")
-                : preview.rootPermissions.map(\.rootName).joined(separator: ", ")
-
-            PasserelleSurfaceCard(useGlass: false) {
-                VStack(alignment: .leading, spacing: PasserelleSpacing.xs) {
-                    Text(PasserelleL10n.string(forKey: "auth_invite_role_summary", arguments: [roleLabel]))
-                        .passerelleTypography(PasserelleTypography.labelLarge)
-                        .foregroundStyle(colors.onSurface)
-                    Text(PasserelleL10n.string(forKey: "auth_invite_folders_summary", arguments: [foldersLabel]))
-                        .passerelleTypography(PasserelleTypography.bodySmall)
-                        .foregroundStyle(colors.onSurfaceVariant)
-                }
-                .padding(PasserelleSpacing.sm)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            TextField(
+                PasserelleL10n.string(forKey: "auth_invite_token_label"),
+                text: Binding(
+                    get: { state.inviteTokenInput },
+                    set: { viewModel.onInviteTokenChanged($0) }
+                )
+            )
+            .passerelleTypography(PasserelleTypography.bodyLarge)
+            .foregroundStyle(colors.onSurface)
+            .textFieldStyle(.plain)
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+            .autocorrectionDisabled()
+            .disabled(state.isLoading)
         }
+        .padding(.horizontal, PasserelleSpacing.md)
+        .frame(minHeight: 50)
     }
 
-    private func styledTextField(
+    private func usernameWellRow(state: AuthUiState) -> some View {
+        HStack(spacing: PasserelleSpacing.sm) {
+            Image(systemName: "person")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(colors.onSurfaceVariant)
+                .frame(width: 24)
+                .accessibilityHidden(true)
+
+            TextField(
+                PasserelleL10n.string(forKey: "auth_username_label"),
+                text: Binding(
+                    get: { state.username },
+                    set: { viewModel.onUsernameChanged($0) }
+                )
+            )
+            .passerelleTypography(PasserelleTypography.bodyLarge)
+            .foregroundStyle(colors.onSurface)
+            .textFieldStyle(.plain)
+            #if os(iOS)
+            .textContentType(.username)
+            .textInputAutocapitalization(.never)
+            #endif
+            .autocorrectionDisabled()
+            .disabled(state.isLoading)
+        }
+        .padding(.horizontal, PasserelleSpacing.md)
+        .frame(minHeight: 50)
+    }
+
+    private func passwordWellRow(
         title: String,
         systemImage: String,
         text: Binding<String>,
+        isRevealed: Binding<Bool>,
         isEnabled: Bool
     ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: CGFloat(PasserelleShapes.small), style: .continuous)
+        let revealLabel = isRevealed.wrappedValue
+            ? PasserelleL10n.string(forKey: "auth_hide_password")
+            : PasserelleL10n.string(forKey: "auth_show_password")
+
         return HStack(spacing: PasserelleSpacing.sm) {
             Image(systemName: systemImage)
                 .font(.system(size: 16, weight: .medium))
                 .foregroundStyle(colors.onSurfaceVariant)
+                .frame(width: 24)
                 .accessibilityHidden(true)
 
-            TextField(title, text: text)
-                .passerelleTypography(PasserelleTypography.bodyLarge)
-                .foregroundStyle(colors.onSurface)
-                .textFieldStyle(.plain)
-                #if os(iOS)
-                .textInputAutocapitalization(.never)
-                #endif
-                .autocorrectionDisabled()
-                .disabled(!isEnabled)
+            Group {
+                if isRevealed.wrappedValue {
+                    TextField(title, text: text)
+                } else {
+                    SecureField(title, text: text)
+                }
+            }
+            .passerelleTypography(PasserelleTypography.bodyLarge)
+            .foregroundStyle(colors.onSurface)
+            .textFieldStyle(.plain)
+            #if os(iOS)
+            .textInputAutocapitalization(.never)
+            #endif
+            .autocorrectionDisabled()
+            .disabled(!isEnabled)
+
+            Button {
+                isRevealed.wrappedValue.toggle()
+            } label: {
+                Image(systemName: isRevealed.wrappedValue ? "eye.slash" : "eye")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(colors.onSurfaceVariant)
+                    .frame(width: 28, height: 28)
+            }
+            .buttonStyle(.plain)
+            .disabled(!isEnabled)
+            .accessibilityLabel(revealLabel)
         }
         .padding(.horizontal, PasserelleSpacing.md)
-        .frame(minHeight: 48)
-        .background(colors.surfaceContainerLowest, in: shape)
-        .overlay {
-            shape.strokeBorder(colors.outlineVariant, lineWidth: 1)
+        .frame(minHeight: 50)
+    }
+
+    private func invitePreviewBanner(preview: InvitePreview) -> some View {
+        let roleLabel = preview.role == .admin
+            ? PasserelleL10n.string(forKey: "settings_role_admin")
+            : PasserelleL10n.string(forKey: "settings_role_user")
+        let foldersLabel = preview.rootPermissions.isEmpty
+            ? PasserelleL10n.string(forKey: "settings_user_no_folders")
+            : preview.rootPermissions.map(\.rootName).joined(separator: ", ")
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+
+        return VStack(alignment: .leading, spacing: PasserelleSpacing.xs) {
+            Text(PasserelleL10n.string(forKey: "auth_invite_role_summary", arguments: [roleLabel]))
+                .passerelleTypography(PasserelleTypography.labelLarge)
+                .foregroundStyle(colors.onSurface)
+            Text(PasserelleL10n.string(forKey: "auth_invite_folders_summary", arguments: [foldersLabel]))
+                .passerelleTypography(PasserelleTypography.bodySmall)
+                .foregroundStyle(colors.onSurfaceVariant)
         }
+        .padding(PasserelleSpacing.sm + 4)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(colors.secondarySystemGroupedBackground.opacity(0.85), in: shape)
     }
 
     private func headerTitle(for mode: AuthMode) -> String {

@@ -20,23 +20,21 @@ struct AuthTwoFactorVerifyView: View {
         let supportsTotp = state.twoFactorAvailableMethods.contains(.totp)
         let supportsWebAuthn = state.twoFactorAvailableMethods.contains(.webauthn)
         let showCodeInput = state.useRecoveryCode || supportsTotp
-        let shape = RoundedRectangle(cornerRadius: CGFloat(PasserelleShapes.small), style: .continuous)
+        let wellShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
         VStack(alignment: .leading, spacing: PasserelleSpacing.md) {
             if showCodeInput {
-                VStack(alignment: .leading, spacing: PasserelleSpacing.xs) {
-                    Text(
-                        PasserelleL10n.string(
-                            forKey: state.useRecoveryCode ? "auth_2fa_recovery_label" : "auth_2fa_totp_label"
-                        )
-                    )
-                    .passerelleTypography(PasserelleTypography.labelMedium)
-                    .foregroundStyle(colors.onSurfaceVariant)
+                HStack(spacing: PasserelleSpacing.sm) {
+                    Image(systemName: state.useRecoveryCode ? "key.fill" : "number")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(colors.onSurfaceVariant)
+                        .frame(width: 24)
+                        .accessibilityHidden(true)
 
                     TextField(
                         state.useRecoveryCode
                             ? PasserelleL10n.string(forKey: "auth_2fa_recovery_placeholder")
-                            : "000000",
+                            : PasserelleL10n.string(forKey: "auth_2fa_totp_label"),
                         text: Binding(
                             get: { state.twoFactorCodeInput },
                             set: onCodeChanged
@@ -51,28 +49,25 @@ struct AuthTwoFactorVerifyView: View {
                     #endif
                     .autocorrectionDisabled()
                     .disabled(state.isLoading)
-                    .padding(.horizontal, PasserelleSpacing.md)
-                    .frame(minHeight: 48)
-                    .background(colors.surfaceContainerLowest, in: shape)
-                    .overlay {
-                        shape.strokeBorder(colors.outlineVariant, lineWidth: 1)
-                    }
                 }
+                .padding(.horizontal, PasserelleSpacing.md)
+                .frame(minHeight: 50)
+                .background(colors.secondarySystemGroupedBackground.opacity(0.85), in: wellShape)
             }
 
             if supportsWebAuthn {
                 if state.isSecurityKeySupported {
                     Button(action: onAuthenticateWithSecurityKey) {
-                        HStack(spacing: PasserelleSpacing.sm) {
-                            Image(systemName: "key.radiowaves.switch.fill")
-                            Text(PasserelleL10n.string(forKey: "auth_2fa_use_security_key"))
-                                .passerelleTypography(PasserelleTypography.labelLarge)
-                        }
-                        .foregroundStyle(colors.onPrimaryContainer)
+                        Label(
+                            PasserelleL10n.string(forKey: "auth_2fa_use_security_key"),
+                            systemImage: "key.radiowaves.switch.fill"
+                        )
+                        .passerelleTypography(PasserelleTypography.labelLarge)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 44)
+                        .padding(.vertical, 4)
                     }
-                    .buttonStyle(PasserelleGlassButtonStyle(prominence: .tintedPrimary))
+                    .passerelleGlassButton(tint: colors.primary)
+                    .controlSize(.large)
                     .disabled(state.isLoading)
                 } else {
                     Text(PasserelleL10n.string(forKey: "auth_2fa_security_key_web_only"))
@@ -91,18 +86,16 @@ struct AuthTwoFactorVerifyView: View {
                         if state.isLoading {
                             ProgressView()
                                 .controlSize(.small)
-                                .tint(colors.onPrimary)
                         } else {
                             Text(PasserelleL10n.string(forKey: "auth_2fa_verify_button"))
                         }
                     }
                     .passerelleTypography(PasserelleTypography.labelLarge)
-                    .foregroundStyle(colors.onPrimary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(colors.primary, in: Capsule(style: .continuous))
+                    .padding(.vertical, 4)
                 }
-                .buttonStyle(.plain)
+                .passerelleProminentGlassButton(tint: colors.primary)
+                .controlSize(.large)
                 .disabled(state.isLoading)
             }
 
@@ -114,10 +107,10 @@ struct AuthTwoFactorVerifyView: View {
                         )
                     )
                     .passerelleTypography(PasserelleTypography.labelLarge)
-                    .foregroundStyle(colors.primary)
                     .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
+                .tint(colors.primary)
                 .disabled(state.isLoading)
             }
 
@@ -127,7 +120,7 @@ struct AuthTwoFactorVerifyView: View {
                     .foregroundStyle(colors.onSurfaceVariant)
                     .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.borderless)
         }
     }
 }
@@ -181,14 +174,14 @@ struct AuthTwoFactorOnboardingView: View {
                         .foregroundStyle(colors.onSurfaceVariant)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
             }
         }
     }
 
     @ViewBuilder
     private var totpTab: some View {
-        let shape = RoundedRectangle(cornerRadius: CGFloat(PasserelleShapes.small), style: .continuous)
+        let wellShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
         if let setup = state.onboardingTotpSetup {
             Text(PasserelleL10n.string(forKey: "settings_2fa_totp_setup_instructions"))
@@ -215,42 +208,46 @@ struct AuthTwoFactorOnboardingView: View {
                 Button(action: onCopySecret) {
                     Text(PasserelleL10n.string(forKey: "settings_2fa_totp_copy_key"))
                         .passerelleTypography(PasserelleTypography.labelMedium)
-                        .foregroundStyle(colors.primary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.borderless)
+                .tint(colors.primary)
             }
-            .padding(PasserelleSpacing.sm)
-            .background(colors.surfaceContainerLow, in: shape)
+            .padding(PasserelleSpacing.sm + 4)
+            .background(colors.secondarySystemGroupedBackground.opacity(0.85), in: wellShape)
 
-            TextField(
-                PasserelleL10n.string(forKey: "auth_2fa_totp_label"),
-                text: Binding(
-                    get: { state.twoFactorCodeInput },
-                    set: onCodeChanged
+            HStack(spacing: PasserelleSpacing.sm) {
+                Image(systemName: "number")
+                    .font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(colors.onSurfaceVariant)
+                    .frame(width: 24)
+                    .accessibilityHidden(true)
+
+                TextField(
+                    PasserelleL10n.string(forKey: "auth_2fa_totp_label"),
+                    text: Binding(
+                        get: { state.twoFactorCodeInput },
+                        set: onCodeChanged
+                    )
                 )
-            )
-            .passerelleTypography(PasserelleTypography.bodyLarge)
-            .foregroundStyle(colors.onSurface)
-            .textFieldStyle(.plain)
-            #if os(iOS)
-            .keyboardType(.numberPad)
-            #endif
-            .padding(.horizontal, PasserelleSpacing.md)
-            .frame(minHeight: 48)
-            .background(colors.surfaceContainerLowest, in: shape)
-            .overlay {
-                shape.strokeBorder(colors.outlineVariant, lineWidth: 1)
+                .passerelleTypography(PasserelleTypography.bodyLarge)
+                .foregroundStyle(colors.onSurface)
+                .textFieldStyle(.plain)
+                #if os(iOS)
+                .keyboardType(.numberPad)
+                #endif
             }
+            .padding(.horizontal, PasserelleSpacing.md)
+            .frame(minHeight: 50)
+            .background(colors.secondarySystemGroupedBackground.opacity(0.85), in: wellShape)
 
             Button(action: onSubmit) {
                 Text(PasserelleL10n.string(forKey: "settings_2fa_totp_confirm_button"))
                     .passerelleTypography(PasserelleTypography.labelLarge)
-                    .foregroundStyle(colors.onPrimary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(colors.primary, in: Capsule(style: .continuous))
+                    .padding(.vertical, 4)
             }
-            .buttonStyle(.plain)
+            .passerelleProminentGlassButton(tint: colors.primary)
+            .controlSize(.large)
             .disabled(state.isLoading)
         } else {
             HStack {
@@ -264,40 +261,40 @@ struct AuthTwoFactorOnboardingView: View {
 
     @ViewBuilder
     private var securityKeyTab: some View {
-        let shape = RoundedRectangle(cornerRadius: CGFloat(PasserelleShapes.small), style: .continuous)
+        let wellShape = RoundedRectangle(cornerRadius: 16, style: .continuous)
 
         if state.isSecurityKeySupported {
             VStack(alignment: .leading, spacing: PasserelleSpacing.sm) {
-                Text(PasserelleL10n.string(forKey: "settings_2fa_key_name_label"))
-                    .passerelleTypography(PasserelleTypography.labelMedium)
-                    .foregroundStyle(colors.onSurfaceVariant)
+                HStack(spacing: PasserelleSpacing.sm) {
+                    Image(systemName: "key.radiowaves.switch")
+                        .font(.system(size: 16, weight: .medium))
+                        .foregroundStyle(colors.onSurfaceVariant)
+                        .frame(width: 24)
+                        .accessibilityHidden(true)
 
-                TextField(
-                    PasserelleL10n.string(forKey: "settings_2fa_key_name_placeholder"),
-                    text: Binding(
-                        get: { state.onboardingKeyName },
-                        set: onKeyNameChanged
+                    TextField(
+                        PasserelleL10n.string(forKey: "settings_2fa_key_name_placeholder"),
+                        text: Binding(
+                            get: { state.onboardingKeyName },
+                            set: onKeyNameChanged
+                        )
                     )
-                )
-                .passerelleTypography(PasserelleTypography.bodyLarge)
-                .foregroundStyle(colors.onSurface)
-                .textFieldStyle(.plain)
-                .padding(.horizontal, PasserelleSpacing.md)
-                .frame(minHeight: 48)
-                .background(colors.surfaceContainerLowest, in: shape)
-                .overlay {
-                    shape.strokeBorder(colors.outlineVariant, lineWidth: 1)
+                    .passerelleTypography(PasserelleTypography.bodyLarge)
+                    .foregroundStyle(colors.onSurface)
+                    .textFieldStyle(.plain)
                 }
+                .padding(.horizontal, PasserelleSpacing.md)
+                .frame(minHeight: 50)
+                .background(colors.secondarySystemGroupedBackground.opacity(0.85), in: wellShape)
 
                 Button(action: onRegisterSecurityKey) {
                     Text(PasserelleL10n.string(forKey: "settings_2fa_key_register_action"))
                         .passerelleTypography(PasserelleTypography.labelLarge)
-                        .foregroundStyle(colors.onPrimary)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 48)
-                        .background(colors.primary, in: Capsule(style: .continuous))
+                        .padding(.vertical, 4)
                 }
-                .buttonStyle(.plain)
+                .passerelleProminentGlassButton(tint: colors.primary)
+                .controlSize(.large)
                 .disabled(state.isLoading)
             }
         } else {
@@ -309,7 +306,7 @@ struct AuthTwoFactorOnboardingView: View {
 
     @ViewBuilder
     private func recoveryCodesConfirmation(codes: [String]) -> some View {
-        let shape = RoundedRectangle(cornerRadius: CGFloat(PasserelleShapes.small), style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
         VStack(alignment: .leading, spacing: PasserelleSpacing.sm) {
             Text(PasserelleL10n.string(forKey: "settings_2fa_recovery_dialog_title"))
@@ -329,29 +326,28 @@ struct AuthTwoFactorOnboardingView: View {
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(colors.onSurface)
                         .frame(maxWidth: .infinity)
-                        .padding(.vertical, PasserelleSpacing.xs)
-                        .background(colors.surfaceContainerLow, in: shape)
+                        .padding(.vertical, PasserelleSpacing.xs + 2)
+                        .background(colors.secondarySystemGroupedBackground.opacity(0.85), in: shape)
                 }
             }
 
             Button(action: onCopyRecoveryCodes) {
                 Text(PasserelleL10n.string(forKey: "settings_2fa_recovery_copy_all"))
                     .passerelleTypography(PasserelleTypography.labelLarge)
-                    .foregroundStyle(colors.primary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 40)
+                    .padding(.vertical, 2)
             }
-            .buttonStyle(PasserelleGlassButtonStyle(prominence: .regular))
+            .passerelleGlassButton(tint: colors.primary)
+            .controlSize(.regular)
 
             Button(action: onFinishOnboarding) {
                 Text(PasserelleL10n.string(forKey: "auth_2fa_continue_button"))
                     .passerelleTypography(PasserelleTypography.labelLarge)
-                    .foregroundStyle(colors.onPrimary)
                     .frame(maxWidth: .infinity)
-                    .frame(height: 48)
-                    .background(colors.primary, in: Capsule(style: .continuous))
+                    .padding(.vertical, 4)
             }
-            .buttonStyle(.plain)
+            .passerelleProminentGlassButton(tint: colors.primary)
+            .controlSize(.large)
         }
     }
 }

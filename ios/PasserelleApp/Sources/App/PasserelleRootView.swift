@@ -6,7 +6,8 @@ import PasserellePresentation
 import SwiftUI
 
 /// Top-level adaptive navigation shell switching cleanly across iPhone Compact,
-/// iPhone Duo Unfolded (hinge-safe dual-pane), and iPad Expanded (`NavigationSplitView` + Inspector).
+/// iPhone Duo Unfolded (floating top Liquid Glass segmented bar + hinge-safe dual-pane),
+/// and iPad Expanded (`NavigationSplitView` + Inspector).
 struct PasserelleRootView: View {
     @Bindable var container: AppContainer
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -36,15 +37,7 @@ struct PasserelleRootView: View {
                 hasHardwareKeyboard: false
             )
 
-            VStack(spacing: 0) {
-                if container.isDemoMode {
-                    DemoModeBannerView(
-                        isCompact: layout.deviceClass == .iPhoneCompact,
-                        onResetDemo: { container.resetDemo() },
-                        onExitDemo: { container.exitDemoMode() }
-                    )
-                }
-
+            Group {
                 if !container.isAuthenticated {
                     AuthView(
                         viewModel: container.authViewModel,
@@ -57,7 +50,16 @@ struct PasserelleRootView: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
-            .background(colors.background.ignoresSafeArea())
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if container.isDemoMode {
+                    DemoModeBannerView(
+                        isCompact: layout.deviceClass == .iPhoneCompact,
+                        onResetDemo: { container.resetDemo() },
+                        onExitDemo: { container.exitDemoMode() }
+                    )
+                }
+            }
+            .background(colors.systemGroupedBackground.ignoresSafeArea())
         }
     }
 
@@ -82,153 +84,178 @@ struct PasserelleRootView: View {
             set: { next in handleTabSelection(next) }
         )
 
-        let tabView = TabView(selection: tabSelection) {
-            NavigationStack {
-                FilesView(
-                    viewModel: container.filesViewModel,
-                    layout: layout,
-                    searchFocusTrigger: searchFocusTrigger
-                )
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        brandHeaderView
-                    }
+        TabView(selection: tabSelection) {
+            Tab(
+                PasserelleL10n.string(forKey: "nav_files"),
+                systemImage: "folder.fill",
+                value: RootTabDestination.files
+            ) {
+                NavigationStack {
+                    FilesView(
+                        viewModel: container.filesViewModel,
+                        layout: layout,
+                        searchFocusTrigger: searchFocusTrigger
+                    )
                 }
             }
-            .tabItem {
-                Label(PasserelleL10n.string(forKey: "nav_files"), systemImage: "folder.fill")
-            }
-            .tag(RootTabDestination.files)
 
-            NavigationStack {
-                SharesView(
-                    viewModel: container.sharesViewModel,
-                    layout: layout
-                )
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        brandHeaderView
-                    }
+            Tab(
+                PasserelleL10n.string(forKey: "nav_shares"),
+                systemImage: "link",
+                value: RootTabDestination.shares
+            ) {
+                NavigationStack {
+                    SharesView(
+                        viewModel: container.sharesViewModel,
+                        layout: layout
+                    )
                 }
             }
-            .tabItem {
-                Label(PasserelleL10n.string(forKey: "nav_shares"), systemImage: "link")
-            }
-            .tag(RootTabDestination.shares)
 
-            NavigationStack {
-                SettingsView(
-                    viewModel: container.settingsViewModel,
-                    layout: layout
-                )
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        brandHeaderView
-                    }
+            Tab(
+                PasserelleL10n.string(forKey: "nav_settings"),
+                systemImage: "gearshape.fill",
+                value: RootTabDestination.settings
+            ) {
+                NavigationStack {
+                    SettingsView(
+                        viewModel: container.settingsViewModel,
+                        layout: layout
+                    )
                 }
             }
-            .tabItem {
-                Label(PasserelleL10n.string(forKey: "nav_settings"), systemImage: "gearshape.fill")
-            }
-            .tag(RootTabDestination.settings)
         }
-
-        tabView.modifier(LiquidGlassTabBarMinimizeModifier())
+        .modifier(LiquidGlassTabBarMinimizeModifier())
     }
 
-    // MARK: - iPhone Duo Unfolded (Floating Rail + Hinge-Safe Dual-Pane)
+    // MARK: - iPhone Duo Unfolded (Floating Top Segmented Glass Bar + Hinge-Safe Dual-Pane)
 
     @ViewBuilder
     private func duoUnfoldedShell(layout: PasserelleAdaptiveLayout) -> some View {
-        let railLeadingPadding = layout.duoHingeGutter > 0 ? PasserelleSpacing.sm : PasserelleSpacing.xs
-        HStack(spacing: 0) {
-            floatingNavigationRail(layout: layout)
-                .padding(.vertical, PasserelleSpacing.md)
-                .padding(.leading, railLeadingPadding)
+        let outerInset = layout.duoHingeGutter > 0 ? CGFloat(PasserelleSpacing.xs) : 0
 
+        NavigationStack {
             activeDestinationContent(layout: layout)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-    }
-
-    private func floatingNavigationRail(layout: PasserelleAdaptiveLayout) -> some View {
-        PasserelleGlassContainer(spacing: PasserelleSpacing.sm) {
-            VStack(spacing: PasserelleSpacing.md) {
-                PasserelleBrandMark(
-                    title: "",
-                    badgeText: isAllRootsReadOnly(container.rootFolders)
-                        ? PasserelleL10n.string(forKey: "app_badge_readonly")
-                        : nil,
-                    iconSize: 34,
-                    useGlassBadge: true
-                )
-
-                Divider()
-                    .frame(width: 44)
-
-                ForEach(RootTabDestination.allCases, id: \.self) { destination in
-                    railButton(for: destination)
-                }
-
-                if !container.rootFolders.isEmpty {
-                    Divider()
-                        .frame(width: 44)
-
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: PasserelleSpacing.xs) {
-                            ForEach(container.rootFolders, id: \.name) { root in
-                                Button {
-                                    selectedDestination = .files
-                                    container.openRootFolder(root)
-                                } label: {
-                                    Image(systemName: root.isReadOnly ? "folder.fill.badge.questionmark" : "folder.fill")
-                                        .font(.system(size: 16, weight: .medium))
-                                        .foregroundStyle(colors.onSurfaceVariant)
-                                        .frame(width: 42, height: 38)
-                                }
-                                .buttonStyle(.plain)
-                                .help(root.name)
-                                .accessibilityLabel(root.name)
-                            }
-                        }
-                    }
-                }
-
-                Spacer(minLength: 0)
-            }
-            .padding(.vertical, PasserelleSpacing.md)
-            .padding(.horizontal, PasserelleSpacing.xs)
-            .frame(width: 82)
-            .passerelleGlassSurface(
-                prominence: .regular,
-                cornerRadius: CGFloat(PasserelleShapes.extraLarge)
-            )
+        .padding(.horizontal, outerInset)
+        .safeAreaInset(edge: .top, spacing: 0) {
+            duoFloatingTopBar(layout: layout)
         }
     }
 
-    private func railButton(for destination: RootTabDestination) -> some View {
+    private func duoFloatingTopBar(layout: PasserelleAdaptiveLayout) -> some View {
+        let horizontalPadding = max(CGFloat(PasserelleSpacing.md), CGFloat(layout.duoHingeGutter) * 0.5)
+
+        return PasserelleGlassContainer(spacing: 10) {
+            HStack(spacing: 10) {
+                duoLeadingEmblem
+
+                Spacer(minLength: 0)
+
+                HStack(spacing: 4) {
+                    ForEach(RootTabDestination.allCases, id: \.self) { destination in
+                        duoSegmentedPill(for: destination)
+                    }
+                }
+                .padding(4)
+                .passerelleGlassCapsule(prominence: .regular)
+
+                Spacer(minLength: 0)
+
+                duoTrailingStatusPill
+            }
+            .padding(.horizontal, horizontalPadding)
+            .padding(.vertical, PasserelleSpacing.xs)
+        }
+    }
+
+    private var duoLeadingEmblem: some View {
+        let iconShape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+
+        return HStack(spacing: PasserelleSpacing.xs) {
+            Image("passerelle_logo")
+                .resizable()
+                .scaledToFill()
+                .frame(width: 26, height: 26)
+                .clipShape(iconShape)
+                .accessibilityHidden(true)
+
+            Text(PasserelleL10n.string(forKey: "app_name"))
+                .passerelleTypography(PasserelleTypography.labelLarge)
+                .foregroundStyle(colors.onSurface)
+                .lineLimit(1)
+        }
+        .padding(.horizontal, PasserelleSpacing.sm + 2)
+        .padding(.vertical, 6)
+        .passerelleGlassCapsule(prominence: .regular)
+    }
+
+    private func duoSegmentedPill(for destination: RootTabDestination) -> some View {
         let isSelected = selectedDestination == destination
+
         return Button {
             handleTabSelection(destination)
         } label: {
-            VStack(spacing: 4) {
+            HStack(spacing: 6) {
                 Image(systemName: destination.systemImage)
-                    .font(.system(size: 18, weight: isSelected ? .semibold : .medium))
+                    .font(.system(size: 13, weight: isSelected ? .semibold : .medium))
                 Text(destination.title)
-                    .passerelleTypography(PasserelleTypography.labelSmall)
+                    .passerelleTypography(PasserelleTypography.labelMedium)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
             }
             .foregroundStyle(isSelected ? colors.onPrimaryContainer : colors.onSurfaceVariant)
-            .frame(width: 68, height: 54)
-            .passerelleGlassSurface(
+            .padding(.horizontal, PasserelleSpacing.sm + 4)
+            .padding(.vertical, 6)
+            .passerelleGlassCapsule(
                 prominence: isSelected ? .tintedPrimary : .clear,
-                cornerRadius: CGFloat(PasserelleShapes.medium),
                 interactive: true
             )
         }
         .buttonStyle(.plain)
         .accessibilityLabel(destination.title)
+    }
+
+    @ViewBuilder
+    private var duoTrailingStatusPill: some View {
+        if isAllRootsReadOnly(container.rootFolders) {
+            PasserelleReadOnlyPill(
+                label: PasserelleL10n.string(forKey: "app_badge_readonly")
+            )
+        } else if !container.rootFolders.isEmpty {
+            Menu {
+                ForEach(container.rootFolders, id: \.name) { root in
+                    Button {
+                        selectedDestination = .files
+                        container.openRootFolder(root)
+                    } label: {
+                        Label(
+                            root.name,
+                            systemImage: root.isReadOnly ? "lock.doc" : "folder.fill"
+                        )
+                    }
+                }
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: "folder.fill")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(colors.primary)
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(colors.onSurfaceVariant)
+                }
+                .padding(.horizontal, PasserelleSpacing.sm + 2)
+                .padding(.vertical, 7)
+                .passerelleGlassCapsule(prominence: .regular, interactive: true)
+            }
+            .accessibilityLabel(PasserelleL10n.string(forKey: "settings_section_folders_title"))
+        } else if container.isDemoMode {
+            PasserelleStatusPill(
+                label: PasserelleL10n.string(forKey: "demo_mode_badge"),
+                tone: .primary,
+                leadingDot: true
+            )
+        }
     }
 
     // MARK: - iPad Expanded (NavigationSplitView + Inspector + Shortcuts)
@@ -249,9 +276,11 @@ struct PasserelleRootView: View {
             iPadSidebar
                 .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 260)
         } detail: {
-            activeDestinationContent(layout: layout)
-                .frame(maxWidth: CGFloat(layout.maxContentWidth), maxHeight: .infinity)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            NavigationStack {
+                activeDestinationContent(layout: layout)
+                    .frame(maxWidth: CGFloat(layout.maxContentWidth), maxHeight: .infinity)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .navigationSplitViewStyle(.balanced)
         .inspector(isPresented: inspectorBinding) {
@@ -305,30 +334,27 @@ struct PasserelleRootView: View {
 
             Section {
                 ForEach(RootTabDestination.allCases, id: \.self) { destination in
+                    let isSelected = selectedDestination == destination
                     Button {
                         handleTabSelection(destination)
                     } label: {
-                        HStack(spacing: PasserelleSpacing.sm) {
-                            Image(systemName: destination.systemImage)
-                                .foregroundStyle(
-                                    selectedDestination == destination ? colors.primary : colors.onSurfaceVariant
-                                )
+                        Label {
                             Text(destination.title)
-                                .passerelleTypography(PasserelleTypography.labelLarge)
-                                .foregroundStyle(colors.onSurface)
-                            Spacer()
-                        }
-                        .padding(.vertical, 6)
-                        .padding(.horizontal, PasserelleSpacing.xs)
-                        .background {
-                            if selectedDestination == destination {
-                                RoundedRectangle(cornerRadius: CGFloat(PasserelleShapes.small), style: .continuous)
-                                    .fill(colors.primaryContainer.opacity(0.65))
-                            }
+                                .passerelleTypography(PasserelleTypography.bodyLarge)
+                                .fontWeight(isSelected ? .semibold : .regular)
+                                .foregroundStyle(isSelected ? colors.primary : colors.onSurface)
+                        } icon: {
+                            Image(systemName: destination.systemImage)
+                                .foregroundStyle(isSelected ? colors.primary : colors.onSurfaceVariant)
                         }
                     }
                     .buttonStyle(.plain)
-                    .listRowBackground(Color.clear)
+                    .listRowBackground(
+                        isSelected
+                            ? RoundedRectangle(cornerRadius: CGFloat(PasserelleShapes.medium), style: .continuous)
+                                .fill(colors.primaryContainer.opacity(0.48))
+                            : nil
+                    )
                 }
             }
 
@@ -346,7 +372,7 @@ struct PasserelleRootView: View {
                                     .passerelleTypography(PasserelleTypography.bodyMedium)
                                     .foregroundStyle(colors.onSurface)
                                     .lineLimit(1)
-                                Spacer()
+                                Spacer(minLength: 0)
                                 if root.isReadOnly {
                                     PasserelleStatusPill(
                                         label: PasserelleL10n.string(forKey: "app_badge_readonly"),
@@ -356,14 +382,11 @@ struct PasserelleRootView: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .listRowBackground(Color.clear)
                     }
                 }
             }
         }
         .listStyle(.sidebar)
-        .scrollContentBackground(.hidden)
-        .passerelleGlassSurface(prominence: .clear, cornerRadius: 0)
     }
 
     @ViewBuilder
@@ -498,7 +521,7 @@ private struct LiquidGlassTabBarMinimizeModifier: ViewModifier {
     }
 }
 
-/// Liquid Glass banner displayed when Demo Mode is active, allowing one-tap reset.
+/// Sleek, unobtrusive Liquid Glass floating pill bar displayed when Demo Mode is active.
 struct DemoModeBannerView: View {
     @Environment(\.passerelleColors) private var colors
 
@@ -507,50 +530,49 @@ struct DemoModeBannerView: View {
     let onExitDemo: () -> Void
 
     var body: some View {
-        HStack(spacing: PasserelleSpacing.sm) {
-            PasserelleStatusPill(
-                label: PasserelleL10n.string(forKey: "demo_mode_badge"),
-                tone: .primary,
-                leadingDot: true
-            )
-
-            Text(
-                PasserelleL10n.string(
-                    forKey: isCompact ? "demo_mode_banner_message_compact" : "demo_mode_banner_message"
+        PasserelleGlassContainer(spacing: 8) {
+            HStack(spacing: PasserelleSpacing.sm) {
+                PasserelleStatusPill(
+                    label: PasserelleL10n.string(forKey: "demo_mode_badge"),
+                    tone: .primary,
+                    leadingDot: true
                 )
-            )
-            .passerelleTypography(PasserelleTypography.labelMedium)
-            .foregroundStyle(colors.onSecondaryContainer)
-            .lineLimit(1)
 
-            Spacer(minLength: 0)
-
-            Button(action: onResetDemo) {
-                HStack(spacing: PasserelleSpacing.xs) {
-                    Image(systemName: "arrow.clockwise")
-                        .font(.system(size: 12, weight: .semibold))
-                    Text(PasserelleL10n.string(forKey: "demo_mode_reset_action"))
-                        .passerelleTypography(PasserelleTypography.labelMedium)
+                if !isCompact {
+                    Text(PasserelleL10n.string(forKey: "demo_mode_banner_message_compact"))
+                        .passerelleTypography(PasserelleTypography.labelSmall)
+                        .foregroundStyle(colors.onSurfaceVariant)
                         .lineLimit(1)
                 }
-                .foregroundStyle(colors.primary)
-                .padding(.horizontal, PasserelleSpacing.sm)
-                .padding(.vertical, 4)
-            }
-            .buttonStyle(.plain)
 
-            Button(action: onExitDemo) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.system(size: 15))
-                    .foregroundStyle(colors.onSecondaryContainer.opacity(0.75))
+                Button(action: onResetDemo) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(colors.primary)
+                        .frame(width: 26, height: 26)
+                        .background(colors.primary.opacity(0.12), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help(PasserelleL10n.string(forKey: "demo_mode_reset_action"))
+                .accessibilityLabel(PasserelleL10n.string(forKey: "demo_mode_reset_action"))
+
+                Button(action: onExitDemo) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(colors.onSurfaceVariant)
+                        .frame(width: 26, height: 26)
+                        .background(colors.onSurface.opacity(0.08), in: Circle())
+                }
+                .buttonStyle(.plain)
+                .help(PasserelleL10n.string(forKey: "action_close"))
+                .accessibilityLabel(PasserelleL10n.string(forKey: "action_close"))
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(PasserelleL10n.string(forKey: "action_close"))
+            .padding(.horizontal, PasserelleSpacing.sm + 2)
+            .padding(.vertical, 5)
+            .passerelleGlassCapsule(prominence: .tintedPrimary)
         }
+        .frame(maxWidth: .infinity, alignment: .center)
         .padding(.horizontal, PasserelleSpacing.md)
-        .padding(.vertical, PasserelleSpacing.xs + 2)
-        .passerelleGlassSurface(prominence: .tintedPrimary, cornerRadius: CGFloat(PasserelleShapes.medium))
-        .padding(.horizontal, PasserelleSpacing.sm)
-        .padding(.top, PasserelleSpacing.xs)
+        .padding(.vertical, PasserelleSpacing.xs)
     }
 }

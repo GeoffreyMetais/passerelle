@@ -6,37 +6,69 @@ import PasserellePresentation
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Adaptive File Explorer supporting iPhone Compact, iPhone Duo Unfolded (hinge-safe split),
-/// and iPad Expanded (`NavigationSplitView` + `.inspector`), with Liquid Glass toolbar, search,
-/// multi-select, upload via `.fileImporter` & `.onDrop`, and reactive share badges.
+/// Adaptive Apple Files-inspired File Explorer supporting iPhone Compact, iPhone Duo Unfolded
+/// (hinge-safe split), and iPad Expanded (`NavigationSplitView` + `.inspector`), with native
+/// `.searchable`, Liquid Glass toolbar, `.insetGrouped` list, swipe actions, and upload support.
 struct FilesView: View {
     @Bindable var viewModel: FilesViewModel
     let layout: PasserelleAdaptiveLayout
     let searchFocusTrigger: Int
 
     @Environment(\.passerelleColors) private var colors
-    @FocusState private var isSearchFocused: Bool
+    @State private var isSearchPresented = false
     @State private var isImporterPresented = false
     @State private var eventBannerMessage: String?
 
     var body: some View {
         let state = viewModel.state
+        let searchBinding = Binding<String>(
+            get: { state.searchQuery },
+            set: { viewModel.onSearchQueryChanged($0) }
+        )
+        let searchPrompt = PasserelleL10n.string(forKey: "files_search_placeholder")
 
-        HStack(spacing: 0) {
-            mainExplorerPane(state: state)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
+        Group {
             if layout.deviceClass == .iPhoneDuoUnfolded {
-                Spacer()
-                    .frame(width: CGFloat(layout.duoHingeGutter))
+                HStack(spacing: CGFloat(layout.duoHingeGutter)) {
+                    mainExplorerPane(state: state)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                duoSecondaryPane(state: state)
+                    duoSecondaryPane(state: state)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                mainExplorerPane(state: state)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .background(colors.background.ignoresSafeArea())
+        .background(colors.systemGroupedBackground.ignoresSafeArea())
+        .navigationTitle(currentNavigationTitle(state: state))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(layout.deviceClass == .iPhoneCompact ? .large : .inline)
+        #endif
+        .searchable(
+            text: searchBinding,
+            isPresented: $isSearchPresented,
+            prompt: searchPrompt
+        )
+        .toolbar {
+            #if os(iOS)
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                toolbarButtons(state: state)
+            }
+            #else
+            ToolbarItemGroup(placement: .primaryAction) {
+                toolbarButtons(state: state)
+            }
+            #endif
+        }
         .onChange(of: searchFocusTrigger) { _, _ in
-            isSearchFocused = true
+            isSearchPresented = true
+        }
+        .onChange(of: isSearchPresented) { _, presented in
+            if !presented && state.isSearchActive {
+                viewModel.onClearSearch()
+            }
         }
         .fileImporter(
             isPresented: $isImporterPresented,
@@ -114,34 +146,95 @@ struct FilesView: View {
         }
     }
 
+    private func currentNavigationTitle(state: FilesUiState) -> String {
+        if state.isSearchActive {
+            return PasserelleL10n.string(forKey: "nav_files")
+        }
+        if let last = state.breadcrumbs.last, !last.path.isEmpty {
+            return last.name
+        }
+        return PasserelleL10n.string(forKey: "nav_files")
+    }
+
+    @ViewBuilder
+    private func toolbarButtons(state: FilesUiState) -> some View {
+        Button {
+            viewModel.onToggleViewMode()
+        } label: {
+            Image(systemName: state.viewMode == .list ? "square.grid.2x2" : "list.bullet")
+        }
+        .accessibilityLabel(
+            PasserelleL10n.string(forKey: state.viewMode == .list ? "files_view_grid" : "files_view_list")
+        )
+
+        Menu {
+            sortMenuButton(option: .name, key: "files_sort_name", state: state)
+            sortMenuButton(option: .size, key: "files_sort_size", state: state)
+            sortMenuButton(option: .modifiedAt, key: "files_sort_date", state: state)
+        } label: {
+            Image(systemName: "arrow.up.arrow.down")
+        }
+        .accessibilityLabel(PasserelleL10n.string(forKey: "files_sort_name"))
+
+        Menu {
+            if state.isCurrentDirectoryWritable && !state.isSearchActive {
+                Button {
+                    viewModel.openCreateFolderDialog()
+                } label: {
+                    Label(PasserelleL10n.string(forKey: "action_new_folder"), systemImage: "folder.badge.plus")
+                }
+
+                Button {
+                    isImporterPresented = true
+                } label: {
+                    Label(PasserelleL10n.string(forKey: "action_upload_files"), systemImage: "arrow.up.doc")
+                }
+
+                Divider()
+            }
+
+            Button {
+                viewModel.onToggleShowHidden()
+            } label: {
+                Label(
+                    PasserelleL10n.string(forKey: "files_show_hidden"),
+                    systemImage: state.showHidden ? "eye.fill" : "eye.slash"
+                )
+            }
+
+            Button {
+                if state.isSelectionMode {
+                    viewModel.clearSelection()
+                } else {
+                    viewModel.enterSelectionMode()
+                }
+            } label: {
+                Label(
+                    PasserelleL10n.string(forKey: state.isSelectionMode ? "action_cancel_selection" : "action_select"),
+                    systemImage: state.isSelectionMode ? "xmark.circle" : "checkmark.circle"
+                )
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }
+        .accessibilityLabel(PasserelleL10n.string(forKey: "action_more_options"))
+    }
+
     @ViewBuilder
     private func mainExplorerPane(state: FilesUiState) -> some View {
-        VStack(spacing: PasserelleSpacing.sm) {
-            toolbarSection(state: state)
-                .padding(.horizontal, PasserelleSpacing.md)
-                .padding(.top, PasserelleSpacing.sm)
-
+        VStack(spacing: PasserelleSpacing.xs) {
             if state.isSelectionMode {
                 selectionActionBar(state: state)
                     .padding(.horizontal, PasserelleSpacing.md)
+                    .padding(.top, PasserelleSpacing.xs)
             }
 
             if state.isSearchActive {
                 searchFiltersBar(state: state)
-            } else {
+                    .padding(.top, PasserelleSpacing.xs)
+            } else if state.breadcrumbs.count > 1 || state.showReadOnlyDirectoryNotice {
                 breadcrumbsBar(state: state)
-            }
-
-            if state.showReadOnlyDirectoryNotice {
-                HStack {
-                    PasserelleStatusPill(
-                        label: PasserelleL10n.string(forKey: "settings_root_readonly_label"),
-                        tone: .neutral,
-                        leadingDot: true
-                    )
-                    Spacer()
-                }
-                .padding(.horizontal, PasserelleSpacing.md)
+                    .padding(.top, PasserelleSpacing.xs)
             }
 
             if let upload = state.uploadProgress {
@@ -163,6 +256,7 @@ struct FilesView: View {
             if state.isLoadingIndicatorVisible && !state.isPullToRefreshVisible {
                 ProgressView()
                     .frame(maxWidth: .infinity)
+                    .padding(.vertical, PasserelleSpacing.xs)
             }
 
             entriesContent(state: state)
@@ -205,82 +299,6 @@ struct FilesView: View {
         }
     }
 
-    private func toolbarSection(state: FilesUiState) -> some View {
-        PasserelleGlassContainer(spacing: PasserelleSpacing.sm) {
-            HStack(spacing: PasserelleSpacing.sm) {
-                PasserelleSearchBar(
-                    query: Binding(
-                        get: { state.searchQuery },
-                        set: { viewModel.onSearchQueryChanged($0) }
-                    ),
-                    placeholder: PasserelleL10n.string(
-                        forKey: layout.supportsKeyboardShortcuts ? "files_search_placeholder" : "files_search_placeholder_short"
-                    ),
-                    clearAccessibilityLabel: PasserelleL10n.string(forKey: "files_clear_search"),
-                    shortcutHint: layout.supportsKeyboardShortcuts ? PasserelleL10n.string(forKey: "files_search_shortcut") : nil,
-                    onClear: { viewModel.onClearSearch() }
-                )
-                .focused($isSearchFocused)
-
-                Menu {
-                    sortMenuButton(option: .name, key: "files_sort_name", state: state)
-                    sortMenuButton(option: .size, key: "files_sort_size", state: state)
-                    sortMenuButton(option: .modifiedAt, key: "files_sort_date", state: state)
-                    Divider()
-                    Button {
-                        viewModel.onToggleShowHidden()
-                    } label: {
-                        Label(
-                            PasserelleL10n.string(forKey: "files_show_hidden"),
-                            systemImage: state.showHidden ? "eye.fill" : "eye.slash"
-                        )
-                    }
-                    Button {
-                        viewModel.enterSelectionMode()
-                    } label: {
-                        Label(PasserelleL10n.string(forKey: "action_select"), systemImage: "checkmark.circle")
-                    }
-                } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(colors.onSurfaceVariant)
-                        .frame(width: 40, height: 40)
-                        .passerelleGlassSurface(
-                            prominence: .regular,
-                            cornerRadius: CGFloat(PasserelleShapes.small),
-                            interactive: true
-                        )
-                }
-                .accessibilityLabel(PasserelleL10n.string(forKey: "files_sort_name"))
-
-                PasserelleToolbarButton(
-                    tooltipText: PasserelleL10n.string(
-                        forKey: state.viewMode == .list ? "files_view_grid" : "files_view_list"
-                    ),
-                    systemName: state.viewMode == .list ? "square.grid.2x2" : "list.bullet"
-                ) {
-                    viewModel.onToggleViewMode()
-                }
-
-                if state.isCurrentDirectoryWritable && !state.isSearchActive {
-                    PasserelleToolbarButton(
-                        tooltipText: PasserelleL10n.string(forKey: "action_upload_files"),
-                        systemName: "arrow.up.doc"
-                    ) {
-                        isImporterPresented = true
-                    }
-
-                    PasserelleToolbarButton(
-                        tooltipText: PasserelleL10n.string(forKey: "action_new_folder"),
-                        systemName: "folder.badge.plus"
-                    ) {
-                        viewModel.openCreateFolderDialog()
-                    }
-                }
-            }
-        }
-    }
-
     private func sortMenuButton(option: SortOption, key: String, state: FilesUiState) -> some View {
         Button {
             viewModel.onSortSelected(option)
@@ -297,132 +315,137 @@ struct FilesView: View {
     }
 
     private func selectionActionBar(state: FilesUiState) -> some View {
-        HStack(spacing: PasserelleSpacing.sm) {
-            Text(
-                PasserelleL10n.string(
-                    forKey: "selection_count",
-                    arguments: [Int64(state.selectedPaths.count)]
+        PasserelleGlassContainer(spacing: 8) {
+            HStack(spacing: PasserelleSpacing.sm) {
+                Text(
+                    PasserelleL10n.string(
+                        forKey: "selection_count",
+                        arguments: [Int64(state.selectedPaths.count)]
+                    )
                 )
-            )
-            .passerelleTypography(PasserelleTypography.labelLarge)
-            .foregroundStyle(colors.onSurface)
+                .passerelleTypography(PasserelleTypography.labelLarge)
+                .foregroundStyle(colors.onSurface)
 
-            Spacer()
+                Spacer()
 
-            Button(PasserelleL10n.string(forKey: "action_select_all")) {
-                viewModel.selectAll()
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(colors.primary)
+                Button(PasserelleL10n.string(forKey: "action_select_all")) {
+                    viewModel.selectAll()
+                }
+                .buttonStyle(.borderless)
+                .tint(colors.primary)
 
-            if !state.selectedPaths.isEmpty {
+                if !state.selectedPaths.isEmpty {
+                    Button {
+                        viewModel.openCollectionShareDialog()
+                    } label: {
+                        Image(systemName: "square.and.arrow.up")
+                    }
+                    .accessibilityLabel(PasserelleL10n.string(forKey: "action_share_selection"))
+                }
+
+                if state.canCopySelected {
+                    Button {
+                        viewModel.openCopyPicker(for: state.selectedEntries)
+                    } label: {
+                        Image(systemName: "doc.on.doc")
+                    }
+                    .accessibilityLabel(PasserelleL10n.string(forKey: "action_copy"))
+                }
+
+                if state.canMoveSelected {
+                    Button {
+                        viewModel.openMovePicker(for: state.selectedEntries)
+                    } label: {
+                        Image(systemName: "folder")
+                    }
+                    .accessibilityLabel(PasserelleL10n.string(forKey: "action_move"))
+                }
+
+                if state.canDeleteSelected {
+                    Button(role: .destructive) {
+                        viewModel.openDeleteDialog(for: state.selectedEntries)
+                    } label: {
+                        Image(systemName: "trash")
+                    }
+                    .accessibilityLabel(PasserelleL10n.string(forKey: "action_delete"))
+                }
+
                 Button {
-                    viewModel.openCollectionShareDialog()
+                    viewModel.clearSelection()
                 } label: {
-                    Image(systemName: "square.and.arrow.up")
+                    Image(systemName: "xmark")
                 }
-                .accessibilityLabel(PasserelleL10n.string(forKey: "action_share_selection"))
+                .accessibilityLabel(PasserelleL10n.string(forKey: "action_cancel_selection"))
             }
-
-            if state.canCopySelected {
-                Button {
-                    viewModel.openCopyPicker(for: state.selectedEntries)
-                } label: {
-                    Image(systemName: "doc.on.doc")
-                }
-                .accessibilityLabel(PasserelleL10n.string(forKey: "action_copy"))
-            }
-
-            if state.canMoveSelected {
-                Button {
-                    viewModel.openMovePicker(for: state.selectedEntries)
-                } label: {
-                    Image(systemName: "folder")
-                }
-                .accessibilityLabel(PasserelleL10n.string(forKey: "action_move"))
-            }
-
-            if state.canDeleteSelected {
-                Button(role: .destructive) {
-                    viewModel.openDeleteDialog(for: state.selectedEntries)
-                } label: {
-                    Image(systemName: "trash")
-                }
-                .accessibilityLabel(PasserelleL10n.string(forKey: "action_delete"))
-            }
-
-            Button {
-                viewModel.clearSelection()
-            } label: {
-                Image(systemName: "xmark")
-            }
-            .accessibilityLabel(PasserelleL10n.string(forKey: "action_cancel_selection"))
+            .padding(.horizontal, PasserelleSpacing.md)
+            .padding(.vertical, PasserelleSpacing.sm)
+            .passerelleGlassCapsule(prominence: .tintedPrimary)
         }
-        .padding(.horizontal, PasserelleSpacing.md)
-        .padding(.vertical, PasserelleSpacing.sm)
-        .passerelleGlassSurface(prominence: .tintedPrimary, cornerRadius: CGFloat(PasserelleShapes.medium))
     }
 
     private func breadcrumbsBar(state: FilesUiState) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: PasserelleSpacing.xs) {
-                ForEach(state.breadcrumbs, id: \.path) { crumb in
-                    PasserelleFilterPill(
-                        label: crumb.path.isEmpty ? PasserelleL10n.string(forKey: "files_root_label") : crumb.name,
-                        selected: crumb.path == state.currentPath
-                    ) {
-                        if state.isSelectionMode {
-                            viewModel.clearSelection()
+            PasserelleGlassContainer(spacing: 6) {
+                HStack(spacing: 6) {
+                    if state.breadcrumbs.count > 1 {
+                        ForEach(state.breadcrumbs, id: \.path) { crumb in
+                            PasserelleFilterPill(
+                                label: crumb.path.isEmpty ? PasserelleL10n.string(forKey: "files_root_label") : crumb.name,
+                                selected: crumb.path == state.currentPath
+                            ) {
+                                if state.isSelectionMode {
+                                    viewModel.clearSelection()
+                                }
+                                viewModel.loadDirectory(path: crumb.path)
+                            }
                         }
-                        viewModel.loadDirectory(path: crumb.path)
+                    }
+
+                    if state.showReadOnlyDirectoryNotice {
+                        PasserelleReadOnlyPill(
+                            label: PasserelleL10n.string(forKey: "settings_root_readonly_label")
+                        )
                     }
                 }
-
-                Spacer(minLength: PasserelleSpacing.sm)
-
-                Text(
-                    state.entries.count == 1
-                        ? PasserelleL10n.string(forKey: "files_item_count_single")
-                        : PasserelleL10n.string(forKey: "files_item_count", arguments: [Int64(state.entries.count)])
-                )
-                .passerelleTypography(PasserelleTypography.labelSmall)
-                .foregroundStyle(colors.onSurfaceVariant)
+                .padding(.horizontal, PasserelleSpacing.md)
+                .padding(.vertical, 2)
             }
-            .padding(.horizontal, PasserelleSpacing.md)
         }
     }
 
     private func searchFiltersBar(state: FilesUiState) -> some View {
         VStack(alignment: .leading, spacing: PasserelleSpacing.xs) {
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: PasserelleSpacing.xs) {
-                    PasserelleFilterPill(
-                        label: PasserelleL10n.string(
-                            forKey: state.searchAllRoots ? "files_search_scope_all" : "files_search_scope_current"
-                        ),
-                        selected: state.searchAllRoots,
-                        leadingSystemImage: "globe"
-                    ) {
-                        viewModel.onToggleSearchScope()
-                    }
-
-                    PasserelleFilterPill(
-                        label: PasserelleL10n.string(forKey: "files_search_category_all"),
-                        selected: state.searchCategory == nil
-                    ) {
-                        viewModel.onSearchCategorySelected(nil)
-                    }
-
-                    ForEach(FileCategory.allCases, id: \.self) { category in
+                PasserelleGlassContainer(spacing: 6) {
+                    HStack(spacing: 6) {
                         PasserelleFilterPill(
-                            label: categoryLabel(category),
-                            selected: state.searchCategory == category
+                            label: PasserelleL10n.string(
+                                forKey: state.searchAllRoots ? "files_search_scope_all" : "files_search_scope_current"
+                            ),
+                            selected: state.searchAllRoots,
+                            leadingSystemImage: "globe"
                         ) {
-                            viewModel.onSearchCategorySelected(category)
+                            viewModel.onToggleSearchScope()
+                        }
+
+                        PasserelleFilterPill(
+                            label: PasserelleL10n.string(forKey: "files_search_category_all"),
+                            selected: state.searchCategory == nil
+                        ) {
+                            viewModel.onSearchCategorySelected(nil)
+                        }
+
+                        ForEach(FileCategory.allCases, id: \.self) { category in
+                            PasserelleFilterPill(
+                                label: categoryLabel(category),
+                                selected: state.searchCategory == category
+                            ) {
+                                viewModel.onSearchCategorySelected(category)
+                            }
                         }
                     }
+                    .padding(.horizontal, PasserelleSpacing.md)
                 }
-                .padding(.horizontal, PasserelleSpacing.md)
             }
 
             Text(
@@ -452,7 +475,7 @@ struct FilesView: View {
                 Button(PasserelleL10n.string(forKey: "action_retry")) {
                     viewModel.refresh()
                 }
-                .buttonStyle(PasserelleGlassButtonStyle(prominence: .tintedPrimary))
+                .passerelleProminentGlassButton(tint: colors.primary)
             }
             .padding(PasserelleSpacing.lg)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -464,29 +487,42 @@ struct FilesView: View {
                     : PasserelleL10n.string(forKey: "files_empty_folder")
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if state.viewMode == .list {
+            List {
+                Section {
+                    ForEach(state.entries, id: \.path) { item in
+                        rowView(for: item, state: state)
+                    }
+                } footer: {
+                    Text(
+                        state.entries.count == 1
+                            ? PasserelleL10n.string(forKey: "files_item_count_single")
+                            : PasserelleL10n.string(forKey: "files_item_count", arguments: [Int64(state.entries.count)])
+                    )
+                    .passerelleTypography(PasserelleTypography.labelSmall)
+                    .foregroundStyle(colors.onSurfaceVariant)
+                }
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .background(colors.systemGroupedBackground)
+            .refreshable {
+                viewModel.refresh(fromPullToRefresh: true)
+            }
         } else {
             ScrollView {
-                if state.viewMode == .list {
-                    LazyVStack(spacing: PasserelleSpacing.sm) {
-                        ForEach(state.entries, id: \.path) { item in
-                            rowView(for: item, state: state)
-                        }
+                let columns = Array(
+                    repeating: GridItem(.flexible(), spacing: PasserelleSpacing.md),
+                    count: max(2, layout.fileGridColumns)
+                )
+                LazyVGrid(columns: columns, spacing: PasserelleSpacing.md) {
+                    ForEach(state.entries, id: \.path) { item in
+                        gridCardView(for: item, state: state)
                     }
-                    .padding(.horizontal, PasserelleSpacing.md)
-                    .padding(.bottom, PasserelleSpacing.xl)
-                } else {
-                    let columns = Array(
-                        repeating: GridItem(.flexible(), spacing: PasserelleSpacing.md),
-                        count: max(2, layout.fileGridColumns)
-                    )
-                    LazyVGrid(columns: columns, spacing: PasserelleSpacing.md) {
-                        ForEach(state.entries, id: \.path) { item in
-                            gridCardView(for: item, state: state)
-                        }
-                    }
-                    .padding(.horizontal, PasserelleSpacing.md)
-                    .padding(.bottom, PasserelleSpacing.xl)
                 }
+                .padding(.horizontal, PasserelleSpacing.md)
+                .padding(.vertical, PasserelleSpacing.sm)
+                .padding(.bottom, PasserelleSpacing.xl)
             }
             .refreshable {
                 viewModel.refresh(fromPullToRefresh: true)

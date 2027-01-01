@@ -5,8 +5,8 @@ import PasserelleDomain
 import PasserellePresentation
 import SwiftUI
 
-/// Adaptive Settings container supporting single-column compact navigation and
-/// hinge-safe two-pane master-detail on iPhone Duo Unfolded and iPad Expanded.
+/// Adaptive Apple Settings-inspired container supporting single-column `.insetGrouped` navigation
+/// on iPhone Compact and hinge-safe two-pane master-detail on iPhone Duo Unfolded and iPad Expanded.
 struct SettingsView: View {
     @Bindable var viewModel: SettingsViewModel
     let layout: PasserelleAdaptiveLayout
@@ -22,7 +22,7 @@ struct SettingsView: View {
             if let eventBannerMessage {
                 PasserelleStatusPill(label: eventBannerMessage, tone: .active, leadingDot: true)
                     .padding(.horizontal, PasserelleSpacing.md)
-                    .padding(.top, PasserelleSpacing.xs)
+                    .padding(.vertical, PasserelleSpacing.xs)
             }
 
             if layout.usesTwoPaneSettings {
@@ -31,7 +31,29 @@ struct SettingsView: View {
                 compactBody(state: state, sections: sections)
             }
         }
-        .background(colors.background.ignoresSafeArea())
+        .background(colors.systemGroupedBackground.ignoresSafeArea())
+        .navigationTitle(activeNavigationTitle(state: state, sections: sections))
+        #if os(iOS)
+        .navigationBarTitleDisplayMode(
+            (!layout.usesTwoPaneSettings && state.isCompactDetailOpen && sections.count > 1) ||
+                layout.deviceClass != .iPhoneCompact
+                ? .inline
+                : .large
+        )
+        #endif
+        .toolbar {
+            if !layout.usesTwoPaneSettings && state.isCompactDetailOpen && sections.count > 1 {
+                #if os(iOS)
+                ToolbarItem(placement: .topBarLeading) {
+                    compactBackButton
+                }
+                #else
+                ToolbarItem(placement: .navigation) {
+                    compactBackButton
+                }
+                #endif
+            }
+        }
         .alert(
             PasserelleL10n.string(forKey: "logout_confirm_title"),
             isPresented: Binding(
@@ -59,36 +81,48 @@ struct SettingsView: View {
         }
     }
 
+    private var compactBackButton: some View {
+        Button {
+            viewModel.closeCompactDetail()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 15, weight: .semibold))
+                Text(PasserelleL10n.string(forKey: "settings_title"))
+            }
+        }
+    }
+
+    private func activeNavigationTitle(state: SettingsUiState, sections: [SettingsSection]) -> String {
+        if !layout.usesTwoPaneSettings && state.isCompactDetailOpen && sections.count > 1 {
+            return sectionTitle(for: state.selectedSection)
+        }
+        return PasserelleL10n.string(forKey: "settings_title")
+    }
+
     @ViewBuilder
     private func twoPaneBody(state: SettingsUiState, sections: [SettingsSection]) -> some View {
         HStack(spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: PasserelleSpacing.md) {
-                    settingsHeader(state: state)
-
-                    SettingsSectionListView(
-                        sections: sections,
-                        state: state,
-                        showSelectionHighlight: true,
-                        showChevron: false,
-                        onSelect: { viewModel.selectSection($0) }
-                    )
-                }
-                .padding(PasserelleSpacing.md)
+            SettingsSectionListView(
+                sections: sections,
+                state: state,
+                showSelectionHighlight: true,
+                showChevron: false,
+                onSelect: { viewModel.selectSection($0) }
+            )
+            .frame(width: 320)
+            .refreshable {
+                viewModel.refreshAll(fromPullToRefresh: true)
             }
-            .frame(width: 310)
 
             Spacer()
                 .frame(width: max(1.0, CGFloat(layout.duoHingeGutter)))
 
-            ScrollView {
-                SettingsSectionDetailRouter(
-                    section: state.selectedSection,
-                    viewModel: viewModel
-                )
-                .padding(PasserelleSpacing.md)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            SettingsSectionDetailRouter(
+                section: state.selectedSection,
+                viewModel: viewModel
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .refreshable {
                 viewModel.refreshAll(fromPullToRefresh: true)
             }
@@ -98,68 +132,24 @@ struct SettingsView: View {
     @ViewBuilder
     private func compactBody(state: SettingsUiState, sections: [SettingsSection]) -> some View {
         if state.isCompactDetailOpen && sections.count > 1 {
-            ScrollView {
-                VStack(alignment: .leading, spacing: PasserelleSpacing.md) {
-                    Button {
-                        viewModel.closeCompactDetail()
-                    } label: {
-                        HStack(spacing: PasserelleSpacing.xs) {
-                            Image(systemName: "chevron.left")
-                            Text(PasserelleL10n.string(forKey: "settings_back_to_sections"))
-                                .passerelleTypography(PasserelleTypography.labelLarge)
-                        }
-                        .foregroundStyle(colors.primary)
-                    }
-                    .buttonStyle(.plain)
-
-                    Text(sectionTitle(for: state.selectedSection))
-                        .passerelleTypography(PasserelleTypography.headlineSmall)
-                        .foregroundStyle(colors.onSurface)
-
-                    SettingsSectionDetailRouter(
-                        section: state.selectedSection,
-                        viewModel: viewModel
-                    )
-                }
-                .padding(PasserelleSpacing.md)
-            }
+            SettingsSectionDetailRouter(
+                section: state.selectedSection,
+                viewModel: viewModel
+            )
             .refreshable {
                 viewModel.refreshAll(fromPullToRefresh: true)
             }
         } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: PasserelleSpacing.md) {
-                    settingsHeader(state: state)
-
-                    SettingsSectionListView(
-                        sections: sections,
-                        state: state,
-                        showSelectionHighlight: false,
-                        showChevron: true,
-                        onSelect: { viewModel.selectSection($0) }
-                    )
-                }
-                .padding(PasserelleSpacing.md)
-            }
+            SettingsSectionListView(
+                sections: sections,
+                state: state,
+                showSelectionHighlight: false,
+                showChevron: true,
+                onSelect: { viewModel.selectSection($0) }
+            )
             .refreshable {
                 viewModel.refreshAll(fromPullToRefresh: true)
             }
-        }
-    }
-
-    private func settingsHeader(state: SettingsUiState) -> some View {
-        VStack(alignment: .leading, spacing: PasserelleSpacing.xs) {
-            Text(PasserelleL10n.string(forKey: "settings_title"))
-                .passerelleTypography(PasserelleTypography.headlineMedium)
-                .foregroundStyle(colors.onSurface)
-
-            Text(
-                PasserelleL10n.string(
-                    forKey: state.isAdmin ? "settings_subtitle" : "settings_subtitle_user"
-                )
-            )
-            .passerelleTypography(PasserelleTypography.bodyMedium)
-            .foregroundStyle(colors.onSurfaceVariant)
         }
     }
 
@@ -229,7 +219,7 @@ struct SettingsView: View {
     }
 }
 
-/// Master list of visible `SettingsSection` rows with localized titles and live summaries.
+/// Native Apple Settings `.insetGrouped` master list divided into primary and administration sections.
 private struct SettingsSectionListView: View {
     let sections: [SettingsSection]
     let state: SettingsUiState
@@ -239,43 +229,85 @@ private struct SettingsSectionListView: View {
 
     @Environment(\.passerelleColors) private var colors
 
+    private var primarySections: [SettingsSection] {
+        sections.filter { $0 == .connection || $0 == .appearance || $0 == .apiTokens }
+    }
+
+    private var adminSections: [SettingsSection] {
+        sections.filter { $0 == .folders || $0 == .users || $0 == .audit || $0 == .webhooks || $0 == .storage }
+    }
+
     var body: some View {
-        VStack(spacing: PasserelleSpacing.sm) {
-            ForEach(sections, id: \.self) { section in
-                let isSelected = showSelectionHighlight && state.selectedSection == section
-                PasserelleSurfaceCard(selected: isSelected) {
-                    onSelect(section)
-                } content: {
-                    HStack(spacing: PasserelleSpacing.md) {
-                        PasserelleIconBadge(
-                            systemName: icon(for: section),
-                            containerColor: isSelected ? colors.primary : colors.primaryContainer,
-                            contentColor: isSelected ? colors.onPrimary : colors.onPrimaryContainer
-                        )
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(title(for: section))
-                                .passerelleTypography(PasserelleTypography.titleSmall)
-                                .foregroundStyle(colors.onSurface)
-                                .lineLimit(1)
-                            Text(summary(for: section))
-                                .passerelleTypography(PasserelleTypography.bodySmall)
-                                .foregroundStyle(colors.onSurfaceVariant)
-                                .lineLimit(2)
-                        }
-
-                        Spacer(minLength: 0)
-
-                        if showChevron {
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(colors.onSurfaceVariant)
-                        }
+        List {
+            if !primarySections.isEmpty {
+                Section {
+                    ForEach(primarySections, id: \.self) { section in
+                        sectionRow(for: section)
                     }
-                    .padding(PasserelleSpacing.md)
+                } header: {
+                    Text(
+                        PasserelleL10n.string(
+                            forKey: state.isAdmin ? "settings_subtitle" : "settings_subtitle_user"
+                        )
+                    )
+                    .textCase(nil)
+                    .passerelleTypography(PasserelleTypography.bodySmall)
+                    .foregroundStyle(colors.onSurfaceVariant)
+                }
+            }
+
+            if !adminSections.isEmpty {
+                Section {
+                    ForEach(adminSections, id: \.self) { section in
+                        sectionRow(for: section)
+                    }
                 }
             }
         }
+        .listStyle(.insetGrouped)
+        .scrollContentBackground(.hidden)
+        .background(colors.systemGroupedBackground)
+    }
+
+    private func sectionRow(for section: SettingsSection) -> some View {
+        let isSelected = showSelectionHighlight && state.selectedSection == section
+
+        return Button {
+            onSelect(section)
+        } label: {
+            HStack(spacing: PasserelleSpacing.md) {
+                PasserelleSettingsIconBadge(
+                    systemName: icon(for: section),
+                    tint: badgeTint(for: section)
+                )
+
+                Text(title(for: section))
+                    .passerelleTypography(PasserelleTypography.bodyLarge)
+                    .foregroundStyle(colors.onSurface)
+                    .lineLimit(1)
+
+                Spacer(minLength: PasserelleSpacing.xs)
+
+                Text(summary(for: section))
+                    .passerelleTypography(PasserelleTypography.bodyMedium)
+                    .foregroundStyle(colors.onSurfaceVariant)
+                    .lineLimit(1)
+
+                if showChevron {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(colors.outline)
+                }
+            }
+            .contentShape(Rectangle())
+            .padding(.vertical, 2)
+        }
+        .buttonStyle(.plain)
+        .listRowBackground(
+            isSelected
+                ? colors.primaryContainer.opacity(0.38)
+                : colors.secondarySystemGroupedBackground
+        )
     }
 
     private func title(for section: SettingsSection) -> String {
@@ -301,6 +333,19 @@ private struct SettingsSectionListView: View {
         case .audit: return "list.bullet.rectangle"
         case .webhooks: return "bell.badge.fill"
         case .storage: return "externaldrive.fill"
+        }
+    }
+
+    private func badgeTint(for section: SettingsSection) -> Color {
+        switch section {
+        case .connection: return .blue
+        case .appearance: return .indigo
+        case .apiTokens: return .orange
+        case .folders: return .cyan
+        case .users: return .purple
+        case .audit: return .teal
+        case .webhooks: return .pink
+        case .storage: return .gray
         }
     }
 
