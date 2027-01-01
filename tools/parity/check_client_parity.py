@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import sys
 from typing import Callable
+import xml.etree.ElementTree as ET
 
 KOTLIN_THEME_REL = Path(
     "client/core/designsystem/src/commonMain/kotlin/fr/passerelle/client/core/designsystem/theme/PasserelleTheme.kt"
@@ -671,11 +672,261 @@ def check_api_contract_parity(repo_root: Path) -> CheckResult:
     return CheckResult("api_contract_parity", not errors, errors)
 
 
+KOTLIN_FR_STRINGS_REL = Path(
+    "client/core/designsystem/src/commonMain/composeResources/values/strings.xml"
+)
+KOTLIN_EN_STRINGS_REL = Path(
+    "client/core/designsystem/src/commonMain/composeResources/values-en/strings.xml"
+)
+SWIFT_FR_STRINGS_REL = Path(
+    "ios/PasserelleKit/Sources/PasserellePresentation/Resources/fr.lproj/Localizable.strings"
+)
+SWIFT_EN_STRINGS_REL = Path(
+    "ios/PasserelleKit/Sources/PasserellePresentation/Resources/en.lproj/Localizable.strings"
+)
+KOTLIN_UI_ERROR_REL = Path(
+    "client/core/designsystem/src/commonMain/kotlin/fr/passerelle/client/core/designsystem/error/UiError.kt"
+)
+SWIFT_UI_ERROR_REL = Path(
+    "ios/PasserelleKit/Sources/PasserellePresentation/Error/UiError.swift"
+)
+
+
+def _parse_android_strings_xml(xml_path: Path) -> tuple[dict[str, str], list[str]]:
+    errors: list[str] = []
+    entries: dict[str, str] = {}
+    try:
+        root = ET.parse(xml_path).getroot()
+    except ET.ParseError as exc:
+        return {}, [f"{xml_path}: invalid XML ({exc})"]
+    for el in root.findall("string"):
+        name = el.attrib.get("name")
+        if not name:
+            errors.append(f"{xml_path}: <string> element missing 'name' attribute")
+            continue
+        if name in entries:
+            errors.append(f"{xml_path}: duplicate string key '{name}'")
+        entries[name] = el.text or ""
+    return entries, errors
+
+
+def _parse_apple_strings_file(strings_path: Path) -> tuple[dict[str, str], list[str]]:
+    text = strings_path.read_text(encoding="utf-8")
+    errors: list[str] = []
+    entries: dict[str, str] = {}
+    n = len(text)
+    i = 0
+
+    def skip_ws_and_comments() -> bool:
+        nonlocal i
+        while i < n:
+            if text[i].isspace():
+                i += 1
+                continue
+            if text[i : i + 2] == "/*":
+                end = text.find("*/", i + 2)
+                if end == -1:
+                    errors.append(f"{strings_path}: unterminated /* comment")
+                    i = n
+                    return False
+                i = end + 2
+                continue
+            if text[i : i + 2] == "//":
+                end = text.find("\n", i + 2)
+                i = n if end == -1 else end + 1
+                continue
+            break
+        return True
+
+    def read_quoted(context: str) -> str | None:
+        nonlocal i
+        if i >= n or text[i] != '"':
+            errors.append(f"{strings_path}: expected opening quote for {context} at offset {i}")
+            return None
+        i += 1
+        buf: list[str] = []
+        while i < n:
+            ch = text[i]
+            if ch == '"':
+                i += 1
+                return "".join(buf)
+            if ch == "\\":
+                if i + 1 >= n:
+                    errors.append(f"{strings_path}: trailing backslash in {context}")
+                    return None
+                nxt = text[i + 1]
+                if nxt == "n":
+                    buf.append("\n")
+                elif nxt == "t":
+                    buf.append("\t")
+                elif nxt == "r":
+                    buf.append("\r")
+                else:
+                    buf.append(nxt)
+                i += 2
+                continue
+            if ch == "\n":
+                errors.append(f"{strings_path}: unterminated string literal for {context}")
+                return None
+            buf.append(ch)
+            i += 1
+        errors.append(f"{strings_path}: unterminated string literal for {context}")
+        return None
+
+    while i < n:
+        if not skip_ws_and_comments():
+            break
+        if i >= n:
+            break
+        key = read_quoted("key")
+        if key is None:
+            break
+        if not skip_ws_and_comments():
+            break
+        if i >= n or text[i] != "=":
+            errors.append(f"{strings_path}: expected '=' after key '{key}'")
+            break
+        i += 1
+        if not skip_ws_and_comments():
+            break
+        val = read_quoted(f"value for '{key}'")
+        if val is None:
+            break
+        if not skip_ws_and_comments():
+            break
+        if i >= n or text[i] != ";":
+            errors.append(f"{strings_path}: expected ';' after value for key '{key}'")
+            break
+        i += 1
+        if key in entries:
+            errors.append(f"{strings_path}: duplicate key '{key}'")
+        entries[key] = val
+
+    return entries, errors
+
+
+def check_localization_parity(repo_root: Path) -> CheckResult:
+    k_fr_path = repo_root / KOTLIN_FR_STRINGS_REL
+    k_en_path = repo_root / KOTLIN_EN_STRINGS_REL
+    s_fr_path = repo_root / SWIFT_FR_STRINGS_REL
+    s_en_path = repo_root / SWIFT_EN_STRINGS_REL
+    errors: list[str] = []
+
+    for label, path in (
+        ("Kotlin FR strings.xml", k_fr_path),
+        ("Kotlin EN strings.xml", k_en_path),
+        ("Swift FR Localizable.strings", s_fr_path),
+        ("Swift EN Localizable.strings", s_en_path),
+    ):
+        if not path.is_file():
+            return CheckResult("localization_parity", False, [f"Missing {label}: {path}"])
+
+    k_fr, k_fr_errs = _parse_android_strings_xml(k_fr_path)
+    k_en, k_en_errs = _parse_android_strings_xml(k_en_path)
+    s_fr, s_fr_errs = _parse_apple_strings_file(s_fr_path)
+    s_en, s_en_errs = _parse_apple_strings_file(s_en_path)
+    errors.extend(k_fr_errs)
+    errors.extend(k_en_errs)
+    errors.extend(s_fr_errs)
+    errors.extend(s_en_errs)
+
+    if not k_fr:
+        errors.append("localization_parity: failed to parse keys from Kotlin FR strings.xml")
+    if not k_en:
+        errors.append("localization_parity: failed to parse keys from Kotlin EN strings.xml")
+    if not s_fr:
+        errors.append("localization_parity: failed to parse keys from Swift FR Localizable.strings")
+    if not s_en:
+        errors.append("localization_parity: failed to parse keys from Swift EN Localizable.strings")
+
+    k_fr_keys = set(k_fr.keys())
+    k_en_keys = set(k_en.keys())
+    s_fr_keys = set(s_fr.keys())
+    s_en_keys = set(s_en.keys())
+
+    for key in sorted(k_fr_keys - k_en_keys):
+        errors.append(f"localization.en_xml.{key}: present in values/strings.xml but missing in values-en/strings.xml")
+    for key in sorted(k_en_keys - k_fr_keys):
+        errors.append(f"localization.fr_xml.{key}: present in values-en/strings.xml but missing in values/strings.xml")
+
+    for key in sorted(k_fr_keys - s_fr_keys):
+        errors.append(f"localization.fr.{key}: missing in Swift fr.lproj/Localizable.strings")
+    for key in sorted(s_fr_keys - k_fr_keys):
+        errors.append(f"localization.fr.{key}: orphan key in Swift fr.lproj/Localizable.strings")
+
+    for key in sorted(k_en_keys - s_en_keys):
+        errors.append(f"localization.en.{key}: missing in Swift en.lproj/Localizable.strings")
+    for key in sorted(s_en_keys - k_en_keys):
+        errors.append(f"localization.en.{key}: orphan key in Swift en.lproj/Localizable.strings")
+
+    # Ensure Android format specifiers were converted to Apple format specifiers
+    unconverted_re = re.compile(r"%(?:\d+\$)?(?:s|d)\b")
+    for lang, table in (("fr", s_fr), ("en", s_en)):
+        for key, value in sorted(table.items()):
+            if unconverted_re.search(value):
+                errors.append(
+                    f"localization.{lang}.{key}: unconverted Android format specifier in '{value}'"
+                )
+
+    return CheckResult("localization_parity", not errors, errors)
+
+
+def _parse_kotlin_error_message_keys(text: str) -> dict[str, str]:
+    enum_block = _extract_balanced_block(text, r"enum\s+class\s+ErrorMessageKey\s*(\{)")
+    if not enum_block:
+        return {}
+    case_names = re.findall(r"^\s*([A-Z0-9_]+)\s*,?\s*$", enum_block, re.MULTILINE)
+    resolve_block = _extract_balanced_block(text, r"fun\s+UiError\.resolveMessage\(\)\s*:\s*String\s*=\s*when\s*\(\s*key\s*\)\s*(\{)")
+    res_map: dict[str, str] = {}
+    if resolve_block:
+        for match in re.finditer(
+            r"ErrorMessageKey\.([A-Z0-9_]+)\s*->\s*stringResource\(\s*Res\.string\.([a-z0-9_]+)",
+            resolve_block,
+        ):
+            res_map[match.group(1)] = match.group(2)
+
+    return {
+        _screaming_snake_to_camel(name): res_map.get(name, "")
+        for name in case_names
+    }
+
+
+def check_ui_error_parity(repo_root: Path) -> CheckResult:
+    k_path = repo_root / KOTLIN_UI_ERROR_REL
+    s_path = repo_root / SWIFT_UI_ERROR_REL
+    errors: list[str] = []
+
+    if not k_path.is_file():
+        return CheckResult("ui_error_parity", False, [f"Missing Kotlin UiError.kt: {k_path}"])
+    if not s_path.is_file():
+        return CheckResult("ui_error_parity", False, [f"Missing Swift UiError.swift: {s_path}"])
+
+    k_keys = _parse_kotlin_error_message_keys(k_path.read_text(encoding="utf-8"))
+    s_keys = _parse_swift_string_enum(s_path.read_text(encoding="utf-8"), "ErrorMessageKey")
+
+    errors.extend(_compare_dicts("ErrorMessageKey", k_keys, s_keys))
+
+    s_fr_path = repo_root / SWIFT_FR_STRINGS_REL
+    s_en_path = repo_root / SWIFT_EN_STRINGS_REL
+    if s_fr_path.is_file() and s_en_path.is_file():
+        s_fr, _ = _parse_apple_strings_file(s_fr_path)
+        s_en, _ = _parse_apple_strings_file(s_en_path)
+        for case_name, l10n_key in sorted(s_keys.items()):
+            if l10n_key not in s_fr:
+                errors.append(f"ErrorMessageKey.{case_name}: missing localization key '{l10n_key}' in fr.lproj/Localizable.strings")
+            if l10n_key not in s_en:
+                errors.append(f"ErrorMessageKey.{case_name}: missing localization key '{l10n_key}' in en.lproj/Localizable.strings")
+
+    return CheckResult("ui_error_parity", not errors, errors)
+
+
 CHECKS: dict[str, Callable[[Path], CheckResult]] = {
     "design_tokens": check_design_tokens,
     "swift_architecture": check_swift_architecture,
     "domain_parity": check_domain_parity,
     "api_contract_parity": check_api_contract_parity,
+    "localization_parity": check_localization_parity,
+    "ui_error_parity": check_ui_error_parity,
 }
 
 

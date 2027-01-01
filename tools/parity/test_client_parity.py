@@ -273,6 +273,88 @@ class ClientParityTests(unittest.TestCase):
             joined = "\n".join(results[0].errors)
             self.assertIn("QUOTA_EXCEEDED", joined)
 
+    def _copy_presentation_parity_repo(self, tmp_dir: Path) -> Path:
+        root = self._copy_domain_repo(tmp_dir)
+        files = [
+            Path("client/core/designsystem/src/commonMain/composeResources/values/strings.xml"),
+            Path("client/core/designsystem/src/commonMain/composeResources/values-en/strings.xml"),
+            Path("client/core/designsystem/src/commonMain/kotlin/fr/passerelle/client/core/designsystem/error/UiError.kt"),
+            Path("ios/PasserelleKit/Sources/PasserellePresentation/Resources/fr.lproj/Localizable.strings"),
+            Path("ios/PasserelleKit/Sources/PasserellePresentation/Resources/en.lproj/Localizable.strings"),
+            Path("ios/PasserelleKit/Sources/PasserellePresentation/Error/UiError.swift"),
+        ]
+        for rel in files:
+            src = REPO_ROOT / rel
+            if src.is_file():
+                dest = root / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dest)
+        return root
+
+    def test_cli_filters_localization_parity_check(self) -> None:
+        exit_code = check_client_parity.main(
+            ["--repo-root", str(REPO_ROOT), "--checks", "localization_parity"]
+        )
+        self.assertEqual(exit_code, 0)
+
+    def test_missing_localization_key_fails_localization_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_presentation_parity_repo(Path(tmp))
+            en_strings = (
+                root
+                / "ios/PasserelleKit/Sources/PasserellePresentation/Resources/en.lproj/Localizable.strings"
+            )
+            self.assertTrue(en_strings.is_file())
+            lines = en_strings.read_text(encoding="utf-8").splitlines()
+            filtered = [line for line in lines if '"nav_files"' not in line]
+            self.assertNotEqual(len(lines), len(filtered))
+            en_strings.write_text("\n".join(filtered) + "\n", encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["localization_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("nav_files", joined)
+
+    def test_invalid_strings_syntax_fails_localization_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_presentation_parity_repo(Path(tmp))
+            fr_strings = (
+                root
+                / "ios/PasserelleKit/Sources/PasserellePresentation/Resources/fr.lproj/Localizable.strings"
+            )
+            self.assertTrue(fr_strings.is_file())
+            original = fr_strings.read_text(encoding="utf-8")
+            fr_strings.write_text(original + '"broken_line" = "unterminated\n', encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["localization_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+
+    def test_cli_filters_ui_error_parity_check(self) -> None:
+        exit_code = check_client_parity.main(
+            ["--repo-root", str(REPO_ROOT), "--checks", "ui_error_parity"]
+        )
+        self.assertEqual(exit_code, 0)
+
+    def test_missing_error_message_key_fails_ui_error_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_presentation_parity_repo(Path(tmp))
+            ui_error_swift = (
+                root / "ios/PasserelleKit/Sources/PasserellePresentation/Error/UiError.swift"
+            )
+            self.assertTrue(ui_error_swift.is_file())
+            lines = ui_error_swift.read_text(encoding="utf-8").splitlines()
+            filtered = [line for line in lines if "case securityKeyUnsupported" not in line]
+            self.assertNotEqual(len(lines), len(filtered))
+            ui_error_swift.write_text("\n".join(filtered) + "\n", encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["ui_error_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("securityKeyUnsupported", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

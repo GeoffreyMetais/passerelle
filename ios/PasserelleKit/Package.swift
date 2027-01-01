@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "PasserelleKit",
+    defaultLocalization: "fr",
     platforms: [
         .iOS(.v18),
         .macOS(.v15),
@@ -20,6 +21,10 @@ let package = Package(
             name: "PasserelleData",
             targets: ["PasserelleData"]
         ),
+        .library(
+            name: "PasserellePresentation",
+            targets: ["PasserellePresentation"]
+        ),
     ],
     targets: [
         .target(
@@ -32,6 +37,11 @@ let package = Package(
             name: "PasserelleData",
             dependencies: ["PasserelleDomain"]
         ),
+        .target(
+            name: "PasserellePresentation",
+            dependencies: ["PasserelleDomain", "PasserelleDesignTokens"],
+            resources: [.process("Resources")]
+        ),
         .testTarget(
             name: "PasserelleDesignTokensTests",
             dependencies: ["PasserelleDesignTokens"]
@@ -43,6 +53,10 @@ let package = Package(
         .testTarget(
             name: "PasserelleDataTests",
             dependencies: ["PasserelleData", "PasserelleDomain"]
+        ),
+        .testTarget(
+            name: "PasserellePresentationTests",
+            dependencies: ["PasserellePresentation", "PasserelleDomain", "PasserelleDesignTokens"]
         ),
     ]
 )
