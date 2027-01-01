@@ -148,18 +148,38 @@ jobs:
   client-ios:
     name: Client iOS (SwiftLint, Swift Testing, Xcode 27 iOS Simulator)
     runs-on: xcode-27
+    timeout-minutes: 20
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Select latest Xcode 27
+      - name: Select latest GA Xcode 27
         run: |
-          LATEST_XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | grep -E 'Xcode_27\.[0-9]+(\.[0-9]+)?\.app$' | sort -V | tail -n 1 || true)
+          LATEST_XCODE=$(python3 -c '
+          import glob, os, re
+          def ver_key(path):
+              m = re.search(r"Xcode_(\d+)(?:\.(\d+))?(?:\.(\d+))?\.app$", os.path.basename(path))
+              if not m:
+                  return (0, 0, 0)
+              return tuple(int(g or 0) for g in m.groups())
+          candidates = []
+          for p in glob.glob("/Applications/Xcode_27*.app"):
+              real = os.path.realpath(p)
+              if "Release_Candidate" in real or "beta" in real.lower():
+                  continue
+              if re.search(r"Xcode_27(?:\.\d+)*\.app$", os.path.basename(p)):
+                  candidates.append((ver_key(p), real))
+          candidates.sort()
+          if candidates:
+              print(candidates[-1][1])
+          ')
           if [ -n "$LATEST_XCODE" ]; then
+            echo "Selecting GA Xcode: $LATEST_XCODE"
             sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
           fi
           xcodebuild -version
           swift --version
+          xcrun simctl list runtimes
 
       - name: Install XcodeGen and SwiftLint
         run: |
@@ -180,6 +200,7 @@ jobs:
         run: xcodebuild build -project ios/Passerelle.xcodeproj -scheme PasserelleApp -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
 
       - name: Capture iOS Simulator screenshots
+        timeout-minutes: 10
         run: |
           SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
           import json, sys
@@ -214,6 +235,7 @@ jobs:
             -scheme PasserelleApp \
             -destination "platform=iOS Simulator,id=$SIM_ID" \
             -only-testing:PasserelleAppTests \
+            -parallel-testing-enabled NO \
             CODE_SIGNING_ALLOWED=NO
           ls -lh "$RUNNER_TEMP/ios-screenshots"
 
