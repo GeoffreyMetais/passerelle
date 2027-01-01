@@ -8,11 +8,11 @@ import SwiftUI
 /// Two-factor verification step during login (TOTP 6-digit, Recovery Code, or WebAuthn Security Key).
 struct AuthTwoFactorVerifyView: View {
     let state: AuthUiState
-    let onCodeChanged: (String) -> Unit
-    let onToggleRecoveryCode: () -> Unit
-    let onAuthenticateWithSecurityKey: () -> Unit
-    let onSubmit: () -> Unit
-    let onCancel: () -> Unit
+    let onCodeChanged: (String) -> Void
+    let onToggleRecoveryCode: () -> Void
+    let onAuthenticateWithSecurityKey: () -> Void
+    let onSubmit: () -> Void
+    let onCancel: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 
@@ -136,15 +136,15 @@ struct AuthTwoFactorVerifyView: View {
 /// and recovery code acknowledgment.
 struct AuthTwoFactorOnboardingView: View {
     let state: AuthUiState
-    let onTabChanged: (Bool) -> Unit
-    let onCodeChanged: (String) -> Unit
-    let onKeyNameChanged: (String) -> Unit
-    let onCopySecret: () -> Unit
-    let onCopyRecoveryCodes: () -> Unit
-    let onRegisterSecurityKey: () -> Unit
-    let onSubmit: () -> Unit
-    let onFinishOnboarding: () -> Unit
-    let onCancel: () -> Unit
+    let onTabChanged: (Bool) -> Void
+    let onCodeChanged: (String) -> Void
+    let onKeyNameChanged: (String) -> Void
+    let onCopySecret: () -> Void
+    let onCopyRecoveryCodes: () -> Void
+    let onRegisterSecurityKey: () -> Void
+    let onSubmit: () -> Void
+    let onFinishOnboarding: () -> Void
+    let onCancel: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 

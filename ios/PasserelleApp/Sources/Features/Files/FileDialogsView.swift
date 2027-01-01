@@ -226,9 +226,9 @@ struct FileDialogsModifier: ViewModifier {
 
 private struct RenameDialogSheet: View {
     let dialog: RenameDialogState
-    let onNameChanged: (String) -> Unit
-    let onConfirm: () -> Unit
-    let onDismiss: () -> Unit
+    let onNameChanged: (String) -> Void
+    let onConfirm: () -> Void
+    let onDismiss: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 
@@ -282,9 +282,9 @@ private struct RenameDialogSheet: View {
 
 private struct CreateFolderDialogSheet: View {
     let dialog: CreateFolderDialogState
-    let onNameChanged: (String) -> Unit
-    let onConfirm: () -> Unit
-    let onDismiss: () -> Unit
+    let onNameChanged: (String) -> Void
+    let onConfirm: () -> Void
+    let onDismiss: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 
@@ -338,8 +338,8 @@ private struct CreateFolderDialogSheet: View {
 
 private struct DeleteConfirmSheet: View {
     let dialog: DeleteDialogState
-    let onConfirm: () -> Unit
-    let onDismiss: () -> Unit
+    let onConfirm: () -> Void
+    let onDismiss: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 
@@ -417,10 +417,10 @@ private struct DeleteConfirmSheet: View {
 
 private struct DestinationPickerSheet: View {
     let picker: DestinationPickerState
-    let onNavigate: (String) -> Unit
-    let onNavigateUp: () -> Unit
-    let onConfirm: () -> Unit
-    let onDismiss: () -> Unit
+    let onNavigate: (String) -> Void
+    let onNavigateUp: () -> Void
+    let onConfirm: () -> Void
+    let onDismiss: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 
@@ -497,12 +497,12 @@ private struct DestinationPickerSheet: View {
 
 private struct CollectionShareDialogSheet: View {
     let dialog: CollectionShareDialogState
-    let onTitleChanged: (String) -> Unit
-    let onExpiryChanged: (ExpiryPreset) -> Unit
-    let onPasswordChanged: (String) -> Unit
-    let onSlugChanged: (String) -> Unit
-    let onConfirm: () -> Unit
-    let onDismiss: () -> Unit
+    let onTitleChanged: (String) -> Void
+    let onExpiryChanged: (ExpiryPreset) -> Void
+    let onPasswordChanged: (String) -> Void
+    let onSlugChanged: (String) -> Void
+    let onConfirm: () -> Void
+    let onDismiss: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 
@@ -602,9 +602,9 @@ private struct CollectionShareDialogSheet: View {
 
 private struct FileRequestDialogSheet: View {
     let dialog: FileRequestDialogState
-    let onUpdate: (FileRequestDialogState) -> Unit
-    let onConfirm: () -> Unit
-    let onDismiss: () -> Unit
+    let onUpdate: (FileRequestDialogState) -> Void
+    let onConfirm: () -> Void
+    let onDismiss: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 
@@ -752,9 +752,9 @@ private struct FileRequestDialogSheet: View {
 
 private struct FilePreviewSheet: View {
     let preview: FilePreviewDialogState
-    let onOpenInBrowser: () -> Unit
-    let onDownload: () -> Unit
-    let onDismiss: () -> Unit
+    let onOpenInBrowser: () -> Void
+    let onDownload: () -> Void
+    let onDismiss: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 
@@ -832,7 +832,7 @@ private struct FilePreviewSheet: View {
 struct QrModalSheet: View {
     let title: String
     let svgContent: String
-    let onDismiss: () -> Unit
+    let onDismiss: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 

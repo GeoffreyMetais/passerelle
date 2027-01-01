@@ -175,15 +175,15 @@ struct ShareDialogsModifier: ViewModifier {
 
 private struct EditShareDialogSheet: View {
     let edit: EditShareDialogState
-    let onRevokedChanged: (Bool) -> Unit
-    let onMaxDownloadsChanged: (String) -> Unit
-    let onClearMaxDownloadsChanged: (Bool) -> Unit
-    let onClearExpirationChanged: (Bool) -> Unit
-    let onNewPasswordChanged: (String) -> Unit
-    let onClearPasswordChanged: (Bool) -> Unit
-    let onAllowFolderBrowseChanged: (Bool) -> Unit
-    let onSubmit: () -> Unit
-    let onDismiss: () -> Unit
+    let onRevokedChanged: (Bool) -> Void
+    let onMaxDownloadsChanged: (String) -> Void
+    let onClearMaxDownloadsChanged: (Bool) -> Void
+    let onClearExpirationChanged: (Bool) -> Void
+    let onNewPasswordChanged: (String) -> Void
+    let onClearPasswordChanged: (Bool) -> Void
+    let onAllowFolderBrowseChanged: (Bool) -> Void
+    let onSubmit: () -> Void
+    let onDismiss: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 
@@ -272,9 +272,9 @@ private struct EditShareDialogSheet: View {
 
 private struct EditFileRequestSheet: View {
     let edit: EditFileRequestDialogState
-    let onUpdate: (EditFileRequestDialogState) -> Unit
-    let onSubmit: () -> Unit
-    let onDismiss: () -> Unit
+    let onUpdate: (EditFileRequestDialogState) -> Void
+    let onSubmit: () -> Void
+    let onDismiss: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 
@@ -416,17 +416,17 @@ private struct EditFileRequestSheet: View {
 
 private struct CreateTextShareSheet: View {
     let state: SharesUiState
-    let onTitleChanged: (String) -> Unit
-    let onContentChanged: (String) -> Unit
-    let onMarkdownChanged: (Bool) -> Unit
-    let onEncryptedChanged: (Bool) -> Unit
-    let onEncryptionModeChanged: (EncryptionMode) -> Unit
-    let onPassphraseChanged: (String) -> Unit
-    let onBurnAfterReadingChanged: (Bool) -> Unit
-    let onCustomSlugChanged: (String) -> Unit
-    let onPasswordChanged: (String) -> Unit
-    let onSubmit: () -> Unit
-    let onDismiss: () -> Unit
+    let onTitleChanged: (String) -> Void
+    let onContentChanged: (String) -> Void
+    let onMarkdownChanged: (Bool) -> Void
+    let onEncryptedChanged: (Bool) -> Void
+    let onEncryptionModeChanged: (EncryptionMode) -> Void
+    let onPassphraseChanged: (String) -> Void
+    let onBurnAfterReadingChanged: (Bool) -> Void
+    let onCustomSlugChanged: (String) -> Void
+    let onPasswordChanged: (String) -> Void
+    let onSubmit: () -> Void
+    let onDismiss: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 
@@ -541,11 +541,11 @@ private struct CreateTextShareSheet: View {
 
 private struct UploadFileShareSheet: View {
     let state: SharesUiState
-    let onPickFile: () -> Unit
-    let onCustomSlugChanged: (String) -> Unit
-    let onPasswordChanged: (String) -> Unit
-    let onSubmit: () -> Unit
-    let onDismiss: () -> Unit
+    let onPickFile: () -> Void
+    let onCustomSlugChanged: (String) -> Void
+    let onPasswordChanged: (String) -> Void
+    let onSubmit: () -> Void
+    let onDismiss: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 
@@ -626,8 +626,8 @@ private struct UploadFileShareSheet: View {
 
 private struct CreatedSecretUrlSheet: View {
     let secretUrl: String
-    let onCopy: () -> Unit
-    let onDismiss: () -> Unit
+    let onCopy: () -> Void
+    let onDismiss: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 

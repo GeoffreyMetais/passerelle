@@ -224,13 +224,13 @@ struct MarkdownPreviewView: View {
 /// Modal text and Markdown viewer/editor sheet with Preview/Edit toggle and optimistic conflict handling.
 struct TextEditorSheetView: View {
     let editor: TextEditorState
-    let onSetViewMode: (TextEditorViewMode) -> Unit
-    let onContentChanged: (String) -> Unit
-    let onSave: (Bool) -> Unit
-    let onReload: () -> Unit
-    let onRequestClose: () -> Unit
-    let onDismissDiscard: () -> Unit
-    let onForceClose: () -> Unit
+    let onSetViewMode: (TextEditorViewMode) -> Void
+    let onContentChanged: (String) -> Void
+    let onSave: (Bool) -> Void
+    let onReload: () -> Void
+    let onRequestClose: () -> Void
+    let onDismissDiscard: () -> Void
+    let onForceClose: () -> Void
 
     @Environment(\.passerelleColors) private var colors
 
