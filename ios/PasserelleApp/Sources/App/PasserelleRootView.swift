@@ -16,6 +16,11 @@ struct PasserelleRootView: View {
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
     @State private var searchFocusTrigger: Int = 0
 
+    init(container: AppContainer, initialDestination: RootTabDestination = .files) {
+        self.container = container
+        _selectedDestination = State(initialValue: initialDestination)
+    }
+
     var body: some View {
         GeometryReader { proxy in
             let isCompactClass = horizontalSizeClass == .compact
@@ -453,7 +458,7 @@ struct PasserelleRootView: View {
     }
 }
 
-private enum RootTabDestination: Hashable, CaseIterable {
+enum RootTabDestination: Hashable, CaseIterable {
     case files
     case shares
     case settings

@@ -51,3 +51,30 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
+    scheme:
+      testTargets:
+        - PasserelleAppTests
+
+  PasserelleAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: PasserelleApp/Tests
+    dependencies:
+      - target: PasserelleApp
+      - package: PasserelleKit
+        product: PasserelleDesignTokens
+      - package: PasserelleKit
+        product: PasserelleDomain
+      - package: PasserelleKit
+        product: PasserelleData
+      - package: PasserelleKit
+        product: PasserellePresentation
+      - package: PasserelleKit
+        product: PasserelleDesignSystem
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+
