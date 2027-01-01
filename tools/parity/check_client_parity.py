@@ -1356,7 +1356,7 @@ def check_ci_workflow_parity(repo_root: Path) -> CheckResult:
         ("python3 -m unittest discover -s tools/parity", "missing parity unit test step"),
         ("python3 tools/parity/check_client_parity.py", "missing check_client_parity.py step"),
         ("client-ios:", "missing 'client-ios' job"),
-        ("macos-26", "client-ios job must target macos-26"),
+        ("xcode-27", "client-ios job must target xcode-27"),
         ("swiftlint lint --strict --config ios/.swiftlint.yml", "missing SwiftLint strict check"),
         ("swift test --package-path ios/PasserelleKit", "missing swift test step"),
         ("xcodegen generate --spec ios/project.yml --project ios", "missing xcodegen generate step"),

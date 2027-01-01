@@ -629,14 +629,14 @@ class ClientParityTests(unittest.TestCase):
             joined = "\n".join(results[0].errors)
             self.assertIn("swift test --package-path ios/PasserelleKit", joined)
 
-    def test_macos15_runner_fails_ci_workflow_parity_check(self) -> None:
+    def test_older_macos_runner_fails_ci_workflow_parity_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = self._copy_ci_workflow_repo(Path(tmp))
             ci_file = root / ".github/workflows/ci.yml"
             self.assertTrue(ci_file.is_file())
             original = ci_file.read_text(encoding="utf-8")
             ci_file.write_text(
-                original.replace("macos-26", "macos-15"),
+                original.replace("xcode-27", "macos-26"),
                 encoding="utf-8",
             )
 
@@ -644,7 +644,7 @@ class ClientParityTests(unittest.TestCase):
             self.assertEqual(len(results), 1)
             self.assertFalse(results[0].passed)
             joined = "\n".join(results[0].errors)
-            self.assertIn("macos-26", joined)
+            self.assertIn("xcode-27", joined)
 
     def test_missing_glass_button_modifiers_fail_design_system_parity_check(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
