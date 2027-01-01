@@ -28,7 +28,7 @@ Passerelle strictly separates the admin interface (PWA) from the API server and 
              ┌─────────────────────────┐   ┌─────────────────────────┐
              │      passerelle-web     │   │      passerelle-api     │
              │   Nginx 1.27 Alpine PWA │   │    Backend Rust (Axum)  │
-             │                         │   │                         │
+             │   (unprivileged :8080)  │   │                         │
              │ • Kotlin/Wasm bundle    │   │ • Admin API /api/v1/*   │
              │ • dynamic ./config.json │   │ • Public pages /{slug}  │
              │ • Service Worker & icons│   │ • Dropboxes /r/{slug}   │
@@ -38,7 +38,7 @@ Passerelle strictly separates the admin interface (PWA) from the API server and 
                                           host storage  │          │ SQLite WAL
                                           (:ro / :rw)   │          │ + WebP thumbnails
                                                         ▼          ▼
-                                                     /data    /var/lib/passerelle
+                                                     /data      /config
 ```
 
 - **`/passerelle` (`passerelle-web`, configurable via `WEB_BASE_PATH`)**: hosts the installable Kotlin/Wasm PWA with relative paths (`./manifest.webmanifest`, `./sw.js`, `./config.json`). At container startup, `40-generate-config.sh` generates `config.json` (from `API_BASE_URL`) and the Nginx configuration adapted to `WEB_BASE_PATH`.
@@ -84,7 +84,67 @@ Passerelle strictly separates the admin interface (PWA) from the API server and 
 
 ## Quick Deployment (Docker Compose)
 
-### 1. Prepare the configuration
+Prebuilt multi-architecture Docker images (`linux/amd64`, `linux/arm64`) are published to GitHub Container Registry (GHCR):
+
+- `ghcr.io/geoffreymetais/passerelle-api`
+- `ghcr.io/geoffreymetais/passerelle-web`
+
+Available tags:
+- `latest` / `1.2.3` (`1.2`, `1`): stable releases (published from Git tags `v*.*.*`)
+- `edge`: latest `main` branch builds
+
+### Option 1 — Prebuilt GHCR Images (Recommended)
+
+Copy the root [`docker-compose.yml`](docker-compose.yml) (or save the snippet below as `docker-compose.yml`), replace `JWT_SECRET` with a random key (`openssl rand -hex 32`), and start both containers:
+
+```yaml
+services:
+  passerelle-api:
+    image: ghcr.io/geoffreymetais/passerelle-api:latest
+    container_name: passerelle-api
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Europe/Paris
+      - JWT_SECRET=replace-with-openssl-rand-hex-32
+      - DATA_DIRS=/data
+      - PUBLIC_BASE_URL=http://localhost:8080
+      - ALLOWED_ORIGINS=http://localhost:3000,http://localhost:8080
+    volumes:
+      - ./config:/config
+      - ./data:/data:ro
+    networks:
+      - passerelle_net
+
+  passerelle-web:
+    image: ghcr.io/geoffreymetais/passerelle-web:latest
+    container_name: passerelle-web
+    restart: unless-stopped
+    ports:
+      - "3000:8080"
+    environment:
+      - TZ=Europe/Paris
+      - API_BASE_URL=http://localhost:8080
+    depends_on:
+      passerelle-api:
+        condition: service_healthy
+    networks:
+      - passerelle_net
+
+networks:
+  passerelle_net:
+    driver: bridge
+```
+
+```bash
+mkdir -p config data
+docker compose up -d
+```
+
+### Option 2 — Build from Source (`deploy/docker-compose.yml`)
 
 ```bash
 cp deploy/.env.example deploy/.env
@@ -93,6 +153,10 @@ cp deploy/.env.example deploy/.env
 Edit `deploy/.env` with your values. Example on a single domain (`partage.exemple.fr`):
 
 ```dotenv
+PUID=1000
+PGID=1000
+TZ=Europe/Paris
+
 API_PORT=8080
 WEB_PORT=3000
 # Host directory mounted into /data inside the container (append :ro in docker-compose.yml for read-only)
@@ -128,7 +192,7 @@ JWT_SECRET=generate-with-openssl-rand-hex-32
 > [!TIP]
 > To change the administrator password once the backend is deployed, see [docs/ADMIN_PASSWORD.md](docs/ADMIN_PASSWORD.md).
 
-### 2. Build and start the containers
+Build and start the containers:
 
 ```bash
 docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
@@ -140,12 +204,56 @@ docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d --build
 Check the health of both services:
 
 ```bash
-docker compose -f deploy/docker-compose.yml ps
+docker compose ps
 curl -fsS http://127.0.0.1:8080/health
-curl -fsS http://127.0.0.1:8080/passerelle-api/health
 curl -fsS http://127.0.0.1:3000/healthz
+curl -fsS http://127.0.0.1:3000/config.json
+# Or, when deployed under /passerelle-api and /passerelle subpaths:
+curl -fsS http://127.0.0.1:8080/passerelle-api/health
 curl -fsS http://127.0.0.1:3000/passerelle/config.json
 ```
+
+### Environment Variables (`passerelle-api`)
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PUID` | `1000` | UID used to run the container process and own `/config` files (match your host user UID). |
+| `PGID` | `1000` | GID used to run the container process and own `/config` files (match your host group GID). |
+| `TZ` | `Etc/UTC` | Container timezone (e.g. `Europe/Paris`), used for log timestamps. |
+| `JWT_SECRET` | *(required)* | HMAC-SHA256 signing key for auth tokens (minimum 16 characters, e.g. `openssl rand -hex 32`). |
+| `DATA_DIRS` | `/data` | Comma-separated exposed roots inside the container with optional `Alias=/path[:ro\|:rw]` syntax. |
+| `STATE_DIR` | `/config` | Directory inside the container for SQLite DB, WebP thumbnail cache, and temporary uploads. |
+| `PUBLIC_BASE_URL` | `http://localhost:8080` | Public API URL used when generating share links and QR codes (no trailing slash). |
+| `API_BASE_PATH` | `""` | Optional subpath prefix where the API is hosted (e.g. `/passerelle-api`). |
+| `ALLOWED_ORIGINS` | `http://localhost:3000,http://localhost:8080` | Comma-separated allowed CORS origins (no path and no trailing slash). |
+| `TRUSTED_PROXY_IPS` | `""` | Comma-separated reverse-proxy IPs allowed to set `X-Forwarded-For` / `X-Real-IP`. |
+| `ADMIN_USERNAME` | `admin` | Username used when seeding the initial administrator account. |
+| `ADMIN_PASSWORD` | `""` | Optional initial admin password (leave empty for interactive UI registration on first launch). |
+| `MAX_ZIP_SIZE_BYTES` | `10737418240` | Maximum cumulative size in bytes for on-the-fly ZIP64 folder downloads (10 GiB). |
+| `MAX_UPLOAD_SIZE_BYTES` | `1073741824` | Maximum single-file upload size in bytes (1 GiB). |
+| `MAX_TEXT_SIZE_BYTES` | `1048576` | Maximum inline text/paste size in bytes (1 MiB). |
+| `SEARCH_INDEX_MODE` | `memory` | Search index backend: `memory` (in-RAM arena) or `sqlite` (on-disk FTS5 in `STATE_DIR`). |
+| `SEARCH_INDEX_REFRESH_SECS` | `300` | Background search index refresh interval in seconds (`0` disables periodic refresh). |
+| `AUDIT_IP_MODE` | `anonymized` | Audit log IP storage mode: `anonymized` (IPv4 `/24`, IPv6 `/48`), `full`, or `off`. |
+| `AUDIT_RETENTION_DAYS` | `90` | Number of days before old audit events are automatically pruned. |
+| `WEBHOOK_ALLOW_PRIVATE_NETWORKS` | `false` | Set to `true` only to allow webhooks targeting private/LAN/loopback hosts (e.g., local ntfy/Gotify). |
+| `EXPIRED_UPLOAD_GRACE_DAYS` | `7` | Days to wait before automatically removing uploaded files for expired/revoked shares. |
+| `RUST_LOG` | `info` | Tracing/log verbosity filter (e.g. `info`, `debug`, `passerelle_backend=debug`). |
+
+### Environment Variables (`passerelle-web`)
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `TZ` | `Etc/UTC` | Container timezone (e.g. `Europe/Paris`). |
+| `API_BASE_URL` | `http://localhost:8080` | Public API URL written to `./config.json` for the Web PWA (must match `PUBLIC_BASE_URL`). |
+| `WEB_BASE_PATH` | `""` | Optional subpath prefix where the Web PWA is served (e.g. `/passerelle`). |
+
+### Volumes (`passerelle-api`)
+
+| Container Path | Description |
+| --- | --- |
+| `/config` | Persistent application state: SQLite database (`passerelle.db`), WebP thumbnail cache, and temporary uploads. |
+| `/data` | Shared files directory (mount with `:ro` for read-only or `:rw` to allow uploads and file management). |
 
 ---
 
@@ -213,7 +321,7 @@ server {
 ### Option C — Traefik (Docker Labels)
 
 Add the Traefik labels on a single HTTPS router (`Host(\`partage.exemple.fr\`)`):
-- On `passerelle-web` (`port 80`): `traefik.http.routers.passerelle-web.rule=Host(\`partage.exemple.fr\`) && PathPrefix(\`/passerelle\`)`
+- On `passerelle-web` (`port 8080`): `traefik.http.routers.passerelle-web.rule=Host(\`partage.exemple.fr\`) && PathPrefix(\`/passerelle\`)`
 - On `passerelle-api` (`port 8080`): `traefik.http.routers.passerelle-api.rule=Host(\`partage.exemple.fr\`) && PathPrefix(\`/passerelle-api\`)`
 
 *(In root mode with two distinct domains, use `Host(\`app.domaine.fr\`)` on `passerelle-web` and `Host(\`s.domaine.fr\`)` on `passerelle-api`.)*
@@ -281,15 +389,6 @@ Passerelle strictly applies the **Clean Architecture** and **TDD (Red → Green 
   - Strict unidirectional MVI flow (`StateFlow<UiState>` + `SharedFlow<UiEvent>`).
 - **Official CLI (`cli/`)**:
   - `passerelle-cli` (`passerelle`) Rust crate consuming the REST API with Personal Access Tokens.
-
-### Optional Admin Operations Environment Variables (Backend)
-
-| Variable | Default | Description |
-| --- | --- | --- |
-| `AUDIT_IP_MODE` | `anonymized` | Audit log IP storage mode: `anonymized` (IPv4 `/24`, IPv6 `/48`), `full`, or `off`. |
-| `AUDIT_RETENTION_DAYS` | `90` | Number of days before old audit events are automatically pruned. |
-| `WEBHOOK_ALLOW_PRIVATE_NETWORKS` | `false` | Set to `true` only to allow webhooks targeting private/LAN/loopback hosts (e.g., local ntfy/Gotify). |
-| `EXPIRED_UPLOAD_GRACE_DAYS` | `7` | Days to wait before automatically removing uploaded files for expired/revoked shares. |
 
 ### Official CLI (`cli/` — `passerelle`)
 

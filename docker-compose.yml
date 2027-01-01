@@ -1,0 +1,58 @@
+services:
+  passerelle-api:
+    image: ghcr.io/geoffreymetais/passerelle-api:latest
+    container_name: passerelle-api
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=Europe/Paris
+      - JWT_SECRET=replace-with-openssl-rand-hex-32 # Required (min 16 chars)
+      - DATA_DIRS=/data # Comma-separated roots, e.g. Photos=/data/photos:ro,Inbox=/data/inbox:rw
+      - PUBLIC_BASE_URL=http://localhost:8080 # Public API URL (no trailing slash)
+      - ALLOWED_ORIGINS=http://localhost:3000,http://localhost:8080 # Comma-separated CORS origins
+      # - API_BASE_PATH=/passerelle-api
+      # - TRUSTED_PROXY_IPS=127.0.0.1,::1
+      # - ADMIN_USERNAME=admin
+      # - ADMIN_PASSWORD=
+      # - MAX_ZIP_SIZE_BYTES=10737418240
+      # - RUST_LOG=info
+    volumes:
+      - ./config:/config # Persistent SQLite DB, WebP thumbnail cache, and temporary uploads
+      - ./data:/data:ro # Shared files (use :ro for read-only or :rw to allow uploads/edits)
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - passerelle_net
+
+  passerelle-web:
+    image: ghcr.io/geoffreymetais/passerelle-web:latest
+    container_name: passerelle-web
+    restart: unless-stopped
+    ports:
+      - "3000:8080"
+    environment:
+      - TZ=Europe/Paris
+      - API_BASE_URL=http://localhost:8080 # Must match PUBLIC_BASE_URL above
+      # - WEB_BASE_PATH=/passerelle
+    depends_on:
+      passerelle-api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 5s
+    networks:
+      - passerelle_net
+
+networks:
+  passerelle_net:
+    driver: bridge

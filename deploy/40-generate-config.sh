@@ -49,7 +49,7 @@ mkdir -p "$(dirname "$NGINX_CONF_OUT")"
 if [ -z "$CLEAN_WEB_PATH" ]; then
   cat > "$NGINX_CONF_OUT" <<'EOF'
 server {
-    listen 80;
+    listen 8080;
     server_name _;
 
     root /usr/share/nginx/html;
@@ -142,7 +142,7 @@ EOF
 else
   cat > "$NGINX_CONF_OUT" <<EOF
 server {
-    listen 80;
+    listen 8080;
     server_name _;
 
     root /usr/share/nginx/html;

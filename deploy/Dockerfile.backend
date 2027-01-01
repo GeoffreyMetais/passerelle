@@ -24,28 +24,40 @@ RUN touch src/main.rs src/lib.rs && \
 
 FROM debian:bookworm-slim AS runtime
 
+LABEL org.opencontainers.image.source="https://github.com/GeoffreyMetais/passerelle" \
+      org.opencontainers.image.url="https://github.com/GeoffreyMetais/passerelle" \
+      org.opencontainers.image.title="passerelle-api" \
+      org.opencontainers.image.description="Self-hosted secure file and folder sharing API backend (Rust/Axum)" \
+      org.opencontainers.image.licenses="GPL-3.0-or-later"
+
 RUN apt-get update && \
-    apt-get install -y --no-install-recommends ca-certificates curl && \
+    apt-get install -y --no-install-recommends ca-certificates curl gosu tzdata && \
     rm -rf /var/lib/apt/lists/* && \
     groupadd --system --gid 1000 passerelle && \
-    useradd --system --uid 1000 --gid passerelle --home-dir /var/lib/passerelle --no-create-home passerelle && \
-    mkdir -p /data /var/lib/passerelle && \
-    chown -R passerelle:passerelle /var/lib/passerelle && \
-    chmod 0755 /data /var/lib/passerelle
+    useradd --system --uid 1000 --gid passerelle --home-dir /config --no-create-home passerelle && \
+    mkdir -p /config /data && \
+    chown passerelle:passerelle /config && \
+    chmod 0755 /data /config
 
 COPY --from=builder /app/target/release/passerelle-backend /usr/local/bin/passerelle-backend
-
-USER passerelle
+COPY deploy/entrypoint.sh /usr/local/bin/entrypoint.sh
+RUN chmod 0755 /usr/local/bin/entrypoint.sh
 
 ENV BIND_ADDR=0.0.0.0:8080 \
     DATA_DIRS=/data \
-    STATE_DIR=/var/lib/passerelle \
+    STATE_DIR=/config \
+    PUID=1000 \
+    PGID=1000 \
+    TZ=Etc/UTC \
     RUST_LOG=info \
     MALLOC_ARENA_MAX=2
+
+VOLUME ["/config", "/data"]
 
 EXPOSE 8080
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -fsS http://127.0.0.1:8080/health || exit 1
 
-ENTRYPOINT ["/usr/local/bin/passerelle-backend"]
+ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
+CMD ["/usr/local/bin/passerelle-backend"]
