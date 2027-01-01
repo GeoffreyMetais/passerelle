@@ -355,6 +355,70 @@ class ClientParityTests(unittest.TestCase):
             joined = "\n".join(results[0].errors)
             self.assertIn("securityKeyUnsupported", joined)
 
+    def _copy_feature_contracts_repo(self, tmp_dir: Path) -> Path:
+        root = self._copy_presentation_parity_repo(tmp_dir)
+        files = [
+            Path("client/feature/auth/src/commonMain/kotlin/fr/passerelle/client/feature/auth/presentation/AuthContract.kt"),
+            Path("client/feature/files/src/commonMain/kotlin/fr/passerelle/client/feature/files/presentation/FilesContract.kt"),
+            Path("client/feature/shares/src/commonMain/kotlin/fr/passerelle/client/feature/shares/presentation/SharesContract.kt"),
+            Path("client/feature/settings/src/commonMain/kotlin/fr/passerelle/client/feature/settings/presentation/SettingsContract.kt"),
+            Path("ios/PasserelleKit/Sources/PasserellePresentation/Auth/AuthContract.swift"),
+            Path("ios/PasserelleKit/Sources/PasserellePresentation/Files/FilesContract.swift"),
+            Path("ios/PasserelleKit/Sources/PasserellePresentation/Shares/SharesContract.swift"),
+            Path("ios/PasserelleKit/Sources/PasserellePresentation/Settings/SettingsContract.swift"),
+        ]
+        for rel in files:
+            src = REPO_ROOT / rel
+            if src.is_file():
+                dest = root / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dest)
+        return root
+
+    def test_cli_filters_feature_contracts_parity_check(self) -> None:
+        exit_code = check_client_parity.main(
+            ["--repo-root", str(REPO_ROOT), "--checks", "feature_contracts_parity"]
+        )
+        self.assertEqual(exit_code, 0)
+
+    def test_missing_settings_section_fails_feature_contracts_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_feature_contracts_repo(Path(tmp))
+            settings_swift = (
+                root / "ios/PasserelleKit/Sources/PasserellePresentation/Settings/SettingsContract.swift"
+            )
+            self.assertTrue(settings_swift.is_file())
+            lines = settings_swift.read_text(encoding="utf-8").splitlines()
+            filtered = [line for line in lines if "case webhooks" not in line]
+            self.assertNotEqual(len(lines), len(filtered))
+            settings_swift.write_text("\n".join(filtered) + "\n", encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["feature_contracts_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("SettingsSection", joined)
+            self.assertIn("webhooks", joined)
+
+    def test_mismatched_expiry_preset_seconds_fails_feature_contracts_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_feature_contracts_repo(Path(tmp))
+            files_swift = (
+                root / "ios/PasserelleKit/Sources/PasserellePresentation/Files/FilesContract.swift"
+            )
+            self.assertTrue(files_swift.is_file())
+            original = files_swift.read_text(encoding="utf-8")
+            mutated = original.replace("3600", "7200", 1)
+            self.assertNotEqual(original, mutated)
+            files_swift.write_text(mutated, encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["feature_contracts_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("ExpiryPreset", joined)
+            self.assertIn("oneHour", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

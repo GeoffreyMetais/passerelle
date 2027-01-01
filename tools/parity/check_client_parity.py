@@ -920,6 +920,155 @@ def check_ui_error_parity(repo_root: Path) -> CheckResult:
     return CheckResult("ui_error_parity", not errors, errors)
 
 
+KOTLIN_AUTH_CONTRACT_REL = Path(
+    "client/feature/auth/src/commonMain/kotlin/fr/passerelle/client/feature/auth/presentation/AuthContract.kt"
+)
+KOTLIN_FILES_CONTRACT_REL = Path(
+    "client/feature/files/src/commonMain/kotlin/fr/passerelle/client/feature/files/presentation/FilesContract.kt"
+)
+KOTLIN_SHARES_CONTRACT_REL = Path(
+    "client/feature/shares/src/commonMain/kotlin/fr/passerelle/client/feature/shares/presentation/SharesContract.kt"
+)
+KOTLIN_SETTINGS_CONTRACT_REL = Path(
+    "client/feature/settings/src/commonMain/kotlin/fr/passerelle/client/feature/settings/presentation/SettingsContract.kt"
+)
+
+SWIFT_AUTH_CONTRACT_REL = Path(
+    "ios/PasserelleKit/Sources/PasserellePresentation/Auth/AuthContract.swift"
+)
+SWIFT_FILES_CONTRACT_REL = Path(
+    "ios/PasserelleKit/Sources/PasserellePresentation/Files/FilesContract.swift"
+)
+SWIFT_SHARES_CONTRACT_REL = Path(
+    "ios/PasserelleKit/Sources/PasserellePresentation/Shares/SharesContract.swift"
+)
+SWIFT_SETTINGS_CONTRACT_REL = Path(
+    "ios/PasserelleKit/Sources/PasserellePresentation/Settings/SettingsContract.swift"
+)
+
+
+def _parse_kotlin_bare_enum_names(text: str, enum_name: str) -> dict[str, str]:
+    block = _extract_balanced_block(text, rf"enum\s+class\s+{enum_name}\b[^{{]*(\{{)")
+    if not block:
+        return {}
+    entries_section = block.split(";", 1)[0]
+    pattern = re.compile(r"^\s*([A-Z0-9_]+)\s*,?\s*$", re.MULTILINE)
+    return {
+        _screaming_snake_to_camel(m.group(1)): _screaming_snake_to_camel(m.group(1))
+        for m in pattern.finditer(entries_section)
+    }
+
+
+def _parse_swift_bare_enum_names(text: str, enum_name: str) -> dict[str, str]:
+    block = _extract_balanced_block(text, rf"public\s+enum\s+{enum_name}\b[^{{]*(\{{)")
+    if not block:
+        return {}
+    pattern = re.compile(r"^\s*case\s+([A-Za-z0-9_]+)\b", re.MULTILINE)
+    return {m.group(1): m.group(1) for m in pattern.finditer(block)}
+
+
+def _parse_kotlin_nullable_int_enum(text: str, enum_name: str) -> dict[str, int | None]:
+    block = _extract_balanced_block(text, rf"enum\s+class\s+{enum_name}\b[^{{]*(\{{)")
+    if not block:
+        return {}
+    entries_section = block.split(";", 1)[0]
+    pattern = re.compile(r"\b([A-Z0-9_]+)\s*\(\s*(null|[0-9_]+[lL]?)\s*\)")
+    result: dict[str, int | None] = {}
+    for m in pattern.finditer(entries_section):
+        raw = m.group(2).strip()
+        if raw == "null":
+            val: int | None = None
+        else:
+            val = int(raw.rstrip("lL").replace("_", ""))
+        result[_screaming_snake_to_camel(m.group(1))] = val
+    return result
+
+
+def _parse_swift_nullable_int_enum(
+    text: str, enum_name: str, property_name: str
+) -> dict[str, int | None]:
+    block = _extract_balanced_block(text, rf"public\s+enum\s+{enum_name}\b[^{{]*(\{{)")
+    if not block:
+        return {}
+    cases = re.findall(r"^\s*case\s+([A-Za-z0-9_]+)\b", block, re.MULTILINE)
+    prop_block = _extract_balanced_block(
+        block, rf"public\s+var\s+{property_name}\s*:\s*(?:Int64|Int)\?\s*(\{{)"
+    )
+    if not prop_block:
+        return {}
+    switch_block = _extract_balanced_block(prop_block, r"switch\s+self\s*(\{)")
+    if not switch_block:
+        return {}
+    mapping: dict[str, int | None] = {}
+    pattern = re.compile(
+        r"case\s+\.([A-Za-z0-9_]+)\s*:\s*return\s+(nil|[0-9_]+)\b"
+    )
+    for m in pattern.finditer(switch_block):
+        raw = m.group(2).strip()
+        mapping[m.group(1)] = None if raw == "nil" else int(raw.replace("_", ""))
+    return {c: mapping[c] for c in cases if c in mapping}
+
+
+def check_feature_contracts_parity(repo_root: Path) -> CheckResult:
+    file_pairs = [
+        ("AuthContract", KOTLIN_AUTH_CONTRACT_REL, SWIFT_AUTH_CONTRACT_REL),
+        ("FilesContract", KOTLIN_FILES_CONTRACT_REL, SWIFT_FILES_CONTRACT_REL),
+        ("SharesContract", KOTLIN_SHARES_CONTRACT_REL, SWIFT_SHARES_CONTRACT_REL),
+        ("SettingsContract", KOTLIN_SETTINGS_CONTRACT_REL, SWIFT_SETTINGS_CONTRACT_REL),
+    ]
+    errors: list[str] = []
+    texts: dict[str, tuple[str, str]] = {}
+
+    for label, k_rel, s_rel in file_pairs:
+        k_path = repo_root / k_rel
+        s_path = repo_root / s_rel
+        if not k_path.is_file():
+            errors.append(f"Missing Kotlin {label}: {k_path}")
+        if not s_path.is_file():
+            errors.append(f"Missing Swift {label}: {s_path}")
+        if k_path.is_file() and s_path.is_file():
+            texts[label] = (
+                k_path.read_text(encoding="utf-8"),
+                s_path.read_text(encoding="utf-8"),
+            )
+
+    if errors:
+        return CheckResult("feature_contracts_parity", False, errors)
+
+    bare_enum_specs = [
+        ("AuthContract", "AuthMode"),
+        ("FilesContract", "FilesViewMode"),
+        ("FilesContract", "TransferMode"),
+        ("FilesContract", "TextEditorViewMode"),
+        ("SharesContract", "SharesTab"),
+        ("SharesContract", "ShareFilter"),
+        ("SettingsContract", "SettingsSection"),
+    ]
+    for contract_label, enum_name in bare_enum_specs:
+        k_text, s_text = texts[contract_label]
+        expected = _parse_kotlin_bare_enum_names(k_text, enum_name)
+        actual = _parse_swift_bare_enum_names(s_text, enum_name)
+        errors.extend(_compare_dicts(enum_name, expected, actual))
+
+    k_files_text, s_files_text = texts["FilesContract"]
+    errors.extend(
+        _compare_dicts(
+            "ExpiryPreset",
+            _parse_kotlin_nullable_int_enum(k_files_text, "ExpiryPreset"),
+            _parse_swift_nullable_int_enum(s_files_text, "ExpiryPreset", "seconds"),
+        )
+    )
+    errors.extend(
+        _compare_dicts(
+            "QuotaPreset",
+            _parse_kotlin_nullable_int_enum(k_files_text, "QuotaPreset"),
+            _parse_swift_nullable_int_enum(s_files_text, "QuotaPreset", "limit"),
+        )
+    )
+
+    return CheckResult("feature_contracts_parity", not errors, errors)
+
+
 CHECKS: dict[str, Callable[[Path], CheckResult]] = {
     "design_tokens": check_design_tokens,
     "swift_architecture": check_swift_architecture,
@@ -927,6 +1076,7 @@ CHECKS: dict[str, Callable[[Path], CheckResult]] = {
     "api_contract_parity": check_api_contract_parity,
     "localization_parity": check_localization_parity,
     "ui_error_parity": check_ui_error_parity,
+    "feature_contracts_parity": check_feature_contracts_parity,
 }
 
 
