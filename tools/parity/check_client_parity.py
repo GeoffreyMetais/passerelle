@@ -1160,6 +1160,121 @@ def check_design_system_parity(repo_root: Path) -> CheckResult:
     return CheckResult("design_system_parity", not errors, errors)
 
 
+SWIFT_APP_SOURCES_DIR_REL = Path("ios/PasserelleApp/Sources")
+REQUIRED_APP_SCREEN_FILES = (
+    "Platform/KeychainSessionStore.swift",
+    "Platform/UserDefaultsKeyValueStore.swift",
+    "Platform/IOSPlatformActions.swift",
+    "Platform/IOSWebAuthnSecurityKeyProvider.swift",
+    "App/AppContainer.swift",
+    "App/PasserelleApp.swift",
+    "App/PasserelleRootView.swift",
+    "Features/Auth/AuthView.swift",
+    "Features/Auth/AuthTwoFactorViews.swift",
+    "Features/Files/FilesView.swift",
+    "Features/Files/FileItemViews.swift",
+    "Features/Files/FileInspectorPanel.swift",
+    "Features/Files/FileDialogsView.swift",
+    "Features/Files/MarkdownPreviewView.swift",
+    "Features/Shares/SharesView.swift",
+    "Features/Shares/ShareCardView.swift",
+    "Features/Shares/ShareDialogsView.swift",
+    "Features/Settings/SettingsView.swift",
+    "Features/Settings/SettingsSectionsViews.swift",
+)
+
+
+def check_app_screens_parity(repo_root: Path) -> CheckResult:
+    app_dir = repo_root / SWIFT_APP_SOURCES_DIR_REL
+    settings_contract_path = repo_root / SWIFT_SETTINGS_CONTRACT_REL
+    errors: list[str] = []
+
+    if not app_dir.is_dir():
+        return CheckResult(
+            "app_screens_parity", False, [f"Missing PasserelleApp Sources dir: {app_dir}"]
+        )
+
+    for rel_file in REQUIRED_APP_SCREEN_FILES:
+        if not (app_dir / rel_file).is_file():
+            errors.append(f"Missing required PasserelleApp file: {SWIFT_APP_SOURCES_DIR_REL / rel_file}")
+
+    root_view_path = app_dir / "App/PasserelleRootView.swift"
+    if root_view_path.is_file():
+        root_text = root_view_path.read_text(encoding="utf-8")
+        for token in (
+            "PasserelleAdaptiveLayout.resolve(",
+            ".iPhoneCompact",
+            ".iPhoneDuoUnfolded",
+            ".iPadExpanded",
+            "duoHingeGutter",
+            "NavigationSplitView",
+            ".inspector(",
+        ):
+            if token not in root_text:
+                errors.append(f"PasserelleRootView.swift: missing adaptive shell token '{token}'")
+
+    settings_view_path = app_dir / "Features/Settings/SettingsView.swift"
+    settings_sections_path = app_dir / "Features/Settings/SettingsSectionsViews.swift"
+    if settings_contract_path.is_file():
+        section_cases = _parse_swift_bare_enum_names(
+            settings_contract_path.read_text(encoding="utf-8"), "SettingsSection"
+        )
+        if not section_cases:
+            errors.append("SettingsContract.swift: failed to parse SettingsSection cases")
+        else:
+            if settings_view_path.is_file():
+                sv_text = settings_view_path.read_text(encoding="utf-8")
+                for case_name in sorted(section_cases):
+                    if f".{case_name}" not in sv_text:
+                        errors.append(f"SettingsView.swift: missing SettingsSection '.{case_name}'")
+            if settings_sections_path.is_file():
+                ss_text = settings_sections_path.read_text(encoding="utf-8")
+                for case_name in sorted(section_cases):
+                    if f".{case_name}" not in ss_text:
+                        errors.append(
+                            f"SettingsSectionsViews.swift: missing SettingsSection '.{case_name}'"
+                        )
+
+    platform_guards = {
+        "Platform/KeychainSessionStore.swift": "#if canImport(Security)",
+        "Platform/IOSPlatformActions.swift": "#if canImport(UIKit)",
+        "Platform/IOSWebAuthnSecurityKeyProvider.swift": "#if canImport(AuthenticationServices)",
+    }
+    for rel_file, guard_token in platform_guards.items():
+        path = app_dir / rel_file
+        if path.is_file() and guard_token not in path.read_text(encoding="utf-8"):
+            errors.append(f"{rel_file}: missing platform guard '{guard_token}'")
+
+    for feature_entry in (
+        "Features/Auth/AuthView.swift",
+        "Features/Files/FilesView.swift",
+        "Features/Shares/SharesView.swift",
+        "Features/Settings/SettingsView.swift",
+    ):
+        path = app_dir / feature_entry
+        if path.is_file() and "PasserelleL10n.string(forKey:" not in path.read_text(encoding="utf-8"):
+            errors.append(f"{feature_entry}: expected localized UI strings via PasserelleL10n.string(forKey:)")
+
+    ios26_api_re = re.compile(r"(\.tabBarMinimizeBehavior\s*\(|\.glassEffect\s*\(|GlassEffectContainer\s*\()")
+    print_re = re.compile(r"\bprint\s*\(")
+    for swift_file in sorted(app_dir.rglob("*.swift")):
+        rel_path = swift_file.relative_to(repo_root)
+        text = swift_file.read_text(encoding="utf-8")
+        if print_re.search(text):
+            errors.append(f"{rel_path}: forbidden 'print(' call in production Swift code")
+        if ios26_api_re.search(text):
+            if "#if compiler(>=6.2)" not in text:
+                errors.append(
+                    f"{rel_path}: iOS 26 API must be guarded with '#if compiler(>=6.2)'"
+                )
+            if not re.search(r"[#@]available\s*\(\s*iOS\s+26\.0", text):
+                errors.append(
+                    f"{rel_path}: iOS 26 API must be availability-gated with 'iOS 26.0'"
+                )
+
+    return CheckResult("app_screens_parity", not errors, errors)
+
+
 CHECKS: dict[str, Callable[[Path], CheckResult]] = {
     "design_tokens": check_design_tokens,
     "swift_architecture": check_swift_architecture,
@@ -1169,6 +1284,7 @@ CHECKS: dict[str, Callable[[Path], CheckResult]] = {
     "ui_error_parity": check_ui_error_parity,
     "feature_contracts_parity": check_feature_contracts_parity,
     "design_system_parity": check_design_system_parity,
+    "app_screens_parity": check_app_screens_parity,
 }
 
 

@@ -494,6 +494,90 @@ class ClientParityTests(unittest.TestCase):
             joined = "\n".join(results[0].errors)
             self.assertIn("compiler(>=6.2)", joined)
 
+    def _copy_app_screens_repo(self, tmp_dir: Path) -> Path:
+        root = self._copy_feature_contracts_repo(tmp_dir)
+        app_sources_dir = REPO_ROOT / "ios/PasserelleApp/Sources"
+        if app_sources_dir.is_dir():
+            for src_file in app_sources_dir.rglob("*.swift"):
+                dest = root / src_file.relative_to(REPO_ROOT)
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_file, dest)
+        return root
+
+    def test_cli_filters_app_screens_parity_check(self) -> None:
+        exit_code = check_client_parity.main(
+            ["--repo-root", str(REPO_ROOT), "--checks", "app_screens_parity"]
+        )
+        self.assertEqual(exit_code, 0)
+
+    def test_missing_required_app_screen_fails_app_screens_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_app_screens_repo(Path(tmp))
+            shares_view = root / "ios/PasserelleApp/Sources/Features/Shares/SharesView.swift"
+            if shares_view.is_file():
+                shares_view.unlink()
+
+            results = check_client_parity.run_checks(root, ["app_screens_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("SharesView.swift", joined)
+
+    def test_missing_device_class_fails_app_screens_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_app_screens_repo(Path(tmp))
+            root_view = root / "ios/PasserelleApp/Sources/App/PasserelleRootView.swift"
+            self.assertTrue(root_view.is_file())
+            original = root_view.read_text(encoding="utf-8")
+            mutated = original.replace("iPhoneDuoUnfolded", "removedPosture").replace(
+                "duoHingeGutter", "removedGutter"
+            )
+            self.assertNotEqual(original, mutated)
+            root_view.write_text(mutated, encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["app_screens_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("iPhoneDuoUnfolded", joined)
+
+    def test_missing_settings_section_rendering_fails_app_screens_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_app_screens_repo(Path(tmp))
+            sections_views = (
+                root / "ios/PasserelleApp/Sources/Features/Settings/SettingsSectionsViews.swift"
+            )
+            settings_view = (
+                root / "ios/PasserelleApp/Sources/Features/Settings/SettingsView.swift"
+            )
+            self.assertTrue(sections_views.is_file())
+            self.assertTrue(settings_view.is_file())
+            for path in (sections_views, settings_view):
+                text = path.read_text(encoding="utf-8")
+                path.write_text(text.replace(".webhooks", ".removedSection"), encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["app_screens_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("webhooks", joined)
+
+    def test_unguarded_ios26_api_in_app_fails_app_screens_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_app_screens_repo(Path(tmp))
+            root_view = root / "ios/PasserelleApp/Sources/App/PasserelleRootView.swift"
+            self.assertTrue(root_view.is_file())
+            original = root_view.read_text(encoding="utf-8")
+            mutated = original.replace("#if compiler(>=6.2)", "#if true")
+            self.assertNotEqual(original, mutated)
+            root_view.write_text(mutated, encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["app_screens_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("compiler(>=6.2)", joined)
+
 
 if __name__ == "__main__":
     unittest.main()
