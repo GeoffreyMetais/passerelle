@@ -22,6 +22,8 @@ targets:
         product: PasserelleDesignTokens
       - package: PasserelleKit
         product: PasserelleDomain
+      - package: PasserelleKit
+        product: PasserelleData
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fr.passerelle.ios

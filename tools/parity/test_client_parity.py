@@ -208,6 +208,71 @@ class ClientParityTests(unittest.TestCase):
             joined = "\n".join(results[0].errors)
             self.assertIn("auth.login_failed", joined)
 
+    def _copy_api_contract_repo(self, tmp_dir: Path) -> Path:
+        root = self._copy_domain_repo(tmp_dir)
+        files_and_dirs = [
+            Path("docs/API_CONTRACT.md"),
+            Path("client/core/data/src/commonMain/kotlin/fr/passerelle/client/core/data/remote/HttpClientFactory.kt"),
+            Path("client/core/data/src/commonMain/kotlin/fr/passerelle/client/core/data/repository"),
+            Path("ios/PasserelleKit/Sources/PasserelleData/Remote/APIEndpoints.swift"),
+            Path("ios/PasserelleKit/Sources/PasserelleData/Remote/PasserelleAPIClient.swift"),
+        ]
+        for rel in files_and_dirs:
+            src = REPO_ROOT / rel
+            if src.is_dir():
+                for src_file in src.rglob("*"):
+                    if src_file.is_file():
+                        dest = root / src_file.relative_to(REPO_ROOT)
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(src_file, dest)
+            elif src.is_file():
+                dest = root / rel
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dest)
+        return root
+
+    def test_cli_filters_api_contract_parity_check(self) -> None:
+        exit_code = check_client_parity.main(
+            ["--repo-root", str(REPO_ROOT), "--checks", "api_contract_parity"]
+        )
+        self.assertEqual(exit_code, 0)
+
+    def test_missing_endpoint_fails_api_contract_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_api_contract_repo(Path(tmp))
+            endpoints_swift = (
+                root / "ios/PasserelleKit/Sources/PasserelleData/Remote/APIEndpoints.swift"
+            )
+            self.assertTrue(endpoints_swift.is_file())
+            original = endpoints_swift.read_text(encoding="utf-8")
+            mutated = original.replace("/api/v1/shares/collection", "/api/v1/shares/removed", 1)
+            self.assertNotEqual(original, mutated)
+            endpoints_swift.write_text(mutated, encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["api_contract_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("/api/v1/shares/collection", joined)
+
+    def test_missing_error_code_fails_api_contract_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_api_contract_repo(Path(tmp))
+            api_client_swift = (
+                root / "ios/PasserelleKit/Sources/PasserelleData/Remote/PasserelleAPIClient.swift"
+            )
+            self.assertTrue(api_client_swift.is_file())
+            lines = api_client_swift.read_text(encoding="utf-8").splitlines()
+            filtered = [line for line in lines if '"QUOTA_EXCEEDED"' not in line]
+            self.assertNotEqual(len(lines), len(filtered))
+            api_client_swift.write_text("\n".join(filtered) + "\n", encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["api_contract_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("QUOTA_EXCEEDED", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

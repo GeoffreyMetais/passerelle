@@ -535,10 +535,147 @@ def check_domain_parity(repo_root: Path) -> CheckResult:
     return CheckResult("domain_parity", not errors, errors)
 
 
+KOTLIN_DATA_REPO_DIR_REL = Path(
+    "client/core/data/src/commonMain/kotlin/fr/passerelle/client/core/data/repository"
+)
+KOTLIN_HTTP_CLIENT_FACTORY_REL = Path(
+    "client/core/data/src/commonMain/kotlin/fr/passerelle/client/core/data/remote/HttpClientFactory.kt"
+)
+API_CONTRACT_DOC_REL = Path("docs/API_CONTRACT.md")
+SWIFT_API_ENDPOINTS_REL = Path(
+    "ios/PasserelleKit/Sources/PasserelleData/Remote/APIEndpoints.swift"
+)
+SWIFT_API_CLIENT_REL = Path(
+    "ios/PasserelleKit/Sources/PasserelleData/Remote/PasserelleAPIClient.swift"
+)
+
+
+def _normalize_kotlin_route(route: str) -> str:
+    return re.sub(r"\$(?:\{[^}]+\}|[A-Za-z0-9_]+)", "{id}", route)
+
+
+def _normalize_swift_route(route: str) -> str:
+    result: list[str] = []
+    i = 0
+    while i < len(route):
+        if route[i : i + 2] == "\\(":
+            depth = 1
+            j = i + 2
+            while j < len(route) and depth > 0:
+                if route[j] == "(":
+                    depth += 1
+                elif route[j] == ")":
+                    depth -= 1
+                j += 1
+            result.append("{id}")
+            i = j
+        else:
+            result.append(route[i])
+            i += 1
+    return "".join(result)
+
+
+def _extract_kotlin_api_routes(repo_root: Path) -> set[str]:
+    routes: set[str] = set()
+    kt_files: list[Path] = []
+    repo_dir = repo_root / KOTLIN_DATA_REPO_DIR_REL
+    if repo_dir.is_dir():
+        kt_files.extend(sorted(repo_dir.rglob("*.kt")))
+    http_factory = repo_root / KOTLIN_HTTP_CLIENT_FACTORY_REL
+    if http_factory.is_file():
+        kt_files.append(http_factory)
+
+    route_re = re.compile(r'"\$[A-Za-z0-9_]+(/api/v1/[^"]+)"')
+    for kt_file in kt_files:
+        text = kt_file.read_text(encoding="utf-8")
+        for match in route_re.finditer(text):
+            routes.add(_normalize_kotlin_route(match.group(1)))
+    return routes
+
+
+def _extract_swift_api_routes(endpoints_path: Path) -> set[str]:
+    text = endpoints_path.read_text(encoding="utf-8")
+    route_re = re.compile(r'"(/api/v1/[^"]+)"')
+    return {_normalize_swift_route(match.group(1)) for match in route_re.finditer(text)}
+
+
+def _extract_kotlin_error_codes(http_factory_path: Path) -> set[str]:
+    text = http_factory_path.read_text(encoding="utf-8")
+    block = _extract_balanced_block(text, r"when\s*\(\s*dto\.code\s*\)\s*(\{)")
+    if not block:
+        return set()
+    return set(re.findall(r'"([A-Z0-9_]+)"\s*->', block))
+
+
+def _extract_contract_error_codes(contract_path: Path) -> set[str]:
+    if not contract_path.is_file():
+        return set()
+    text = contract_path.read_text(encoding="utf-8")
+    match = re.search(r"Standard codes:\s*([^\n]+)", text)
+    if not match:
+        return set()
+    return set(re.findall(r"`([A-Z0-9_]+)`", match.group(1)))
+
+
+def _extract_swift_error_codes(api_client_path: Path) -> set[str]:
+    text = api_client_path.read_text(encoding="utf-8")
+    block = _extract_balanced_block(text, r"switch\s+dto\.code\s*(\{)")
+    if not block:
+        return set()
+    return set(re.findall(r'case\s+"([A-Z0-9_]+)"\s*:', block))
+
+
+def check_api_contract_parity(repo_root: Path) -> CheckResult:
+    errors: list[str] = []
+    repo_dir = repo_root / KOTLIN_DATA_REPO_DIR_REL
+    http_factory = repo_root / KOTLIN_HTTP_CLIENT_FACTORY_REL
+    swift_endpoints = repo_root / SWIFT_API_ENDPOINTS_REL
+    swift_client = repo_root / SWIFT_API_CLIENT_REL
+    contract_doc = repo_root / API_CONTRACT_DOC_REL
+
+    if not repo_dir.is_dir():
+        return CheckResult("api_contract_parity", False, [f"Missing Kotlin repository dir: {repo_dir}"])
+    if not http_factory.is_file():
+        return CheckResult("api_contract_parity", False, [f"Missing Kotlin HttpClientFactory: {http_factory}"])
+    if not swift_endpoints.is_file():
+        return CheckResult("api_contract_parity", False, [f"Missing Swift APIEndpoints: {swift_endpoints}"])
+    if not swift_client.is_file():
+        return CheckResult("api_contract_parity", False, [f"Missing Swift PasserelleAPIClient: {swift_client}"])
+
+    k_routes = _extract_kotlin_api_routes(repo_root)
+    s_routes = _extract_swift_api_routes(swift_endpoints)
+    if not k_routes:
+        errors.append("API routes: failed to parse any /api/v1/ routes from Kotlin repositories")
+    elif not s_routes:
+        errors.append("API routes: failed to parse any /api/v1/ routes from Swift APIEndpoints.swift")
+    else:
+        for route in sorted(k_routes - s_routes):
+            errors.append(f"API route '{route}' from KMP is missing in Swift APIEndpoints.swift")
+
+    if '"/health"' not in swift_endpoints.read_text(encoding="utf-8"):
+        errors.append("API route '/health' is missing in Swift APIEndpoints.swift")
+
+    k_codes = _extract_kotlin_error_codes(http_factory)
+    doc_codes = _extract_contract_error_codes(contract_doc)
+    expected_codes = k_codes | doc_codes
+    s_codes = _extract_swift_error_codes(swift_client)
+
+    if not expected_codes:
+        errors.append("API error codes: failed to parse expected error codes from Kotlin/API_CONTRACT")
+    elif not s_codes:
+        errors.append("API error codes: failed to parse mapped error codes from Swift PasserelleAPIClient.swift")
+    else:
+        for code in sorted(expected_codes - s_codes):
+            errors.append(f"API error code '{code}' is missing in Swift PasserelleAPIClient.swift")
+
+    return CheckResult("api_contract_parity", not errors, errors)
+
+
 CHECKS: dict[str, Callable[[Path], CheckResult]] = {
     "design_tokens": check_design_tokens,
     "swift_architecture": check_swift_architecture,
     "domain_parity": check_domain_parity,
+    "api_contract_parity": check_api_contract_parity,
 }
 
 
