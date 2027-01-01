@@ -1,6 +1,9 @@
 #if canImport(SwiftUI)
 import PasserelleDesignTokens
 import SwiftUI
+#if canImport(UIKit)
+import UIKit
+#endif
 
 public extension Color {
     /// Creates a SwiftUI `Color` from a framework-agnostic `PasserelleColorHex.RGBHex` token.
@@ -93,6 +96,24 @@ public struct PasserelleThemeColors: Equatable, Sendable {
 
     public static func resolved(for colorScheme: ColorScheme) -> PasserelleThemeColors {
         colorScheme == .dark ? .dark : .light
+    }
+
+    /// Native iOS grouped list/form canvas color, falling back to `background` on macOS.
+    public var systemGroupedBackground: Color {
+        #if canImport(UIKit)
+        Color(uiColor: .systemGroupedBackground)
+        #else
+        background
+        #endif
+    }
+
+    /// Native iOS grouped row/card surface color, falling back to `surfaceContainerLowest` on macOS.
+    public var secondarySystemGroupedBackground: Color {
+        #if canImport(UIKit)
+        Color(uiColor: .secondarySystemGroupedBackground)
+        #else
+        surfaceContainerLowest
+        #endif
     }
 }
 

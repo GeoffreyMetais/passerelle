@@ -63,9 +63,7 @@ public struct PasserelleGlassSurfaceModifier: ViewModifier {
 
         #if compiler(>=6.2)
         if #available(iOS 26.0, macOS 26.0, *) {
-            let baseGlass: Glass = prominence == .clear ? .clear : .regular
-            let tintedGlass = baseGlass.tint(Color(rgbHex: spec.tintHex).opacity(spec.tintOpacity))
-            let resolvedGlass = spec.isInteractive ? tintedGlass.interactive() : tintedGlass
+            let resolvedGlass = resolvedAppleGlass(prominence: prominence, spec: spec, isDark: isDark)
             content.glassEffect(resolvedGlass, in: shape)
         } else {
             fallbackSurface(content: content, spec: spec, palette: palette, shape: shape, isDark: isDark)
@@ -142,9 +140,7 @@ public struct PasserelleGlassCapsuleModifier: ViewModifier {
 
         #if compiler(>=6.2)
         if #available(iOS 26.0, macOS 26.0, *) {
-            let baseGlass: Glass = prominence == .clear ? .clear : .regular
-            let tintedGlass = baseGlass.tint(Color(rgbHex: spec.tintHex).opacity(spec.tintOpacity))
-            let resolvedGlass = spec.isInteractive ? tintedGlass.interactive() : tintedGlass
+            let resolvedGlass = resolvedAppleGlass(prominence: prominence, spec: spec, isDark: isDark)
             content.glassEffect(resolvedGlass, in: shape)
         } else {
             fallbackCapsule(content: content, spec: spec, palette: palette, shape: shape, isDark: isDark)
@@ -173,13 +169,13 @@ public struct PasserelleGlassCapsuleModifier: ViewModifier {
                 shape.strokeBorder(
                     LinearGradient(
                         colors: [
-                            Color(rgbHex: palette.surfaceContainerLowest).opacity(isDark ? 0.18 : 0.65),
-                            Color(rgbHex: spec.hairlineHex).opacity(spec.hairlineOpacity),
+                            Color(rgbHex: palette.surfaceContainerLowest).opacity(isDark ? 0.16 : 0.55),
+                            Color(rgbHex: spec.hairlineHex).opacity(spec.hairlineOpacity * 0.5),
                         ],
                         startPoint: .top,
                         endPoint: .bottom
                     ),
-                    lineWidth: 1.0
+                    lineWidth: 0.75
                 )
             }
             .clipShape(shape)
@@ -189,6 +185,116 @@ public struct PasserelleGlassCapsuleModifier: ViewModifier {
                 x: 0,
                 y: 3
             )
+    }
+}
+
+#if compiler(>=6.2)
+@available(iOS 26.0, macOS 26.0, *)
+private func resolvedAppleGlass(
+    prominence: PasserelleGlassProminence,
+    spec: PasserelleGlassAppearanceSpec,
+    isDark: Bool
+) -> Glass {
+    let baseGlass: Glass
+    switch prominence {
+    case .regular:
+        baseGlass = .regular
+    case .clear:
+        baseGlass = .clear
+    case .tintedPrimary, .tintedSuccess, .tintedDanger:
+        baseGlass = .regular.tint(
+            Color(rgbHex: spec.tintHex).opacity(isDark ? 0.35 : 0.22)
+        )
+    }
+    return spec.isInteractive ? baseGlass.interactive() : baseGlass
+}
+#endif
+
+/// Applies Apple's native iOS 26 `.buttonStyle(.glassProminent)` with optional tint,
+/// falling back to capsule `.borderedProminent` on iOS 18–25.
+public struct PasserelleProminentGlassButtonModifier: ViewModifier {
+    private let tint: Color?
+
+    public init(tint: Color? = nil) {
+        self.tint = tint
+    }
+
+    @ViewBuilder
+    public func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, macOS 26.0, *) {
+            if let tint {
+                content
+                    .buttonStyle(.glassProminent)
+                    .tint(tint)
+            } else {
+                content
+                    .buttonStyle(.glassProminent)
+            }
+        } else {
+            fallbackButton(content: content)
+        }
+        #else
+        fallbackButton(content: content)
+        #endif
+    }
+
+    @ViewBuilder
+    private func fallbackButton(content: Content) -> some View {
+        if let tint {
+            content
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+                .tint(tint)
+        } else {
+            content
+                .buttonStyle(.borderedProminent)
+                .buttonBorderShape(.capsule)
+        }
+    }
+}
+
+/// Applies Apple's native iOS 26 `.buttonStyle(.glass)` with optional tint,
+/// falling back to capsule `.bordered` on iOS 18–25.
+public struct PasserelleGlassButtonModifier: ViewModifier {
+    private let tint: Color?
+
+    public init(tint: Color? = nil) {
+        self.tint = tint
+    }
+
+    @ViewBuilder
+    public func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, macOS 26.0, *) {
+            if let tint {
+                content
+                    .buttonStyle(.glass)
+                    .tint(tint)
+            } else {
+                content
+                    .buttonStyle(.glass)
+            }
+        } else {
+            fallbackButton(content: content)
+        }
+        #else
+        fallbackButton(content: content)
+        #endif
+    }
+
+    @ViewBuilder
+    private func fallbackButton(content: Content) -> some View {
+        if let tint {
+            content
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .tint(tint)
+        } else {
+            content
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+        }
     }
 }
 
@@ -212,6 +318,60 @@ public struct PasserelleGlassButtonStyle: ButtonStyle {
         #else
         base
         #endif
+    }
+}
+
+/// Refined Apple-native luminous ambient backdrop derived strictly from `PasserelleColorPalette` tokens
+/// so floating Liquid Glass cards, modals, and toolbars visibly refract color and depth.
+public struct PasserelleAtmosphericBackdrop: View {
+    @Environment(\.colorScheme) private var colorScheme
+
+    public init() {}
+
+    public var body: some View {
+        let isDark = colorScheme == .dark
+        let palette = PasserelleColorPalette.resolved(isDark: isDark)
+
+        GeometryReader { proxy in
+            let radius = max(proxy.size.width, proxy.size.height) * 0.78
+
+            ZStack {
+                Color(rgbHex: palette.background)
+
+                RadialGradient(
+                    colors: [
+                        Color(rgbHex: palette.primaryContainer).opacity(isDark ? 0.45 : 0.70),
+                        .clear,
+                    ],
+                    center: .topTrailing,
+                    startRadius: 0,
+                    endRadius: radius
+                )
+
+                RadialGradient(
+                    colors: [
+                        Color(rgbHex: palette.surfaceContainer).opacity(isDark ? 0.55 : 0.75),
+                        .clear,
+                    ],
+                    center: .center,
+                    startRadius: 0,
+                    endRadius: radius * 0.9
+                )
+
+                RadialGradient(
+                    colors: [
+                        Color(rgbHex: palette.tertiaryContainer).opacity(isDark ? 0.28 : 0.42),
+                        .clear,
+                    ],
+                    center: .bottomLeading,
+                    startRadius: 0,
+                    endRadius: radius * 0.85
+                )
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 
@@ -242,6 +402,16 @@ public extension View {
                 interactive: interactive
             )
         )
+    }
+
+    /// Applies Apple's native `.glassProminent` button style on iOS 26+ with capsule `.borderedProminent` fallback.
+    func passerelleProminentGlassButton(tint: Color? = nil) -> some View {
+        modifier(PasserelleProminentGlassButtonModifier(tint: tint))
+    }
+
+    /// Applies Apple's native `.glass` button style on iOS 26+ with capsule `.bordered` fallback.
+    func passerelleGlassButton(tint: Color? = nil) -> some View {
+        modifier(PasserelleGlassButtonModifier(tint: tint))
     }
 }
 #endif

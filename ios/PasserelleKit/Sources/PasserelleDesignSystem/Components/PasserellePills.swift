@@ -45,6 +45,38 @@ public struct PasserelleIconBadge: View {
     }
 }
 
+/// Authentic Apple Settings 30x30 continuous-rounded-square badge with a crisp white SF Symbol glyph.
+public struct PasserelleSettingsIconBadge: View {
+    private let systemName: String
+    private let tint: Color
+    private let accessibilityLabel: String?
+
+    public init(
+        systemName: String,
+        tint: Color,
+        accessibilityLabel: String? = nil
+    ) {
+        self.systemName = systemName
+        self.tint = tint
+        self.accessibilityLabel = accessibilityLabel
+    }
+
+    public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 7, style: .continuous)
+
+        ZStack {
+            shape.fill(tint.gradient)
+            Image(systemName: systemName)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .frame(width: 30, height: 30)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityLabel ?? "")
+        .accessibilityHidden(accessibilityLabel == nil)
+    }
+}
+
 /// Pill-shaped semantic status badge (Active, Revoked, Expired, Count).
 public struct PasserelleStatusPill: View {
     @Environment(\.colorScheme) private var colorScheme
@@ -118,7 +150,7 @@ public struct PasserelleFilterPill: View {
     public var body: some View {
         let contentColor = selected ? colors.onPrimaryContainer : colors.onSurfaceVariant
 
-        Button(action: action) {
+        let button = Button(action: action) {
             HStack(alignment: .center, spacing: PasserelleSpacing.xs + 2) {
                 if showCheckOnSelected && selected {
                     Image(systemName: "checkmark")
@@ -151,8 +183,15 @@ public struct PasserelleFilterPill: View {
             .foregroundStyle(contentColor)
             .padding(.horizontal, PasserelleSpacing.sm + PasserelleSpacing.xs)
             .padding(.vertical, 7)
+            .passerelleGlassCapsule(prominence: selected ? .tintedPrimary : .regular, interactive: true)
         }
-        .buttonStyle(PasserelleGlassButtonStyle(prominence: selected ? .tintedPrimary : .regular))
+        .buttonStyle(.plain)
+
+        #if os(iOS)
+        button.hoverEffect(.highlight)
+        #else
+        button
+        #endif
     }
 }
 #endif

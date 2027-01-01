@@ -629,6 +629,95 @@ class ClientParityTests(unittest.TestCase):
             joined = "\n".join(results[0].errors)
             self.assertIn("swift test --package-path ios/PasserelleKit", joined)
 
+    def test_macos15_runner_fails_ci_workflow_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_ci_workflow_repo(Path(tmp))
+            ci_file = root / ".github/workflows/ci.yml"
+            self.assertTrue(ci_file.is_file())
+            original = ci_file.read_text(encoding="utf-8")
+            ci_file.write_text(
+                original.replace("macos-26", "macos-15"),
+                encoding="utf-8",
+            )
+
+            results = check_client_parity.run_checks(root, ["ci_workflow_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("macos-26", joined)
+
+    def test_missing_glass_button_modifiers_fail_design_system_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_design_system_repo(Path(tmp))
+            glass_swift = (
+                root / "ios/PasserelleKit/Sources/PasserelleDesignSystem/Glass/PasserelleLiquidGlass.swift"
+            )
+            self.assertTrue(glass_swift.is_file())
+            original = glass_swift.read_text(encoding="utf-8")
+            mutated = original.replace(".glassProminent", ".borderedProminent")
+            glass_swift.write_text(mutated, encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["design_system_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn(".glassProminent", joined)
+
+    def test_missing_settings_icon_badge_fails_design_system_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_design_system_repo(Path(tmp))
+            pills_swift = (
+                root / "ios/PasserelleKit/Sources/PasserelleDesignSystem/Components/PasserellePills.swift"
+            )
+            self.assertTrue(pills_swift.is_file())
+            original = pills_swift.read_text(encoding="utf-8")
+            mutated = original.replace("PasserelleSettingsIconBadge", "RemovedSettingsBadge")
+            pills_swift.write_text(mutated, encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["design_system_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("PasserelleSettingsIconBadge", joined)
+
+    def test_missing_atmospheric_backdrop_fails_design_system_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_design_system_repo(Path(tmp))
+            glass_swift = (
+                root / "ios/PasserelleKit/Sources/PasserelleDesignSystem/Glass/PasserelleLiquidGlass.swift"
+            )
+            self.assertTrue(glass_swift.is_file())
+            original = glass_swift.read_text(encoding="utf-8")
+            mutated = original.replace("PasserelleAtmosphericBackdrop", "RemovedBackdrop")
+            glass_swift.write_text(mutated, encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["design_system_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("PasserelleAtmosphericBackdrop", joined)
+
+    def test_unguarded_glass_button_style_fails_design_system_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_design_system_repo(Path(tmp))
+            glass_swift = (
+                root / "ios/PasserelleKit/Sources/PasserelleDesignSystem/Glass/PasserelleLiquidGlass.swift"
+            )
+            self.assertTrue(glass_swift.is_file())
+            original = glass_swift.read_text(encoding="utf-8")
+            marker = "public struct PasserelleProminentGlassButtonModifier"
+            idx = original.index(marker)
+            head = original[:idx]
+            tail = original[idx:].replace("#if compiler(>=6.2)", "#if true", 1)
+            self.assertNotEqual(original, head + tail)
+            glass_swift.write_text(head + tail, encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["design_system_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("compiler(>=6.2)", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

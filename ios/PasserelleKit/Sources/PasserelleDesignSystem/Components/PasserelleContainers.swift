@@ -2,7 +2,7 @@
 import PasserelleDesignTokens
 import SwiftUI
 
-/// Toolbar icon button framed in a 40x40 Liquid Glass control surface.
+/// Toolbar icon button framed in a circular 36x36 Liquid Glass control surface.
 public struct PasserelleToolbarButton: View {
     @Environment(\.passerelleColors) private var colors
 
@@ -29,12 +29,11 @@ public struct PasserelleToolbarButton: View {
     public var body: some View {
         let button = Button(action: action) {
             Image(systemName: systemName)
-                .font(.system(size: 16, weight: .medium))
-                .foregroundStyle(tint ?? colors.onSurfaceVariant)
-                .frame(width: 40, height: 40)
-                .passerelleGlassSurface(
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(tint ?? colors.onSurface)
+                .frame(width: 36, height: 36)
+                .passerelleGlassCapsule(
                     prominence: .regular,
-                    cornerRadius: PasserelleShapes.small,
                     interactive: enabled
                 )
         }
@@ -52,9 +51,9 @@ public struct PasserelleToolbarButton: View {
     }
 }
 
-/// Level-1 Passerelle card surface with hairline containment border and optional selection or Liquid Glass accent.
+/// Native iOS grouped card surface with continuous 16pt corners and cobalt hairline border when selected.
 public struct PasserelleSurfaceCard<Content: View>: View {
-    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.passerelleColors) private var colors
 
     private let selected: Bool
     private let useGlass: Bool
@@ -74,11 +73,9 @@ public struct PasserelleSurfaceCard<Content: View>: View {
     }
 
     public var body: some View {
-        let spec = PasserelleSurfaceCardSpec.resolve(selected: selected, isDark: colorScheme == .dark)
-
         if let onTap {
             let button = Button(action: onTap) {
-                cardContainer(spec: spec, interactive: true)
+                cardContainer(interactive: true)
             }
             .buttonStyle(.plain)
 
@@ -88,37 +85,34 @@ public struct PasserelleSurfaceCard<Content: View>: View {
             button
             #endif
         } else {
-            cardContainer(spec: spec, interactive: false)
+            cardContainer(interactive: false)
         }
     }
 
     @ViewBuilder
-    private func cardContainer(spec: PasserelleSurfaceCardSpec, interactive: Bool) -> some View {
-        let shape = RoundedRectangle(cornerRadius: CGFloat(spec.cornerRadius), style: .continuous)
+    private func cardContainer(interactive: Bool) -> some View {
+        let cornerRadius = CGFloat(PasserelleShapes.large)
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
 
         if useGlass {
             content
                 .passerelleGlassSurface(
                     prominence: selected ? .tintedPrimary : .regular,
-                    cornerRadius: CGFloat(spec.cornerRadius),
+                    cornerRadius: cornerRadius,
                     interactive: interactive
                 )
                 .overlay {
                     if selected {
-                        shape.strokeBorder(
-                            Color(rgbHex: spec.borderHex).opacity(spec.borderOpacity),
-                            lineWidth: CGFloat(spec.borderWidth)
-                        )
+                        shape.strokeBorder(colors.primary, lineWidth: 1.5)
                     }
                 }
         } else {
             content
-                .background(Color(rgbHex: spec.containerHex), in: shape)
+                .background(colors.secondarySystemGroupedBackground, in: shape)
                 .overlay {
-                    shape.strokeBorder(
-                        Color(rgbHex: spec.borderHex).opacity(spec.borderOpacity),
-                        lineWidth: CGFloat(spec.borderWidth)
-                    )
+                    if selected {
+                        shape.strokeBorder(colors.primary, lineWidth: 1.5)
+                    }
                 }
         }
     }
@@ -133,13 +127,15 @@ public struct PasserelleActionStrip<Content: View>: View {
     }
 
     public var body: some View {
-        HStack(alignment: .center, spacing: PasserelleSpacing.sm) {
-            content
+        PasserelleGlassContainer(spacing: 8) {
+            HStack(alignment: .center, spacing: PasserelleSpacing.sm) {
+                content
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, PasserelleSpacing.sm)
+            .padding(.vertical, PasserelleSpacing.xs)
+            .passerelleGlassCapsule(prominence: .regular)
         }
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, PasserelleSpacing.xs)
-        .padding(.vertical, 2)
-        .passerelleGlassSurface(prominence: .regular, cornerRadius: PasserelleShapes.medium)
     }
 }
 #endif

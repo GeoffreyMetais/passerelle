@@ -157,3 +157,45 @@ struct PasserelleDesignSystemTests {
         #expect(spec.cornerRadius == 0.0)
     }
 }
+
+#if canImport(SwiftUI)
+import SwiftUI
+
+@Suite("PasserelleDesignSystemSwiftUI")
+struct PasserelleDesignSystemSwiftUITests {
+    @Test("Theme colors expose grouped backgrounds for light and dark schemes")
+    func groupedBackgroundColorsExist() {
+        let light = PasserelleThemeColors.resolved(for: .light)
+        let dark = PasserelleThemeColors.resolved(for: .dark)
+        _ = light.systemGroupedBackground
+        _ = light.secondarySystemGroupedBackground
+        _ = dark.systemGroupedBackground
+        _ = dark.secondarySystemGroupedBackground
+    }
+
+    @Test("Liquid Glass components, backdrop, buttons, and settings icon badge instantiate cleanly")
+    @MainActor
+    func liquidGlassAndNativeComponentsInstantiate() {
+        let colors = PasserelleThemeColors.light
+        let backdrop = PasserelleAtmosphericBackdrop()
+        let badge = PasserelleSettingsIconBadge(systemName: "key.fill", tint: colors.primary)
+        let filterPill = PasserelleFilterPill(label: "All", selected: true) {}
+        let toolbarButton = PasserelleToolbarButton(tooltipText: "Upload", systemName: "plus") {}
+        let card = PasserelleSurfaceCard(selected: true, useGlass: false) {
+            Text("Card")
+        }
+        let glassCard = PasserelleSurfaceCard(selected: false, useGlass: true) {
+            Text("Glass")
+        }
+        let strip = PasserelleActionStrip {
+            Button("Copy") {}
+        }
+        let prominentButton = Button("Sign In") {}
+            .passerelleProminentGlassButton(tint: colors.primary)
+        let glassButton = Button("Cancel") {}
+            .passerelleGlassButton()
+
+        _ = (backdrop, badge, filterPill, toolbarButton, card, glassCard, strip, prominentButton, glassButton)
+    }
+}
+#endif

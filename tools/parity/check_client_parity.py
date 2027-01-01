@@ -1085,6 +1085,7 @@ REQUIRED_DESIGN_SYSTEM_COMPONENTS = (
     "PasserelleBrandMark",
     "PasserelleReadOnlyPill",
     "PasserelleIconBadge",
+    "PasserelleSettingsIconBadge",
     "PasserelleStatusPill",
     "PasserelleFilterPill",
     "PasserelleToolbarButton",
@@ -1093,7 +1094,66 @@ REQUIRED_DESIGN_SYSTEM_COMPONENTS = (
     "PasserelleSearchBar",
     "PasserellePasswordField",
     "PasserelleQrCodeView",
+    "PasserelleAtmosphericBackdrop",
 )
+
+IOS26_API_RE = re.compile(
+    r"(\.tabBarMinimizeBehavior\s*\(|\.glassEffect\s*\(|GlassEffectContainer\s*\(|\.buttonStyle\s*\(\s*\.(?:glassProminent|glass)\b)"
+)
+
+
+def _check_ios26_api_guards(text: str, rel_label: str) -> list[str]:
+    errors: list[str] = []
+    has_compiler_guard = False
+    if_stack: list[str] = []
+    unguarded_line_found = False
+    in_block_comment = False
+    found_api_usage = False
+
+    for line in text.splitlines():
+        stripped = line.strip()
+        if in_block_comment:
+            if "*/" in stripped:
+                in_block_comment = False
+            continue
+        if stripped.startswith("/*"):
+            if "*/" not in stripped[2:]:
+                in_block_comment = True
+            continue
+        if stripped.startswith("//"):
+            continue
+
+        if stripped.startswith("#if "):
+            if_stack.append(stripped[4:].strip())
+        elif stripped.startswith("#elseif "):
+            if if_stack:
+                if_stack[-1] = stripped[8:].strip()
+        elif stripped == "#else" or stripped.startswith("#else "):
+            if if_stack:
+                if_stack[-1] = f"!({if_stack[-1]})"
+        elif stripped == "#endif" or stripped.startswith("#endif "):
+            if if_stack:
+                if_stack.pop()
+
+        if IOS26_API_RE.search(line):
+            found_api_usage = True
+            if any("compiler(>=6.2)" in frame and not frame.startswith("!(") for frame in if_stack):
+                has_compiler_guard = True
+            else:
+                unguarded_line_found = True
+
+    if not found_api_usage:
+        return errors
+
+    if unguarded_line_found or not has_compiler_guard:
+        errors.append(
+            f"{rel_label}: iOS 26 API must be guarded with '#if compiler(>=6.2)'"
+        )
+    if not re.search(r"[#@]available\s*\(\s*iOS\s+26\.0", text):
+        errors.append(
+            f"{rel_label}: iOS 26 API must be availability-gated with 'iOS 26.0'"
+        )
+    return errors
 
 
 def check_design_system_parity(repo_root: Path) -> CheckResult:
@@ -1132,6 +1192,10 @@ def check_design_system_parity(repo_root: Path) -> CheckResult:
                 f"DesignSystem component '{component}' is missing in {SWIFT_DESIGN_SYSTEM_DIR_REL}"
             )
 
+    for swift_file in swift_files:
+        rel_label = str(swift_file.relative_to(repo_root))
+        errors.extend(_check_ios26_api_guards(swift_file.read_text(encoding="utf-8"), rel_label))
+
     if not s_glass_path.is_file():
         errors.append(f"Missing Swift PasserelleLiquidGlass.swift: {s_glass_path}")
     else:
@@ -1148,13 +1212,21 @@ def check_design_system_parity(repo_root: Path) -> CheckResult:
             errors.append(
                 "PasserelleLiquidGlass.swift: missing iOS 26 'GlassEffectContainer(' primitive"
             )
-        if "#if compiler(>=6.2)" not in glass_text:
+        if "PasserelleProminentGlassButton" not in glass_text and "passerelleProminentGlassButton" not in glass_text:
             errors.append(
-                "PasserelleLiquidGlass.swift: Liquid Glass APIs must be guarded with '#if compiler(>=6.2)'"
+                "PasserelleLiquidGlass.swift: missing 'passerelleProminentGlassButton' helper"
             )
-        if not re.search(r"[#@]available\s*\(\s*iOS\s+26\.0", glass_text):
+        if "passerelleGlassButton" not in glass_text:
             errors.append(
-                "PasserelleLiquidGlass.swift: Liquid Glass APIs must be availability-gated with 'iOS 26.0'"
+                "PasserelleLiquidGlass.swift: missing 'passerelleGlassButton' helper"
+            )
+        if ".buttonStyle(.glassProminent)" not in glass_text:
+            errors.append(
+                "PasserelleLiquidGlass.swift: missing iOS 26 '.buttonStyle(.glassProminent)' primitive"
+            )
+        if ".buttonStyle(.glass)" not in glass_text:
+            errors.append(
+                "PasserelleLiquidGlass.swift: missing iOS 26 '.buttonStyle(.glass)' primitive"
             )
 
     return CheckResult("design_system_parity", not errors, errors)
@@ -1255,22 +1327,13 @@ def check_app_screens_parity(repo_root: Path) -> CheckResult:
         if path.is_file() and "PasserelleL10n.string(forKey:" not in path.read_text(encoding="utf-8"):
             errors.append(f"{feature_entry}: expected localized UI strings via PasserelleL10n.string(forKey:)")
 
-    ios26_api_re = re.compile(r"(\.tabBarMinimizeBehavior\s*\(|\.glassEffect\s*\(|GlassEffectContainer\s*\()")
     print_re = re.compile(r"\bprint\s*\(")
     for swift_file in sorted(app_dir.rglob("*.swift")):
         rel_path = swift_file.relative_to(repo_root)
         text = swift_file.read_text(encoding="utf-8")
         if print_re.search(text):
             errors.append(f"{rel_path}: forbidden 'print(' call in production Swift code")
-        if ios26_api_re.search(text):
-            if "#if compiler(>=6.2)" not in text:
-                errors.append(
-                    f"{rel_path}: iOS 26 API must be guarded with '#if compiler(>=6.2)'"
-                )
-            if not re.search(r"[#@]available\s*\(\s*iOS\s+26\.0", text):
-                errors.append(
-                    f"{rel_path}: iOS 26 API must be availability-gated with 'iOS 26.0'"
-                )
+        errors.extend(_check_ios26_api_guards(text, str(rel_path)))
 
     return CheckResult("app_screens_parity", not errors, errors)
 
@@ -1293,7 +1356,7 @@ def check_ci_workflow_parity(repo_root: Path) -> CheckResult:
         ("python3 -m unittest discover -s tools/parity", "missing parity unit test step"),
         ("python3 tools/parity/check_client_parity.py", "missing check_client_parity.py step"),
         ("client-ios:", "missing 'client-ios' job"),
-        ("macos-15", "client-ios job must target macos-15"),
+        ("macos-26", "client-ios job must target macos-26"),
         ("swiftlint lint --strict --config ios/.swiftlint.yml", "missing SwiftLint strict check"),
         ("swift test --package-path ios/PasserelleKit", "missing swift test step"),
         ("xcodegen generate --spec ios/project.yml --project ios", "missing xcodegen generate step"),
