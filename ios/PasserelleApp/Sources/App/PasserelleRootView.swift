@@ -198,7 +198,7 @@ struct PasserelleRootView: View {
             }
             .padding(.vertical, PasserelleSpacing.md)
             .padding(.horizontal, PasserelleSpacing.xs)
-            .frame(width: 72)
+            .frame(width: 82)
             .passerelleGlassSurface(
                 prominence: .regular,
                 cornerRadius: CGFloat(PasserelleShapes.extraLarge)
@@ -217,9 +217,10 @@ struct PasserelleRootView: View {
                 Text(destination.title)
                     .passerelleTypography(PasserelleTypography.labelSmall)
                     .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
             .foregroundStyle(isSelected ? colors.onPrimaryContainer : colors.onSurfaceVariant)
-            .frame(width: 58, height: 54)
+            .frame(width: 68, height: 54)
             .passerelleGlassSurface(
                 prominence: isSelected ? .tintedPrimary : .clear,
                 cornerRadius: CGFloat(PasserelleShapes.medium),
@@ -246,11 +247,13 @@ struct PasserelleRootView: View {
 
         NavigationSplitView(columnVisibility: $columnVisibility) {
             iPadSidebar
+                .navigationSplitViewColumnWidth(min: 220, ideal: 240, max: 260)
         } detail: {
             activeDestinationContent(layout: layout)
                 .frame(maxWidth: CGFloat(layout.maxContentWidth), maxHeight: .infinity)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .navigationSplitViewStyle(.balanced)
         .inspector(isPresented: inspectorBinding) {
             if let item = filesVm.state.selectedItem {
                 FileInspectorPanel(
@@ -276,7 +279,7 @@ struct PasserelleRootView: View {
                     onOpenParentFolder: { filesVm.openParentFolder(for: item) },
                     onCreateFileRequest: { filesVm.openFileRequestDialog(for: item) }
                 )
-                .inspectorColumnWidth(min: 300, ideal: 360, max: 420)
+                .inspectorColumnWidth(min: 300, ideal: 340, max: 380)
             }
         }
         .background {
