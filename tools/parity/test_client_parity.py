@@ -133,6 +133,81 @@ class ClientParityTests(unittest.TestCase):
             joined = "\n".join(results[0].errors)
             self.assertIn("try!", joined)
 
+    def _copy_domain_repo(self, tmp_dir: Path) -> Path:
+        root = self._copy_minimal_repo(tmp_dir)
+        domain_dirs = [
+            Path("client/core/domain/src/commonMain/kotlin/fr/passerelle/client/core/domain"),
+            Path("client/core/platform/src/commonMain/kotlin/fr/passerelle/client/core/platform"),
+            Path("ios/PasserelleKit/Sources/PasserelleDomain"),
+        ]
+        for rel_dir in domain_dirs:
+            src_dir = REPO_ROOT / rel_dir
+            if src_dir.is_dir():
+                for src_file in src_dir.rglob("*"):
+                    if src_file.is_file():
+                        dest = root / src_file.relative_to(REPO_ROOT)
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(src_file, dest)
+        return root
+
+    def test_cli_filters_domain_parity_check(self) -> None:
+        exit_code = check_client_parity.main(
+            ["--repo-root", str(REPO_ROOT), "--checks", "domain_parity"]
+        )
+        self.assertEqual(exit_code, 0)
+
+    def test_missing_app_error_case_fails_domain_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_domain_repo(Path(tmp))
+            app_error_swift = (
+                root / "ios/PasserelleKit/Sources/PasserelleDomain/Error/AppError.swift"
+            )
+            self.assertTrue(app_error_swift.is_file())
+            lines = app_error_swift.read_text(encoding="utf-8").splitlines()
+            filtered = [line for line in lines if "case quotaExceeded" not in line]
+            app_error_swift.write_text("\n".join(filtered) + "\n", encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["domain_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("quotaExceeded", joined)
+
+    def test_mismatched_api_token_scope_wire_value_fails_domain_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_domain_repo(Path(tmp))
+            api_token_swift = (
+                root / "ios/PasserelleKit/Sources/PasserelleDomain/Model/ApiTokenModels.swift"
+            )
+            self.assertTrue(api_token_swift.is_file())
+            original = api_token_swift.read_text(encoding="utf-8")
+            mutated = original.replace("files:read", "files:wrong", 1)
+            self.assertNotEqual(original, mutated)
+            api_token_swift.write_text(mutated, encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["domain_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("ApiTokenScope", joined)
+
+    def test_missing_audit_event_type_fails_domain_parity_check(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self._copy_domain_repo(Path(tmp))
+            admin_ops_swift = (
+                root / "ios/PasserelleKit/Sources/PasserelleDomain/Model/AdminOpsModels.swift"
+            )
+            self.assertTrue(admin_ops_swift.is_file())
+            lines = admin_ops_swift.read_text(encoding="utf-8").splitlines()
+            filtered = [line for line in lines if '"auth.login_failed"' not in line]
+            admin_ops_swift.write_text("\n".join(filtered) + "\n", encoding="utf-8")
+
+            results = check_client_parity.run_checks(root, ["domain_parity"])
+            self.assertEqual(len(results), 1)
+            self.assertFalse(results[0].passed)
+            joined = "\n".join(results[0].errors)
+            self.assertIn("auth.login_failed", joined)
+
 
 if __name__ == "__main__":
     unittest.main()

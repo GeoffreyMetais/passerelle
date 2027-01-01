@@ -20,6 +20,8 @@ targets:
     dependencies:
       - package: PasserelleKit
         product: PasserelleDesignTokens
+      - package: PasserelleKit
+        product: PasserelleDomain
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: fr.passerelle.ios

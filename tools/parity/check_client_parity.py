@@ -28,6 +28,13 @@ CORE_MODULES_NO_UI = frozenset(
         "PasserellePresentation",
     }
 )
+KOTLIN_DOMAIN_DIR_REL = Path(
+    "client/core/domain/src/commonMain/kotlin/fr/passerelle/client/core/domain"
+)
+KOTLIN_PLATFORM_CONTRACTS_REL = Path(
+    "client/core/platform/src/commonMain/kotlin/fr/passerelle/client/core/platform/PlatformContracts.kt"
+)
+SWIFT_DOMAIN_DIR_REL = Path("ios/PasserelleKit/Sources/PasserelleDomain")
 
 
 @dataclass(frozen=True)
@@ -317,9 +324,221 @@ def check_swift_architecture(repo_root: Path) -> CheckResult:
     return CheckResult("swift_architecture", not errors, errors)
 
 
+def _screaming_snake_to_camel(name: str) -> str:
+    parts = [p.lower() for p in name.split("_") if p]
+    if not parts:
+        return ""
+    return parts[0] + "".join(part.capitalize() for part in parts[1:])
+
+
+def _pascal_to_camel(name: str) -> str:
+    if not name:
+        return ""
+    return name[0].lower() + name[1:]
+
+
+def _parse_kotlin_app_errors(text: str) -> set[str]:
+    block = _extract_balanced_block(text, r"sealed\s+class\s+AppError\s*(\{)")
+    if not block:
+        return set()
+    pattern = re.compile(r"\bdata\s+(?:object|class)\s+([A-Za-z0-9_]+)\b")
+    return {_pascal_to_camel(m.group(1)) for m in pattern.finditer(block)}
+
+
+def _parse_swift_app_errors(text: str) -> set[str]:
+    block = _extract_balanced_block(text, r"public\s+enum\s+AppError\b[^{]*(\{)")
+    if not block:
+        return set()
+    cases_section = re.split(r"\bpublic\s+var\b", block, maxsplit=1)[0]
+    pattern = re.compile(r"^\s*case\s+([A-Za-z0-9_]+)\b", re.MULTILINE)
+    return {m.group(1) for m in pattern.finditer(cases_section)}
+
+
+def _parse_kotlin_string_enum(text: str, enum_name: str) -> dict[str, str]:
+    block = _extract_balanced_block(text, rf"enum\s+class\s+{enum_name}\b[^{{]*(\{{)")
+    if not block:
+        return {}
+    entries_section = block.split(";", 1)[0]
+    pattern = re.compile(r'\b([A-Z0-9_]+)\s*\(\s*"([^"]+)"\s*\)')
+    return {
+        _screaming_snake_to_camel(m.group(1)): m.group(2)
+        for m in pattern.finditer(entries_section)
+    }
+
+
+def _parse_kotlin_bare_enum(text: str, enum_name: str) -> dict[str, str]:
+    block = _extract_balanced_block(text, rf"enum\s+class\s+{enum_name}\b[^{{]*(\{{)")
+    if not block:
+        return {}
+    entries_section = block.split(";", 1)[0]
+    pattern = re.compile(r"^\s*([A-Z0-9_]+)\s*,?\s*$", re.MULTILINE)
+    return {
+        _screaming_snake_to_camel(m.group(1)): m.group(1).lower()
+        for m in pattern.finditer(entries_section)
+    }
+
+
+def _parse_swift_string_enum(text: str, enum_name: str) -> dict[str, str]:
+    block = _extract_balanced_block(text, rf"public\s+enum\s+{enum_name}\b[^{{]*(\{{)")
+    if not block:
+        return {}
+    pattern = re.compile(r'^\s*case\s+([A-Za-z0-9_]+)\s*=\s*"([^"]+)"', re.MULTILINE)
+    return {m.group(1): m.group(2) for m in pattern.finditer(block)}
+
+
+def _eval_long_product(expr: str) -> int | None:
+    parts = [p.strip() for p in expr.split("*")]
+    if not parts:
+        return None
+    total = 1
+    for part in parts:
+        cleaned = part.rstrip("lL").replace("_", "")
+        if not cleaned.isdigit():
+            return None
+        total *= int(cleaned)
+    return total
+
+
+def _parse_kotlin_file_size_unit(text: str) -> dict[str, int]:
+    block = _extract_balanced_block(text, r"enum\s+class\s+FileSizeUnit\b[^{]*(\{)")
+    if not block:
+        return {}
+    entries_section = block.split(";", 1)[0]
+    pattern = re.compile(r"\b([A-Z0-9_]+)\s*\(\s*([^)]+?)\s*\)")
+    result: dict[str, int] = {}
+    for m in pattern.finditer(entries_section):
+        value = _eval_long_product(m.group(2))
+        if value is not None:
+            result[_screaming_snake_to_camel(m.group(1))] = value
+    return result
+
+
+def _parse_swift_file_size_unit(text: str) -> dict[str, int]:
+    block = _extract_balanced_block(text, r"public\s+enum\s+FileSizeUnit\b[^{]*(\{)")
+    if not block:
+        return {}
+    pattern = re.compile(r"^\s*case\s+([A-Za-z0-9_]+)\s*=\s*([0-9_]+)", re.MULTILINE)
+    return {
+        m.group(1): int(m.group(2).replace("_", ""))
+        for m in pattern.finditer(block)
+    }
+
+
+def _parse_kotlin_audit_events(text: str) -> list[str]:
+    block = _extract_balanced_block(
+        text, r"KNOWN_AUDIT_EVENT_TYPES\s*:\s*List<String>\s*=\s*listOf\s*(\()"
+    )
+    if not block:
+        return []
+    return re.findall(r'"([^"]+)"', block)
+
+
+def _parse_swift_audit_events(text: str) -> list[str]:
+    block = _extract_balanced_block(text, r"public\s+enum\s+KnownAuditEventTypes\b[^{]*(\{)")
+    if not block:
+        return []
+    array_match = re.search(r"all\s*:\s*\[String\]\s*=\s*\[(.*?)\]", block, re.DOTALL)
+    if not array_match:
+        return []
+    return re.findall(r'"([^"]+)"', array_match.group(1))
+
+
+def check_domain_parity(repo_root: Path) -> CheckResult:
+    k_domain = repo_root / KOTLIN_DOMAIN_DIR_REL
+    k_platform = repo_root / KOTLIN_PLATFORM_CONTRACTS_REL
+    s_domain = repo_root / SWIFT_DOMAIN_DIR_REL
+    errors: list[str] = []
+
+    if not k_domain.is_dir():
+        return CheckResult("domain_parity", False, [f"Missing Kotlin domain dir: {k_domain}"])
+    if not k_platform.is_file():
+        return CheckResult("domain_parity", False, [f"Missing Kotlin platform file: {k_platform}"])
+    if not s_domain.is_dir():
+        return CheckResult("domain_parity", False, [f"Missing Swift domain dir: {s_domain}"])
+
+    k_app_error_path = k_domain / "error/AppError.kt"
+    s_app_error_path = s_domain / "Error/AppError.swift"
+    if not k_app_error_path.is_file():
+        errors.append(f"Missing Kotlin AppError file: {k_app_error_path}")
+    elif not s_app_error_path.is_file():
+        errors.append(f"Missing Swift AppError file: {s_app_error_path}")
+    else:
+        k_cases = _parse_kotlin_app_errors(k_app_error_path.read_text(encoding="utf-8"))
+        s_cases = _parse_swift_app_errors(s_app_error_path.read_text(encoding="utf-8"))
+        if not k_cases:
+            errors.append("AppError: failed to parse cases from Kotlin AppError.kt")
+        elif not s_cases:
+            errors.append("AppError: failed to parse cases from Swift AppError.swift")
+        else:
+            for case_name in sorted(k_cases - s_cases):
+                errors.append(f"AppError.{case_name}: missing in Swift AppError.swift")
+            for case_name in sorted(s_cases - k_cases):
+                errors.append(f"AppError.{case_name}: extra case in Swift not present in Kotlin")
+
+    k_models_text = (k_domain / "model/Models.kt").read_text(encoding="utf-8") if (k_domain / "model/Models.kt").is_file() else ""
+    k_2fa_text = (k_domain / "model/TwoFactorModels.kt").read_text(encoding="utf-8") if (k_domain / "model/TwoFactorModels.kt").is_file() else ""
+    k_admin_text = (k_domain / "model/AdminOpsModels.kt").read_text(encoding="utf-8") if (k_domain / "model/AdminOpsModels.kt").is_file() else ""
+    k_token_text = (k_domain / "model/ApiTokenModels.kt").read_text(encoding="utf-8") if (k_domain / "model/ApiTokenModels.kt").is_file() else ""
+    k_platform_text = k_platform.read_text(encoding="utf-8")
+    k_size_text = (k_domain / "model/FileSizeUnit.kt").read_text(encoding="utf-8") if (k_domain / "model/FileSizeUnit.kt").is_file() else ""
+
+    s_core_text = (s_domain / "Model/CoreModels.swift").read_text(encoding="utf-8") if (s_domain / "Model/CoreModels.swift").is_file() else ""
+    s_2fa_text = (s_domain / "Model/TwoFactorModels.swift").read_text(encoding="utf-8") if (s_domain / "Model/TwoFactorModels.swift").is_file() else ""
+    s_admin_text = (s_domain / "Model/AdminOpsModels.swift").read_text(encoding="utf-8") if (s_domain / "Model/AdminOpsModels.swift").is_file() else ""
+    s_token_text = (s_domain / "Model/ApiTokenModels.swift").read_text(encoding="utf-8") if (s_domain / "Model/ApiTokenModels.swift").is_file() else ""
+    s_platform_text = (s_domain / "Model/PlatformModels.swift").read_text(encoding="utf-8") if (s_domain / "Model/PlatformModels.swift").is_file() else ""
+    s_size_text = (s_domain / "Model/FileSizeUnit.swift").read_text(encoding="utf-8") if (s_domain / "Model/FileSizeUnit.swift").is_file() else ""
+
+    string_enum_specs = [
+        ("UserRole", k_models_text, s_core_text, False),
+        ("SortOption", k_models_text, s_core_text, False),
+        ("SortDirection", k_models_text, s_core_text, False),
+        ("FileCategory", k_models_text, s_core_text, False),
+        ("ShareKind", k_models_text, s_core_text, False),
+        ("EncryptionMode", k_models_text, s_core_text, False),
+        ("TwoFactorMethod", k_2fa_text, s_2fa_text, False),
+        ("WebhookPreset", k_admin_text, s_admin_text, False),
+        ("ApiTokenScope", k_token_text, s_token_text, False),
+        ("ThemeMode", k_platform_text, s_platform_text, True),
+    ]
+    for enum_name, k_text, s_text, is_bare in string_enum_specs:
+        expected = (
+            _parse_kotlin_bare_enum(k_text, enum_name)
+            if is_bare
+            else _parse_kotlin_string_enum(k_text, enum_name)
+        )
+        actual = _parse_swift_string_enum(s_text, enum_name)
+        errors.extend(_compare_dicts(enum_name, expected, actual))
+
+    errors.extend(
+        _compare_dicts(
+            "FileSizeUnit",
+            _parse_kotlin_file_size_unit(k_size_text),
+            _parse_swift_file_size_unit(s_size_text),
+        )
+    )
+
+    k_audit_events = _parse_kotlin_audit_events(k_admin_text)
+    s_audit_events = _parse_swift_audit_events(s_admin_text)
+    if not k_audit_events:
+        errors.append("KnownAuditEventTypes: failed to parse entries from Kotlin AdminOpsModels.kt")
+    elif not s_audit_events:
+        errors.append("KnownAuditEventTypes: failed to parse entries from Swift AdminOpsModels.swift")
+    else:
+        for evt in k_audit_events:
+            if evt not in s_audit_events:
+                errors.append(f"KnownAuditEventTypes: missing '{evt}' in Swift")
+        for evt in s_audit_events:
+            if evt not in k_audit_events:
+                errors.append(f"KnownAuditEventTypes: extra '{evt}' in Swift")
+
+    return CheckResult("domain_parity", not errors, errors)
+
+
 CHECKS: dict[str, Callable[[Path], CheckResult]] = {
     "design_tokens": check_design_tokens,
     "swift_architecture": check_swift_architecture,
+    "domain_parity": check_domain_parity,
 }
 
 

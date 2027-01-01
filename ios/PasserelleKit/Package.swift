@@ -12,14 +12,25 @@ let package = Package(
             name: "PasserelleDesignTokens",
             targets: ["PasserelleDesignTokens"]
         ),
+        .library(
+            name: "PasserelleDomain",
+            targets: ["PasserelleDomain"]
+        ),
     ],
     targets: [
         .target(
             name: "PasserelleDesignTokens"
         ),
+        .target(
+            name: "PasserelleDomain"
+        ),
         .testTarget(
             name: "PasserelleDesignTokensTests",
             dependencies: ["PasserelleDesignTokens"]
+        ),
+        .testTarget(
+            name: "PasserelleDomainTests",
+            dependencies: ["PasserelleDomain"]
         ),
     ]
 )
