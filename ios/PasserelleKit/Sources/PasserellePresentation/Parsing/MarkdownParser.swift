@@ -267,7 +267,7 @@ public enum MarkdownParser: Sendable {
 
             // Bold: **...** or __...__
             if i + 1 < count,
-               ((chars[i] == "*" && chars[i + 1] == "*") || (chars[i] == "_" && chars[i + 1] == "_")) {
+               chars[i] == "*" && chars[i + 1] == "*" || chars[i] == "_" && chars[i + 1] == "_" {
                 let delim = chars[i]
                 if let end = findDoubleChar(delim, in: chars, from: i + 2), end > i + 2 {
                     flushPlain()

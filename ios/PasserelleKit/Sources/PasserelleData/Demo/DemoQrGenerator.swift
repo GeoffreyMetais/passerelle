@@ -50,13 +50,11 @@ internal enum DemoQrGenerator {
         }
 
         for r in 0..<size {
-            for c in 0..<size {
-                if !isReserved(r: r, c: c) {
-                    state ^= state << 13
-                    state ^= state >> 17
-                    state ^= state << 5
-                    matrix[r][c] = (state & 1) == 1
-                }
+            for c in 0..<size where !isReserved(r: r, c: c) {
+                state ^= state << 13
+                state ^= state >> 17
+                state ^= state << 5
+                matrix[r][c] = (state & 1) == 1
             }
         }
 

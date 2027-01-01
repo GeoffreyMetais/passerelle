@@ -592,23 +592,21 @@ struct FilesView: View {
         guard viewModel.state.isCurrentDirectoryWritable, !viewModel.state.isSearchActive else {
             return false
         }
-        for provider in providers {
-            if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
-                provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
-                    guard let urlData = item as? Data,
-                          let url = URL(dataRepresentation: urlData, relativeTo: nil) else {
-                        return
-                    }
-                    let scoped = url.startAccessingSecurityScopedResource()
-                    defer {
-                        if scoped { url.stopAccessingSecurityScopedResource() }
-                    }
-                    guard let data = try? Data(contentsOf: url) else { return }
-                    let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
-                    let file = PickedFile(name: url.lastPathComponent, mimeType: mime, bytes: data)
-                    Task { @MainActor in
-                        viewModel.uploadFiles([file])
-                    }
+        for provider in providers where provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                guard let urlData = item as? Data,
+                      let url = URL(dataRepresentation: urlData, relativeTo: nil) else {
+                    return
+                }
+                let scoped = url.startAccessingSecurityScopedResource()
+                defer {
+                    if scoped { url.stopAccessingSecurityScopedResource() }
+                }
+                guard let data = try? Data(contentsOf: url) else { return }
+                let mime = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
+                let file = PickedFile(name: url.lastPathComponent, mimeType: mime, bytes: data)
+                Task { @MainActor in
+                    viewModel.uploadFiles([file])
                 }
             }
         }

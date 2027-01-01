@@ -156,7 +156,7 @@ final class AppContainer {
         platformActions.updateInitialInviteToken(token)
         if let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
            let scheme = components.scheme?.lowercased(),
-           (scheme == "https" || scheme == "http"),
+           scheme == "https" || scheme == "http",
            let host = components.host {
             let portSuffix = components.port.map { ":\($0)" } ?? ""
             let origin = "\(scheme)://\(host)\(portSuffix)"
