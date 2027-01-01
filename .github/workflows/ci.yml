@@ -122,10 +122,12 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Test 40-generate-config.sh
+      - name: Run deploy shell tests
         run: |
-          chmod +x deploy/40-generate-config.sh deploy/tests/test_generate_config.sh
+          chmod +x deploy/40-generate-config.sh deploy/tests/test_generate_config.sh deploy/tests/test_entrypoint.sh deploy/tests/test_web_pwa_shell.sh
           ./deploy/tests/test_generate_config.sh
+          ./deploy/tests/test_entrypoint.sh
+          ./deploy/tests/test_web_pwa_shell.sh
 
   client-parity:
     name: Client Parity (KMP <-> iOS Swift)
@@ -245,4 +247,3 @@ jobs:
           name: passerelle-ios-screenshots
           path: ${{ runner.temp }}/ios-screenshots/*.png
           retention-days: 7
-

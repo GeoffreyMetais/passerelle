@@ -1,5 +1,6 @@
 services:
   passerelle-api:
+    image: ghcr.io/geoffreymetais/passerelle-api:latest
     build:
       context: ..
       dockerfile: deploy/Dockerfile.backend
@@ -8,9 +9,12 @@ services:
     ports:
       - "${API_PORT:-8080}:8080"
     environment:
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+      TZ: "${TZ:-Etc/UTC}"
       BIND_ADDR: "0.0.0.0:8080"
       DATA_DIRS: "${DATA_DIRS:-/data}"
-      STATE_DIR: "/var/lib/passerelle"
+      STATE_DIR: "/config"
       ADMIN_USERNAME: "${ADMIN_USERNAME:-admin}"
       ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
       JWT_SECRET: "${JWT_SECRET:?JWT_SECRET must be set in .env (min 16 chars)}"
@@ -28,7 +32,7 @@ services:
       # Optional: mount additional folders (with :rw or :ro) and list them in DATA_DIRS
       # (e.g. DATA_DIRS="Photos=/data,Videos=/data-videos:ro"), or add them dynamically from the admin UI:
       # - "/mnt/nas/videos:/data-videos:ro"
-      - passerelle_state:/var/lib/passerelle
+      - passerelle_config:/config
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
       interval: 30s
@@ -39,21 +43,23 @@ services:
       - passerelle_net
 
   passerelle-web:
+    image: ghcr.io/geoffreymetais/passerelle-web:latest
     build:
       context: ..
       dockerfile: deploy/Dockerfile.web
     container_name: passerelle-web
     restart: unless-stopped
     ports:
-      - "${WEB_PORT:-3000}:80"
+      - "${WEB_PORT:-3000}:8080"
     environment:
+      TZ: "${TZ:-Etc/UTC}"
       API_BASE_URL: "${PUBLIC_BASE_URL:-http://localhost:8080}"
       WEB_BASE_PATH: "${WEB_BASE_PATH:-}"
     depends_on:
       passerelle-api:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:80/healthz"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -62,7 +68,7 @@ services:
       - passerelle_net
 
 volumes:
-  passerelle_state:
+  passerelle_config:
     driver: local
 
 networks:

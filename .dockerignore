@@ -1,0 +1,36 @@
+# Version control & CI
+.git
+.github
+
+# Rust build artifacts & local databases
+**/target
+**/*.db
+**/*.db-shm
+**/*.db-wal
+
+# Gradle, Kotlin & Android local artifacts
+client/.gradle
+client/build
+client/**/build
+client/local.properties
+.kotlin
+
+# Unrelated repository directories
+cli
+ios
+tools
+site
+docs
+_site
+
+# Local deployment secrets & sample data
+deploy/.env
+deploy/sample-data
+deploy/tests
+
+# Documentation & IDE/OS noise
+*.md
+.idea
+.vscode
+.DS_Store
+Thumbs.db

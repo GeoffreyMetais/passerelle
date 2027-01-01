@@ -63,6 +63,11 @@ if [[ ! -f "${NGINX_ROOT}" ]]; then
     echo "FAIL: expected ${NGINX_ROOT} to be generated" >&2
     exit 1
 fi
+grep -q "listen 8080;" "${NGINX_ROOT}"
+if grep -q "listen 80;" "${NGINX_ROOT}"; then
+    echo "FAIL: root nginx config must not listen on port 80" >&2
+    exit 1
+fi
 grep -q "location = /healthz" "${NGINX_ROOT}"
 grep -q "location = /config.json" "${NGINX_ROOT}"
 grep -q "location / {" "${NGINX_ROOT}"
@@ -78,6 +83,11 @@ API_BASE_URL="https://partage.exemple.fr/passerelle-api/" WEB_BASE_PATH="/passer
 assert_json_api_url "${OUT_SUB}" "https://partage.exemple.fr/passerelle-api"
 if [[ ! -f "${NGINX_SUB}" ]]; then
     echo "FAIL: expected ${NGINX_SUB} to be generated" >&2
+    exit 1
+fi
+grep -q "listen 8080;" "${NGINX_SUB}"
+if grep -q "listen 80;" "${NGINX_SUB}"; then
+    echo "FAIL: subpath nginx config must not listen on port 80" >&2
     exit 1
 fi
 grep -q "location = /healthz" "${NGINX_SUB}"
@@ -108,5 +118,20 @@ if ! grep -Fq "chmod -R a+rX /usr/share/nginx/html" "${DEPLOY_DIR}/Dockerfile.we
     echo "FAIL: deploy/Dockerfile.web must normalize permissions on /usr/share/nginx/html with 'chmod -R a+rX /usr/share/nginx/html'" >&2
     exit 1
 fi
+
+# 8. Static nginx.conf and Dockerfile.web unprivileged runtime requirements
+if ! grep -q "listen 8080;" "${DEPLOY_DIR}/nginx.conf" || grep -q "listen 80;" "${DEPLOY_DIR}/nginx.conf"; then
+    echo "FAIL: deploy/nginx.conf must listen on port 8080 and not port 80" >&2
+    exit 1
+fi
+
+DOCKERFILE_WEB="${DEPLOY_DIR}/Dockerfile.web"
+grep -Fq "FROM --platform=\$BUILDPLATFORM eclipse-temurin:21-jdk AS builder" "${DOCKERFILE_WEB}"
+grep -Fq "FROM nginxinc/nginx-unprivileged:1.27-alpine AS runtime" "${DOCKERFILE_WEB}"
+grep -Fq "tzdata" "${DOCKERFILE_WEB}"
+grep -Fq "USER 101" "${DOCKERFILE_WEB}"
+grep -Fq "EXPOSE 8080" "${DOCKERFILE_WEB}"
+grep -Fq "http://127.0.0.1:8080/healthz" "${DOCKERFILE_WEB}"
+grep -Fq 'org.opencontainers.image.source="https://github.com/GeoffreyMetais/passerelle"' "${DOCKERFILE_WEB}"
 
 echo "PASS: all 40-generate-config.sh tests succeeded"
