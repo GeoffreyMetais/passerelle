@@ -38,6 +38,7 @@ enum FileItemVisuals {
         }
     }
 
+    @MainActor
     @ViewBuilder
     static func thumbnailOrBadge(
         item: FileItem,
@@ -64,6 +65,7 @@ enum FileItemVisuals {
         #endif
     }
 
+    @MainActor
     private static func defaultBadge(
         item: FileItem,
         size: CGFloat,
