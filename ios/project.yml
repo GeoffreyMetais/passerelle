@@ -1,0 +1,80 @@
+name: Passerelle
+options:
+  bundleIdPrefix: fr.passerelle
+  deploymentTarget:
+    iOS: "18.0"
+  xcodeVersion: "27.2"
+
+packages:
+  PasserelleKit:
+    path: PasserelleKit
+
+targets:
+  PasserelleApp:
+    type: application
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: PasserelleApp/Sources
+      - path: PasserelleApp/Resources
+    dependencies:
+      - package: PasserelleKit
+        product: PasserelleDesignTokens
+      - package: PasserelleKit
+        product: PasserelleDomain
+      - package: PasserelleKit
+        product: PasserelleData
+      - package: PasserelleKit
+        product: PasserellePresentation
+      - package: PasserelleKit
+        product: PasserelleDesignSystem
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: fr.passerelle.ios
+        TARGETED_DEVICE_FAMILY: "1,2"
+        IPHONEOS_DEPLOYMENT_TARGET: "18.0"
+        SWIFT_VERSION: "6.0"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        GENERATE_INFOPLIST_FILE: YES
+    info:
+      path: PasserelleApp/Info.plist
+      properties:
+        CFBundleDisplayName: Passerelle
+        UIRequiresFullScreen: false
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+        UISupportedInterfaceOrientations~ipad:
+          - UIInterfaceOrientationPortrait
+          - UIInterfaceOrientationPortraitUpsideDown
+          - UIInterfaceOrientationLandscapeLeft
+          - UIInterfaceOrientationLandscapeRight
+    scheme:
+      testTargets:
+        - PasserelleAppTests
+
+  PasserelleAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "18.0"
+    sources:
+      - path: PasserelleApp/Tests
+    dependencies:
+      - target: PasserelleApp
+      - package: PasserelleKit
+        product: PasserelleDesignTokens
+      - package: PasserelleKit
+        product: PasserelleDomain
+      - package: PasserelleKit
+        product: PasserelleData
+      - package: PasserelleKit
+        product: PasserellePresentation
+      - package: PasserelleKit
+        product: PasserelleDesignSystem
+    settings:
+      base:
+        SWIFT_VERSION: "6.0"
+        GENERATE_INFOPLIST_FILE: YES
+

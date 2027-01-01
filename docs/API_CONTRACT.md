@@ -1,6 +1,6 @@
 # Canonical API Contract — Passerelle (`v1`)
 
-This document is authoritative for the integration between the **Rust API** container (`backend/`, served at the root `https://s.domaine.fr` or under a configurable prefix `API_BASE_PATH`, e.g. `https://partage.exemple.fr/passerelle-api`) and the **KMP Web PWA & Android** clients (`client/`).
+This document is authoritative for the integration between the **Rust API** container (`backend/`, served at the root `https://s.domaine.fr` or under a configurable prefix `API_BASE_PATH`, e.g. `https://partage.exemple.fr/passerelle-api`), the **KMP Web PWA & Android** clients (`client/`), and the **native iOS Swift** client (`ios/`).
 
 All dates use the **ISO-8601 UTC** format (`"2026-11-27T09:30:00Z"`). All JSON fields use **`camelCase`**.
 

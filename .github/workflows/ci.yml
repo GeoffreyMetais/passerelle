@@ -126,3 +126,123 @@ jobs:
         run: |
           chmod +x deploy/40-generate-config.sh deploy/tests/test_generate_config.sh
           ./deploy/tests/test_generate_config.sh
+
+  client-parity:
+    name: Client Parity (KMP <-> iOS Swift)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Run parity unit tests
+        run: python3 -m unittest discover -s tools/parity -p "test_*.py" -v
+
+      - name: Run cross-client parity check
+        run: python3 tools/parity/check_client_parity.py
+
+  client-ios:
+    name: Client iOS (SwiftLint, Swift Testing, Xcode 27 iOS Simulator)
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Select latest GA Xcode 27
+        run: |
+          LATEST_XCODE=$(python3 -c '
+          import glob, os, re
+          def ver_key(path):
+              m = re.search(r"Xcode_(\d+)(?:\.(\d+))?(?:\.(\d+))?\.app$", os.path.basename(path))
+              if not m:
+                  return (0, 0, 0)
+              return tuple(int(g or 0) for g in m.groups())
+          candidates = []
+          for p in glob.glob("/Applications/Xcode_27*.app"):
+              real = os.path.realpath(p)
+              if "Release_Candidate" in real or "beta" in real.lower():
+                  continue
+              if re.search(r"Xcode_27(?:\.\d+)*\.app$", os.path.basename(p)):
+                  candidates.append((ver_key(p), real))
+          candidates.sort()
+          if candidates:
+              print(candidates[-1][1])
+          ')
+          if [ -n "$LATEST_XCODE" ]; then
+            echo "Selecting GA Xcode: $LATEST_XCODE"
+            sudo xcode-select -s "$LATEST_XCODE/Contents/Developer"
+          fi
+          xcodebuild -version
+          swift --version
+          xcrun simctl list runtimes
+
+      - name: Install XcodeGen and SwiftLint
+        run: |
+          brew install xcodegen swiftlint
+          xcodegen --version
+          swiftlint version
+
+      - name: Run SwiftLint (strict)
+        run: swiftlint lint --strict --config ios/.swiftlint.yml
+
+      - name: Run PasserelleKit Swift tests
+        run: swift test --package-path ios/PasserelleKit
+
+      - name: Generate Xcode project
+        run: xcodegen generate --spec ios/project.yml --project ios
+
+      - name: Build PasserelleApp for iOS Simulator
+        run: xcodebuild build -project ios/Passerelle.xcodeproj -scheme PasserelleApp -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO
+
+      - name: Capture iOS Simulator screenshots
+        timeout-minutes: 10
+        run: |
+          SIM_ID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)
+          candidates = [
+              (rt, d)
+              for rt, items in data.get("devices", {}).items()
+              if "iOS" in rt
+              for d in items
+              if d.get("isAvailable") and ("iPad" in d.get("name", "") or "iPhone" in d.get("name", ""))
+          ]
+          if not candidates:
+              sys.exit("No available iOS Simulator found")
+          candidates.sort(
+              key=lambda x: (
+                  "iPad Pro 13" in x[1].get("name", ""),
+                  "iPad" in x[1].get("name", ""),
+                  x[0],
+                  x[1].get("name", ""),
+              ),
+              reverse=True,
+          )
+          print(candidates[0][1]["udid"])
+          ')
+          echo "Selected simulator UDID: $SIM_ID"
+          xcrun simctl boot "$SIM_ID" || true
+          mkdir -p "$RUNNER_TEMP/ios-screenshots"
+          TEST_RUNNER_PASSERELLE_SCREENSHOT_DIR="$RUNNER_TEMP/ios-screenshots" \
+          SIMCTL_CHILD_PASSERELLE_SCREENSHOT_DIR="$RUNNER_TEMP/ios-screenshots" \
+          xcodebuild test \
+            -project ios/Passerelle.xcodeproj \
+            -scheme PasserelleApp \
+            -destination "platform=iOS Simulator,id=$SIM_ID" \
+            -only-testing:PasserelleAppTests \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO
+          ls -lh "$RUNNER_TEMP/ios-screenshots"
+
+      - name: Upload iOS screenshots artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: passerelle-ios-screenshots
+          path: ${{ runner.temp }}/ios-screenshots/*.png
+          retention-days: 7
+

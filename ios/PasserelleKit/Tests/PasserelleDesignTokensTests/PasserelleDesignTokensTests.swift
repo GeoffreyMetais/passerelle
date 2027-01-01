@@ -1,0 +1,155 @@
+import Testing
+@testable import PasserelleDesignTokens
+
+@Suite("PasserelleDesignTokens")
+struct PasserelleDesignTokensTests {
+    @Test("Spacing tokens match KMP design system scale")
+    func spacingTokens() {
+        #expect(PasserelleSpacing.xs == 4.0)
+        #expect(PasserelleSpacing.sm == 8.0)
+        #expect(PasserelleSpacing.md == 16.0)
+        #expect(PasserelleSpacing.lg == 24.0)
+        #expect(PasserelleSpacing.xl == 32.0)
+        #expect(PasserelleSpacing.xxl == 48.0)
+        #expect(PasserelleSpacing.xs < PasserelleSpacing.sm)
+        #expect(PasserelleSpacing.sm < PasserelleSpacing.md)
+        #expect(PasserelleSpacing.md < PasserelleSpacing.lg)
+        #expect(PasserelleSpacing.lg < PasserelleSpacing.xl)
+        #expect(PasserelleSpacing.xl < PasserelleSpacing.xxl)
+    }
+
+    @Test("Layout tokens match KMP layout widths and iOS adaptive breakpoints")
+    func layoutTokens() {
+        #expect(PasserelleLayout.maxContentWidth == 1440.0)
+        #expect(PasserelleLayout.maxFormWidth == 440.0)
+        #expect(PasserelleLayout.compactMaxWidth == 600.0)
+        #expect(PasserelleLayout.duoMaxWidth == 960.0)
+        #expect(PasserelleLayout.duoFoldGutter == 24.0)
+    }
+
+    @Test("Shape corner radius tokens match KMP PasserelleShapes")
+    func shapeTokens() {
+        #expect(PasserelleShapes.extraSmall == 4.0)
+        #expect(PasserelleShapes.small == 8.0)
+        #expect(PasserelleShapes.medium == 12.0)
+        #expect(PasserelleShapes.large == 16.0)
+        #expect(PasserelleShapes.extraLarge == 24.0)
+    }
+
+    @Test("RGBHex formats uppercase #RRGGBB including leading zeros")
+    func rgbHexFormatting() {
+        #expect(PasserelleColorHex.RGBHex(value: 0x1D4ED8).hexString == "#1D4ED8")
+        #expect(PasserelleColorHex.RGBHex(value: 0x000000).hexString == "#000000")
+        #expect(PasserelleColorHex.RGBHex(value: 0x080E18).hexString == "#080E18")
+        #expect(PasserelleColorHex.RGBHex(value: 0xFFFFFF).hexString == "#FFFFFF")
+    }
+
+    @Test("Light color palette matches all 35 roles from LightColorScheme")
+    func lightColorPalette() {
+        let light = PasserelleColorPalette.light
+        #expect(light.primary.value == 0x1D4ED8)
+        #expect(light.onPrimary.value == 0xFFFFFF)
+        #expect(light.primaryContainer.value == 0xDCE1FF)
+        #expect(light.onPrimaryContainer.value == 0x001551)
+        #expect(light.secondary.value == 0x0051D5)
+        #expect(light.onSecondary.value == 0xFFFFFF)
+        #expect(light.secondaryContainer.value == 0xDBE1FF)
+        #expect(light.onSecondaryContainer.value == 0x00174B)
+        #expect(light.tertiary.value == 0x004F35)
+        #expect(light.onTertiary.value == 0xFFFFFF)
+        #expect(light.tertiaryContainer.value == 0xD1FAE5)
+        #expect(light.onTertiaryContainer.value == 0x002114)
+        #expect(light.error.value == 0xBA1A1A)
+        #expect(light.onError.value == 0xFFFFFF)
+        #expect(light.errorContainer.value == 0xFFDAD6)
+        #expect(light.onErrorContainer.value == 0x93000A)
+        #expect(light.background.value == 0xF8F9FF)
+        #expect(light.onBackground.value == 0x0B1C30)
+        #expect(light.surface.value == 0xF8F9FF)
+        #expect(light.onSurface.value == 0x0B1C30)
+        #expect(light.surfaceVariant.value == 0xD3E4FE)
+        #expect(light.onSurfaceVariant.value == 0x434655)
+        #expect(light.outline.value == 0x747686)
+        #expect(light.outlineVariant.value == 0xC4C5D7)
+        #expect(light.surfaceDim.value == 0xCBDBF5)
+        #expect(light.surfaceBright.value == 0xF8F9FF)
+        #expect(light.surfaceContainerLowest.value == 0xFFFFFF)
+        #expect(light.surfaceContainerLow.value == 0xEFF4FF)
+        #expect(light.surfaceContainer.value == 0xE5EEFF)
+        #expect(light.surfaceContainerHigh.value == 0xDCE9FF)
+        #expect(light.surfaceContainerHighest.value == 0xD3E4FE)
+        #expect(light.inverseSurface.value == 0x213145)
+        #expect(light.inverseOnSurface.value == 0xEAF1FF)
+        #expect(light.inversePrimary.value == 0xB7C4FF)
+        #expect(light.surfaceTint.value == 0x2151DA)
+    }
+
+    @Test("Dark color palette matches all 35 roles from DarkColorScheme")
+    func darkColorPalette() {
+        let dark = PasserelleColorPalette.dark
+        #expect(dark.primary.value == 0xB7C4FF)
+        #expect(dark.onPrimary.value == 0x00247B)
+        #expect(dark.primaryContainer.value == 0x0037B0)
+        #expect(dark.onPrimaryContainer.value == 0xDCE1FF)
+        #expect(dark.secondary.value == 0xB4C5FF)
+        #expect(dark.onSecondary.value == 0x00297A)
+        #expect(dark.secondaryContainer.value == 0x003EA8)
+        #expect(dark.onSecondaryContainer.value == 0xDBE1FF)
+        #expect(dark.tertiary.value == 0x68DBA9)
+        #expect(dark.onTertiary.value == 0x003824)
+        #expect(dark.tertiaryContainer.value == 0x005137)
+        #expect(dark.onTertiaryContainer.value == 0x85F8C4)
+        #expect(dark.error.value == 0xFFB4AB)
+        #expect(dark.onError.value == 0x690005)
+        #expect(dark.errorContainer.value == 0x93000A)
+        #expect(dark.onErrorContainer.value == 0xFFDAD6)
+        #expect(dark.background.value == 0x0B1320)
+        #expect(dark.onBackground.value == 0xE5EEFF)
+        #expect(dark.surface.value == 0x0B1320)
+        #expect(dark.onSurface.value == 0xE5EEFF)
+        #expect(dark.surfaceVariant.value == 0x213145)
+        #expect(dark.onSurfaceVariant.value == 0xC4C5D7)
+        #expect(dark.outline.value == 0x8E90A0)
+        #expect(dark.outlineVariant.value == 0x324156)
+        #expect(dark.surfaceDim.value == 0x080E18)
+        #expect(dark.surfaceBright.value == 0x1E2C44)
+        #expect(dark.surfaceContainerLowest.value == 0x080E18)
+        #expect(dark.surfaceContainerLow.value == 0x101A2B)
+        #expect(dark.surfaceContainer.value == 0x162236)
+        #expect(dark.surfaceContainerHigh.value == 0x1E2C44)
+        #expect(dark.surfaceContainerHighest.value == 0x273752)
+        #expect(dark.inverseSurface.value == 0xE5EEFF)
+        #expect(dark.inverseOnSurface.value == 0x0B1C30)
+        #expect(dark.inversePrimary.value == 0x1D4ED8)
+        #expect(dark.surfaceTint.value == 0xB7C4FF)
+        #expect(PasserelleColorPalette.light != PasserelleColorPalette.dark)
+    }
+
+    @Test("Typography tokens match all 12 styles from PasserelleTypography")
+    func typographyTokens() {
+        #expect(PasserelleTypography.headlineLarge == PasserelleTextStyleToken(fontSize: 32.0, lineHeight: 40.0, weight: .semibold))
+        #expect(PasserelleTypography.headlineMedium == PasserelleTextStyleToken(fontSize: 24.0, lineHeight: 32.0, weight: .semibold))
+        #expect(PasserelleTypography.headlineSmall == PasserelleTextStyleToken(fontSize: 20.0, lineHeight: 28.0, weight: .semibold))
+        #expect(PasserelleTypography.titleLarge == PasserelleTextStyleToken(fontSize: 20.0, lineHeight: 28.0, weight: .semibold))
+        #expect(PasserelleTypography.titleMedium == PasserelleTextStyleToken(fontSize: 16.0, lineHeight: 24.0, weight: .semibold))
+        #expect(PasserelleTypography.titleSmall == PasserelleTextStyleToken(fontSize: 14.0, lineHeight: 20.0, weight: .semibold))
+        #expect(PasserelleTypography.bodyLarge == PasserelleTextStyleToken(fontSize: 16.0, lineHeight: 24.0, weight: .regular))
+        #expect(PasserelleTypography.bodyMedium == PasserelleTextStyleToken(fontSize: 14.0, lineHeight: 20.0, weight: .regular))
+        #expect(PasserelleTypography.bodySmall == PasserelleTextStyleToken(fontSize: 12.0, lineHeight: 16.0, weight: .regular))
+        #expect(PasserelleTypography.labelLarge == PasserelleTextStyleToken(fontSize: 14.0, lineHeight: 20.0, weight: .medium))
+        #expect(PasserelleTypography.labelMedium == PasserelleTextStyleToken(fontSize: 12.0, lineHeight: 16.0, weight: .medium))
+        #expect(PasserelleTypography.labelSmall == PasserelleTextStyleToken(fontSize: 11.0, lineHeight: 14.0, weight: .medium))
+    }
+
+    @Test("Liquid Glass tokens have expected iOS 26 / iOS 18 fallback constants")
+    func liquidGlassTokens() {
+        #expect(PasserelleLiquidGlassTokens.glassCornerRadius == 20.0)
+        #expect(PasserelleLiquidGlassTokens.pillCornerRadius == 999.0)
+        #expect(PasserelleLiquidGlassTokens.containerSpacing == 12.0)
+        #expect(PasserelleLiquidGlassTokens.lightTintOpacity == 0.14)
+        #expect(PasserelleLiquidGlassTokens.darkTintOpacity == 0.22)
+        #expect(PasserelleLiquidGlassTokens.hairlineOpacityLight == 0.35)
+        #expect(PasserelleLiquidGlassTokens.hairlineOpacityDark == 0.24)
+        #expect(PasserelleLiquidGlassTokens.fallbackBlurRadius == 20.0)
+    }
+}

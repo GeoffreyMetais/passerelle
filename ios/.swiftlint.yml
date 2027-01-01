@@ -1,0 +1,75 @@
+included:
+  - PasserelleKit/Sources
+  - PasserelleApp/Sources
+
+excluded:
+  - PasserelleKit/.build
+  - PasserelleKit/Tests
+  - .build
+
+opt_in_rules:
+  - force_unwrapping
+  - explicit_init
+  - empty_count
+  - sorted_imports
+  - vertical_whitespace_closing_braces
+  - closure_spacing
+  - overridden_super_call
+
+disabled_rules:
+  - redundant_string_enum_value
+  - multiple_closures_with_trailing_closure
+  - function_parameter_count
+  - cyclomatic_complexity
+  - trailing_comma
+
+line_length:
+  warning: 140
+  error: 180
+  ignores_urls: true
+
+file_length:
+  warning: 2500
+  error: 3000
+
+type_body_length:
+  warning: 2000
+  error: 2500
+
+function_body_length:
+  warning: 750
+  error: 1000
+
+nesting:
+  type_level: 2
+  function_level: 3
+
+identifier_name:
+  min_length:
+    warning: 1
+    error: 1
+
+force_cast: error
+force_try: error
+force_unwrapping: error
+
+custom_rules:
+  no_hardcoded_hex_colors:
+    name: "No Hardcoded Hex Colors"
+    regex: '0x[0-9A-Fa-f]{6}'
+    excluded: ".*(PasserelleDesignTokens|Tests)/.*"
+    message: "Use PasserelleDesignTokens instead of hardcoded hex color literals."
+    severity: error
+
+  no_ui_imports_in_core:
+    name: "No UI Imports In Core Modules"
+    regex: '^\s*import\s+(SwiftUI|UIKit)\b'
+    included: ".*PasserelleKit/Sources/(PasserelleDomain|PasserelleData|PasserelleDesignTokens|PasserellePresentation)/.*"
+    message: "Core modules must not import SwiftUI or UIKit."
+    severity: error
+
+  no_print_statements:
+    name: "No Print Statements"
+    regex: '\bprint\s*\('
+    message: "Avoid print() in production code; use structured logging."
+    severity: warning

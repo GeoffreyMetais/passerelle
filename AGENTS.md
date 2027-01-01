@@ -61,6 +61,22 @@ The project MUST strictly follow **Clean Architecture** principles with a unidir
 - **`:composeApp` (Android & Progressive Web App `wasmJs` Entry Point)**:
   - `Koin` DI wiring, adaptive root navigation (`NavigationSuiteScaffold`), Android Edge-to-Edge setup, and **PWA** resources (`manifest.webmanifest`, `sw.js`, installable icons, M3 splash screen).
 
+### 2.3. Native iOS Client (`ios/` — Swift 6 & SwiftUI)
+- **Modular Swift Package (`ios/PasserelleKit/`)**:
+  - `PasserelleDesignTokens`: Pure Swift 35-role M3 light/dark color palettes, spacing, shapes, typography, and Liquid Glass tokens synchronized 1:1 with `PasserelleTheme.kt`.
+  - `PasserelleDomain`: Pure Swift models, typed `AppError`, `Resource<T>`, repository protocols, and single-responsibility Use Cases (zero `SwiftUI` / `UIKit` imports).
+  - `PasserelleData`: `URLSession`-backed `PasserelleAPIClient` with single-flight JWT refresh, DTO mappers, reactive SSOT repositories, `CryptoKit` E2EE, and offline `DemoDataStore`.
+  - `PasserellePresentation`: `Observation` (`@Observable @MainActor`) ViewModels, UDF contracts, `PasserelleL10n` (`fr.lproj` / `en.lproj` `Localizable.strings`), `AdaptiveLayoutEngine`, and `MarkdownParser` / `QrSvgParser` (zero `SwiftUI` / `UIKit` imports).
+  - `PasserelleDesignSystem`: Adaptive SwiftUI theme, components, and iOS 26+ Liquid Glass primitives (`.glassEffect`, `GlassEffectContainer`, `.tabBarMinimizeBehavior`) strictly guarded behind `#if compiler(>=6.2)` + `#available(iOS 26.0, *)` with frosted `.ultraThinMaterial` fallback on iOS 18–25.
+- **Native App Target (`ios/PasserelleApp/`, XcodeGen `ios/project.yml`)**:
+  - Adaptive shell supporting **iPhone Compact**, **iPhone Duo Unfolded** (hinge-safe `duoHingeGutter` dual-pane), and **iPad Expanded** (`NavigationSplitView` + `.inspector` + keyboard shortcuts), backed by Keychain session storage, `UIActivityViewController` native Share Sheet, and `AuthenticationServices` WebAuthn/Passkeys.
+  - **Zero Force Unwraps**: Never use `!`, `as!`, or `try!` in production Swift code.
+- **Mandatory Pre-Push Cross-Client Parity Gate**:
+  - Any change touching shared client tokens, domain models, API endpoints, error keys, feature contracts, or localizations MUST pass:
+    - `python3 -m unittest discover -s tools/parity -p "test_*.py" -v`
+    - `python3 tools/parity/check_client_parity.py`
+    - `swift test --package-path ios/PasserelleKit` (including `PasserelleParityTests`)
+
 ---
 
 ## 3. Testing Strategy (TDD & Meaningful Tests)
