@@ -7,7 +7,7 @@ import SwiftUI
 
 /// Card presenting a single `ShareLink` with status pill, quota/expiry metadata, and Liquid Glass action strip.
 struct ShareCardView: View {
-    let share: ShareLink
+    let share: PasserelleDomain.ShareLink
     let onCopyLink: () -> Void
     let onShareLink: () -> Void
     let onOpenQr: () -> Void

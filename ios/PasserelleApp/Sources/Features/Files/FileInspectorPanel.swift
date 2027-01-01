@@ -12,8 +12,8 @@ struct FileInspectorPanel: View {
     let onClose: () -> Void
     let onQuickShare: () -> Void
     let onCopyLink: (String) -> Void
-    let onShareLink: (ShareLink) -> Void
-    let onOpenQr: (ShareLink) -> Void
+    let onShareLink: (PasserelleDomain.ShareLink) -> Void
+    let onOpenQr: (PasserelleDomain.ShareLink) -> Void
     let onExpiryChanged: (ExpiryPreset) -> Void
     let onQuotaChanged: (QuotaPreset) -> Void
     let onCustomQuotaChanged: (String) -> Void
@@ -158,7 +158,7 @@ struct FileInspectorPanel: View {
         .buttonStyle(PasserelleGlassButtonStyle(prominence: isDestructive ? .tintedDanger : .regular))
     }
 
-    private func createdShareSection(_ share: ShareLink) -> some View {
+    private func createdShareSection(_ share: PasserelleDomain.ShareLink) -> some View {
         PasserelleSurfaceCard(selected: true, useGlass: true) {
             VStack(alignment: .leading, spacing: PasserelleSpacing.sm) {
                 Text(PasserelleL10n.string(forKey: "files_share_created_title"))
