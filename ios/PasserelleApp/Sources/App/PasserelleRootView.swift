@@ -37,7 +37,15 @@ struct PasserelleRootView: View {
                 hasHardwareKeyboard: false
             )
 
-            Group {
+            VStack(spacing: 0) {
+                if container.isDemoMode {
+                    DemoModeBannerView(
+                        isCompact: layout.deviceClass == .iPhoneCompact,
+                        onResetDemo: { container.resetDemo() },
+                        onExitDemo: { container.exitDemoMode() }
+                    )
+                }
+
                 if !container.isAuthenticated {
                     AuthView(
                         viewModel: container.authViewModel,
@@ -48,15 +56,6 @@ struct PasserelleRootView: View {
                 } else {
                     authenticatedShell(layout: layout)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            }
-            .safeAreaInset(edge: .top, spacing: 0) {
-                if container.isDemoMode {
-                    DemoModeBannerView(
-                        isCompact: layout.deviceClass == .iPhoneCompact,
-                        onResetDemo: { container.resetDemo() },
-                        onExitDemo: { container.exitDemoMode() }
-                    )
                 }
             }
             .background(colors.systemGroupedBackground.ignoresSafeArea())
@@ -134,14 +133,15 @@ struct PasserelleRootView: View {
     private func duoUnfoldedShell(layout: PasserelleAdaptiveLayout) -> some View {
         let outerInset = layout.duoHingeGutter > 0 ? CGFloat(PasserelleSpacing.xs) : 0
 
-        NavigationStack {
-            activeDestinationContent(layout: layout)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        VStack(spacing: 0) {
+            duoFloatingTopBar(layout: layout)
+
+            NavigationStack {
+                activeDestinationContent(layout: layout)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
         .padding(.horizontal, outerInset)
-        .safeAreaInset(edge: .top, spacing: 0) {
-            duoFloatingTopBar(layout: layout)
-        }
     }
 
     private func duoFloatingTopBar(layout: PasserelleAdaptiveLayout) -> some View {

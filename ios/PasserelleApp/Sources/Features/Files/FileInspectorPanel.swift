@@ -91,6 +91,7 @@ struct FileInspectorPanel: View {
                         systemImage: "link.badge.plus"
                     )
                     .passerelleTypography(PasserelleTypography.labelLarge)
+                    .foregroundStyle(colors.onPrimary)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 4)
                 }
